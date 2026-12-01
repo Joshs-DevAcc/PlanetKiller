@@ -16,6 +16,7 @@ var env: Environment
 var sun: DirectionalLight3D
 var builder: BaseBuilder
 var inventory: InventoryMenu
+var survey_map: SurveyMap
 var pause_menu: PauseMenu
 var seed_value := 0
 var _autosave := AUTOSAVE_SECONDS
@@ -87,6 +88,12 @@ func _ready() -> void:
 	hud.shop = shop
 	hud.builder = builder
 	add_child(hud)
+
+	survey_map = SurveyMap.new()
+	survey_map.name = "SurveyMap"
+	survey_map.world = world
+	survey_map.player = player
+	add_child(survey_map)
 
 	if not state.is_empty():
 		Game.from_save(state.get("game", {}))

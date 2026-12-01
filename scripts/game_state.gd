@@ -493,6 +493,7 @@ func _setup_input() -> void:
 	_add_keys("rotate", [KEY_Q])
 	_add_keys("beacon", [KEY_T])
 	_add_keys("inventory", [KEY_I, KEY_TAB])
+	_add_keys("survey_map", [KEY_M])
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
 		var right := InputEventMouseButton.new()

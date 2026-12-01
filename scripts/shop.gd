@@ -59,7 +59,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("interact") or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 			close()
 			get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("interact") and is_player_near():
+	elif event.is_action_pressed("interact") and not Game.ui_open and is_player_near():
 		open()
 		get_viewport().set_input_as_handled()
 
