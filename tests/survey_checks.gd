@@ -74,7 +74,7 @@ static func run(main: Node, game: Node, check: Callable) -> void:
 	var remaining := world.survey_remaining_m3
 	var revision := world.survey_revision
 	var radius := world.voxel_size * 0.49
-	world.dig(Vector3(column) * world.voxel_size, radius)
+	world.dig(world.planet_center(), radius)
 	world.dig(world.base_position - Vector3.UP * world.voxel_size, radius)
 	check.call(world.survey_remaining_m3 == remaining and world.survey_revision == revision,
 			"digging the protected core and base leaves the survey unchanged")
@@ -126,10 +126,11 @@ static func _check_legacy(save_script, dir: String, viewport: Viewport, check: C
 	# Its one piece of stone is still mineable and its previously open space
 	# has no recorded history. Using coarser spacing keeps the fixture small.
 	var fixture := VoxelWorld.new()
+	fixture.legacy_quarry = true
 	fixture.position.x = WorldConfig.WORLD_SIZE.x * 2.0
 	viewport.add_child(fixture)
 	fixture.voxel_size = 2.0
-	var grid := Vector3i(WorldConfig.WORLD_SIZE / fixture.voxel_size)
+	var grid := Vector3i(WorldConfig.LEGACY_WORLD_SIZE / fixture.voxel_size)
 	var density := PackedByteArray()
 	density.resize(grid.x * grid.y * grid.z)
 	var material := PackedByteArray()
@@ -162,7 +163,7 @@ static func _check_legacy(save_script, dir: String, viewport: Viewport, check: C
 	# metadata. Mark an already-empty neighbor independently of the solid sample.
 	var old_tunnel := cell + Vector3i.RIGHT
 	var tunnel_pos := Vector3(old_tunnel) * fixture.voxel_size
-	var coarse := Vector3i((WorldConfig.WORLD_SIZE / VoxelWorld.DUG_CELL).ceil())
+	var coarse := Vector3i((WorldConfig.LEGACY_WORLD_SIZE / VoxelWorld.DUG_CELL).ceil())
 	var marked := Vector3i((tunnel_pos / VoxelWorld.DUG_CELL).floor())
 	var mask := PackedByteArray()
 	mask.resize(coarse.x * coarse.y * coarse.z)

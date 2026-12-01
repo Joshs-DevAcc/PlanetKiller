@@ -2,9 +2,10 @@
 
 An incremental voxel mining game. Start with a pickaxe and a backpack, follow ore seams
 into the rock, and sell what you dig to build a better-equipped quarry. The long-term
-goal is to strip the planet down to its core.
+goal is to strip a small, walkable planet down to its core. Each new game grows a
+different 44 m world. Walk over the horizon or dig in from the far side.
 
-![The surface base with its assay counter and weighbridge](docs/art-pass/shot_base.png)
+![The live orbital survey showing the north landing site and an excavated crater](docs/planet-orbit.png)
 
 [Art direction and gameplay screenshots](docs/ART_DIRECTION.md) · [Campaign ideas and the first physics encounter](docs/GAMEPLAY_ROADMAP.md)
 
@@ -38,7 +39,8 @@ If your computer's graphics are old and the game won't start, go to
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
 | I or Tab | Inventory and crafting |
-| M | On foot, open or close the excavation survey |
+| M | On foot, open or close the full planet survey |
+| N | Show or hide the live survey while playing. The setting survives a restart |
 | E | Open the shop or the contract board (stand next to it), or open and close a door |
 | B | Build mode on or off |
 | F | Get in or out of the Drill Tank (stand next to it) |
@@ -77,7 +79,10 @@ A **goal** at the top right always tells you what to do next, and pays a cash re
 
 ### Excavation survey
 
-Press **M** on foot to inspect a vertical section through your position. Teal marks
+The compact survey stays on screen as you mine. Toggle it with **N**. Press **M**
+on foot to open the full survey. Drag the globe to orbit it and scroll to zoom.
+Switch to the cutaway to inspect a mine from outside, or the section to see the
+precise outline of a tunnel. The globe uses the terrain meshes that you mine in game. Teal marks in the section show
 cuts made by your mining tool, veins removed with the Seam Splitter, and tunnels
 bored by the Drill Tank in either cargo mode. Dark spaces show sky, caves and earlier unrecorded passages. Move the
 slider to browse other sections, or choose **My slice** to return to your position.
@@ -86,7 +91,11 @@ The survey counts the mineable solid volume still in the world. On a new planet
 it also shows the percentage cleared since generation. Worlds saved before the
 survey show remaining volume and start highlighting cuts with the next dig.
 
-[See the survey after digging a shaft](docs/excavation-map.png)
+[Planet survey](docs/planet-survey.png) · [Survey while mining](docs/planet-hud.png)
+
+Existing saves reopen their original rectangular quarry. Press **Esc → Visit round planet**
+to start a separate spherical world. **Esc → Return to original quarry** brings back
+the original tunnels, buildings and inventory. Each world keeps its own progression.
 
 ### Trees, logs and crafting
 
@@ -170,9 +179,9 @@ ore in one strike. Take one at a time; the HUD shows your progress under the goa
 
 ### Underground
 
-Below about 7m the rock is full of winding tunnels and big caverns, and it gets darker
-the deeper you go (your headlamp brightens to help). From 10m down, monsters come out of
-the dark: **Gloomlings** first, then **Rock Gnashers** from 25m and **Magma Crawlers** from 46m.
+Depth runs inward toward the core from whichever side you enter. The headlamp brightens
+in the tunnels. On a new planet **Gloomlings** can appear from 4.5 m down,
+**Rock Gnashers** from about 7 m, and **Magma Crawlers** from about 13 m.
 They drift through caves and burrow through rock toward you. Shoot them with right click for
 a cash reward. Your health shows at the top left. It comes back slowly when you avoid damage
 and quickly at the base. Long falls hurt too. If you're knocked out you wake up at the base,
@@ -184,20 +193,23 @@ One “block” in the table is one cubic meter.
 | Layer | Found | Value per block |
 | --- | --- | --- |
 | Grass, leaves | Surface | $0 (not kept) |
-| Dirt | Top 3m | $1 |
+| Dirt | Top 1.45 m, below the turf | $1 |
 | Wood | Trees | $2 |
-| Stone | Down to 21m | $4 |
-| Basalt | 21m to 48m, harder | $6 |
-| Magma Rock | Below 48m, harder still | $10 |
-| Coal | 2m to 30m | $8 |
-| Iron | 8m and deeper | $15 |
-| Gold | 18m and deeper | $30 |
-| Sapphire | 27m and deeper | $60 |
-| Ruby | 34m and deeper | $100 |
-| Emerald | 44m and deeper | $160 |
-| Diamond | 54m and deeper | $300 |
-| Starstone | 66m and deeper | $600 |
-| Core | Bottom of the world | Unbreakable (for now) |
+| Stone | Down to about 6.5 m | $4 |
+| Basalt | About 6.5–14 m | $6 |
+| Magma Rock | Below about 14 m | $10 |
+| Coal | 1–11 m | $8 |
+| Quartz | 1.5–8 m | $12 |
+| Iron | 2.5–17 m | $15 |
+| Gold | 5–18.5 m | $30 |
+| Amethyst | 6–14 m | $48 |
+| Sapphire | 7–18.5 m | $60 |
+| Ruby | 9–19 m | $100 |
+| Emerald | 11–19.5 m | $160 |
+| Diamond | 13.5–20 m | $300 |
+| Heliodor | 15–20 m | $420 |
+| Starstone | 17–20 m | $600 |
+| Core | Protected center, 1.55 m radius | Unbreakable |
 
 ## Tuning the game
 
@@ -209,7 +221,7 @@ Most numbers live in two files, so you can change them without touching game cod
 - `scripts/data/recipes.gd`: crafting recipes.
 - `scripts/data/goals.gd`: the goal list, in order, with rewards.
 - `scripts/data/monsters.gd`: monster kinds, their depths, health, speed, damage and rewards, and how often they spawn.
-- `scripts/data/world_config.gd`: world size, voxel size, seed, hills, layer depths, which ores appear at which depths and how rare they are, trees and boulders.
+- `scripts/data/world_config.gd` sets world size, sampling and layer depths. `scripts/data/minerals.gd` sets the ore bands, weights and pocket sizes.
 - `scripts/game_state.gd`: money, backpack and upgrade levels, plus how far you can reach.
 
 ## How it's built
@@ -230,9 +242,9 @@ Most numbers live in two files, so you can change them without touching game cod
   `scripts/hud.gd` the on-screen text, `scripts/main.gd` builds the scene.
 
 Everything is plain GDScript with no plugins, so the project opens in a stock Godot install.
-The world is 80×96×80 meters (160×192×160 voxels) for now. Going much bigger (a real planet with caves) will
-mean moving the terrain to the Voxel Tools engine module or threaded chunk loading, which
-is planned for a later step.
+The planet has a nominal radius of 22 m inside a 64 m sampling grid. The seed controls
+surface relief, trees, caves and mineral locations. The protected landing apron at
+the north pole holds the shop, contract board, garage and weighbridge.
 
 ## Tests
 
@@ -244,7 +256,8 @@ fells a tree, crafts, flies the jetpack, and saves and reloads the game:
 godot --headless --path . -s res://tests/smoke_test.gd
 ```
 
-`tests/screenshot.gd` saves screenshots without a person at the keyboard (needs a display or `xvfb-run`).
+`tests/screenshot.gd` captures gameplay. Run `godot --path . -s res://tests/planet_screenshot.gd -- <output_directory>`
+to capture the compact HUD, orbit view and cutaway after the same excavation. Both scripts need a display.
 
 ## Roadmap
 

@@ -2,9 +2,9 @@
 
 ## What you can play today
 
-You start with a rusty pickaxe and a 40 m³ backpack. Deeper layers introduce better ore, caves and monsters. You can sell a load, keep materials for crafting, build a base, buy a drill and use a jetpack to get back up a shaft. Excavations survive a reload. The current world is an 80 × 96 × 80 m volume with a protected base and core. Reaching the core is a goal. Breaking it and winning are proposed additions.
+You start with a rusty pickaxe and a 40 m³ backpack on a planet about 44 m across. Walk around to choose a landing site for a new shaft, or dig inward from the north base. Quartz is shallow, amethyst appears farther in, and heliodor rewards a trip toward the protected core. Seed 1337 starts with 42,655.5 m³ of mineable material. Reaching the core region is a goal. A core-break sequence and win screen are future work.
 
-Press **M** on foot to inspect a vertical slice and check how much mineable terrain remains.
+Press **N** to toggle the live survey while mining. Press **M** on foot to orbit the globe, zoom in on a cut, or browse a cross-section and check how much terrain remains.
 The survey highlights hand-tool cuts, veins extracted with the Seam Splitter, and Drill Tank tunnels, including cuts made in clear passage mode.
 New planets also track the percentage cleared. Worlds saved before the survey begin recording cuts with the next dig.
 
@@ -22,7 +22,7 @@ These are targets for a first-time playtest. Time real players before setting pr
 
 **Act II · Build a working quarry.** The Drill Tank can already discard spoil to keep boring with a full hopper. Add a preview of what the next cut would discard. The Hauler Bot already ferries backpack loads to base. Give it a marked stockpile to service while the player explores. A first factory could sift common spoil from that stockpile for traces of ore.
 
-**Act III · Take the planet apart.** Reaching the core reveals three fracture sites around it. Players can bore a route with the tank, hollow a chamber from below, or strip overburden from the ship. A cross-section records how much of the originally mineable terrain remains. Protect the base as an evacuation platform. Once the three sites are exposed, board the ship and choose when to break the core. Show exactly how much rock the final breakup will clear. Finish with a view of the player's scarred quarry coming apart and a summary of what they mined versus what the breakup consumed. This gives the finite map a finish before you commit to a spherical world.
+**Act III · Take the planet apart.** Reaching the core could reveal three fracture sites around it. Players could bore a route with the tank, hollow a chamber from below, or strip overburden from the proposed ship. Use the live survey to mark each fracture as it is exposed and show how much rock the final breakup would clear. The north base can serve as the evacuation platform. Finish with a view of the player's own planet coming apart and a summary of what they mined versus what the breakup consumed.
 
 ## Give the next planet a different problem
 
