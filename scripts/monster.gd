@@ -81,6 +81,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 		return
 	health -= amount
 	_flash = 1.0
+	Sfx.play("monster_hurt", -8.0)
 	_knockback = (global_position - from).normalized() * 4.0
 	if health <= 0.0:
 		_die()
@@ -90,6 +91,7 @@ func _die() -> void:
 	_dying = true
 	Game.kills += 1
 	Game.add_money(kind["reward"])
+	Sfx.play("monster_die", -4.0)
 	Game.show_toast("%s defeated  +$%d" % [kind["name"], kind["reward"]])
 	var p := CPUParticles3D.new()
 	var cube := BoxMesh.new()

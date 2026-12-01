@@ -26,6 +26,7 @@ func _run() -> void:
 	var game: Node = root.get_node("Game")
 	var spawner = main.spawner
 	spawner.enabled = false
+	game.goal_index = Goals.LIST.size() # goal rewards would upset the money checks; goals are tested at the end
 	_check(world.world_size().is_equal_approx(WorldConfig.WORLD_SIZE), "world has the configured size")
 	_check(player.is_on_floor(), "player is standing on the ground (at %s)" % player.global_position)
 	print("  info generating took %d ms, meshing %d ms, grid %s" % [world.last_generate_ms, world.last_build_ms, world.size])
@@ -36,7 +37,7 @@ func _run() -> void:
 		if world.density[i] >= VoxelWorld.ISO:
 			counts[world.material[i]] = counts.get(world.material[i], 0) + 1
 	for id in Blocks.DEFS.size():
-		if id != Blocks.AIR:
+		if id != Blocks.AIR and not Blocks.is_item(id):
 			_check(counts.get(id, 0) > 0, "%s appears in the world (%d)" % [Blocks.block_name(id), counts.get(id, 0)])
 
 	# The terrain has collision: a physics ray straight down hits the base floor.
@@ -86,6 +87,8 @@ func _run() -> void:
 	_check(game.buy("tool") and game.tool()["name"] == Upgrades.TOOLS[1]["name"], "bought %s" % Upgrades.TOOLS[1]["name"])
 	_check(game.buy("dig") and game.dig_radius() > old_radius, "bought a bigger dig size (%.1f)" % game.dig_radius())
 	_check(game.buy("backpack") and game.backpack_capacity() == Upgrades.BACKPACK[1]["capacity"], "bought a bigger backpack")
+	_check(not game.buy("tool") or game.tool_level < 3, "the Hand Drill needs Iron Bars")
+	game.storage = {Blocks.IRON_BAR: 100, Blocks.GOLD_BAR: 100}
 	for i in 10:
 		game.buy("tool")
 	_check(game.tool_level == Upgrades.TOOLS.size() - 1 and game.next_upgrade("tool").is_empty(), "tool upgrades stop at the last level")
@@ -194,14 +197,17 @@ func _run() -> void:
 	player.camera.rotation.x = -0.9 # look down at the floor in front
 	await _frames(3)
 	game.money = 1000
+	game.storage = {}
 	builder.set_building(true)
 	builder.select(Buildables.index_of("wall"))
 	var count_before: int = builder.pieces.size()
+	_check(not builder.try_place(), "can't build a wall without planks")
+	game.storage = {Blocks.PLANKS: 10}
 	_check(builder.try_place(), "placing a wall in build mode works")
-	_check(builder.pieces.size() == count_before + 1 and game.money == 1000 - 6, "the wall cost $6 (money now $%d)" % game.money)
+	_check(builder.pieces.size() == count_before + 1 and game.material_count(Blocks.PLANKS) == 6, "the wall cost 4 planks (%d left)" % game.material_count(Blocks.PLANKS))
 	await _frames(2)
 	_check(builder.try_remove(), "removing the wall works")
-	_check(game.money == 1000 - 6 + 3, "removing refunds half (money now $%d)" % game.money)
+	_check(game.material_count(Blocks.PLANKS) == 10 and game.money == 1000, "removing gives the planks back")
 	builder.set_building(false)
 	_check(not game.building, "build mode turns off")
 
@@ -243,6 +249,68 @@ func _run() -> void:
 	var regen_before: float = game.regen_rate()
 	_check(game.buy("medbay") and game.regen_rate() > regen_before, "the med bay heals faster")
 
+	# Doors open and close with E.
+	game.storage = {}
+	var door_base: Vector3 = world.base_position + Vector3(0, 0, -2.5)
+	player.global_position = world.base_position + Vector3(0, 0.9, 0.5)
+	player.rotation.y = 0.0
+	player.camera.rotation.x = 0.0
+	builder.place("door", door_base, 0.0)
+	await _frames(3)
+	_check(builder.try_toggle_door(), "looking at a door and pressing E opens it")
+	await _frames(20)
+
+	# Chopping a tree trunk fells the whole tree.
+	_check(world.trees.size() > 20, "the world knows where its %d trees are" % world.trees.size())
+	var tree: Dictionary = world.trees[0]
+	var trunk_spot: Vector3 = Vector3(tree["base"].x, tree["ground"] + 1.0, tree["base"].z)
+	var felled: Dictionary = world.fell_tree_near(trunk_spot)
+	_check(felled.get(Blocks.LOG, 0.0) > 0.5, "felling a tree gives %.1f logs" % felled.get(Blocks.LOG, 0.0))
+	_check(world.is_air(trunk_spot), "the trunk is gone")
+	_check(world.fell_tree_near(trunk_spot).is_empty(), "a felled tree can't be felled twice")
+
+	# Logs, storage, crafting and upgrades that need materials.
+	game.backpack = {Blocks.LOG: 3.0, Blocks.STONE: 5.0}
+	game.money = 0
+	game.sell_all()
+	_check(game.storage.get(Blocks.LOG, 0) == 3 and game.money == floori(5 * Blocks.value(Blocks.STONE) * game.sell_multiplier()), "the sell pad keeps logs and sells the rest")
+	_check(game.craft(Recipes.LIST[0], 10) == 3 and game.storage.get(Blocks.PLANKS, 0) == 18, "3 logs craft into 18 planks")
+	game.storage[Blocks.IRON] = 4
+	game.storage[Blocks.COAL] = 1
+	_check(game.craft(Recipes.LIST[2], 5) == 1 and game.storage.get(Blocks.IRON_BAR, 0) == 1, "crafting is limited by the scarcest input (1 Iron Bar)")
+	game.storage[Blocks.IRON_BAR] = 2
+	game.money = 250
+	_check(game.buy("jetpack") and game.jetpack_level == 1 and game.storage.get(Blocks.IRON_BAR, 0) == 0, "the jetpack costs $250 and 2 Iron Bars")
+	_check(game.sell_from_storage(Blocks.PLANKS, 10) > 0 and game.storage[Blocks.PLANKS] == 8, "you can sell from storage")
+
+	# Jetpack flight.
+	player.global_position = world.base_position + Vector3(6, 3.0, 6)
+	player.velocity = Vector3.ZERO
+	await physics_frame
+	game.jet_fuel = game.jetpack()["fuel"]
+	player._jet_armed = true
+	Input.action_press("jump")
+	var jy: float = player.global_position.y
+	for i in 30:
+		await physics_frame
+	Input.action_release("jump")
+	_check(player.global_position.y > jy + 0.5, "holding Space in the air flies up (%.1f -> %.1f)" % [jy, player.global_position.y])
+	_check(game.jet_fuel < game.jetpack()["fuel"] - 0.3, "flying burns fuel (%.2f left)" % game.jet_fuel)
+	var fuel_low: float = game.jet_fuel
+	for i in 60:
+		await physics_frame
+	_check(game.jet_fuel > fuel_low, "fuel recharges when you let go")
+
+	# Menus.
+	main.inventory.open()
+	await _frames(2)
+	_check(game.ui_open and main.inventory.is_open(), "the inventory opens")
+	main.inventory.close()
+	main.pause_menu.open()
+	_check(paused, "the Esc menu pauses the game")
+	main.pause_menu.close()
+	_check(not paused and not game.ui_open, "closing it unpauses")
+
 	# Save and load.
 	var dir := "user://test_save/"
 	SaveGame.delete(dir)
@@ -261,6 +329,17 @@ func _run() -> void:
 	_check(game.money == money_saved and game.refinery_level == 1, "loading restores progress")
 	builder.from_save(state["pieces"])
 	_check(builder.pieces.size() == pieces_saved and game.beacon_position != Vector3.INF, "loading rebuilds your base and beacon")
+	_check(game.storage.get(Blocks.PLANKS, 0) == 8 and game.jetpack_level == 1, "loading restores storage and the jetpack")
+
+	# Goals pay out in order.
+	game.goal_index = 0
+	game.stats["earned"] = 0
+	var m0: int = game.money
+	await _frames(2)
+	_check(game.goal_index == 0, "the first goal waits until you sell something")
+	game.stats["earned"] = 50
+	await _frames(2)
+	_check(game.goal_index >= 1 and game.money >= m0 + Goals.LIST[0]["reward"], "finishing a goal pays its reward")
 	SaveGame.delete(dir)
 
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])

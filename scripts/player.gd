@@ -44,6 +44,11 @@ var _recoil := 0.0
 var _muzzle_light: OmniLight3D
 var _since_hurt := 99.0
 var _fall_speed := 0.0
+## True while the jetpack is firing (read by the HUD and sounds).
+var jetting := false
+var _jet_armed := false
+var _jet_flame: CPUParticles3D
+var _step_time := 0.0
 
 
 func _ready() -> void:
@@ -56,7 +61,7 @@ func _ready() -> void:
 
 	camera = Camera3D.new()
 	camera.position = Vector3(0, EYE_HEIGHT, 0)
-	camera.fov = 75.0
+	camera.fov = Game.settings["fov"]
 	camera.near = 0.05
 	camera.current = true
 	add_child(camera)
@@ -77,6 +82,7 @@ func _ready() -> void:
 
 	_build_tool()
 	_build_gun()
+	_build_jet_flame()
 	Game.upgraded.connect(func(_kind: String) -> void:
 		_build_tool()
 		_build_gun())
@@ -101,16 +107,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Game.ui_open:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENSITIVITY, -1.5, 1.5)
+		var sens: float = MOUSE_SENSITIVITY * Game.settings["mouse_sensitivity"]
+		rotate_y(-event.relative.x * sens)
+		_pitch = clampf(_pitch - event.relative.y * sens, -1.5, 1.5)
 		camera.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed("recall"):
 		respawn()
+		Sfx.play("teleport", -6.0)
 		Game.show_toast("Back at base")
 
 
@@ -146,6 +152,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = climb * 3.5
 	elif not is_on_floor():
 		velocity.y -= GRAVITY * delta
+	_update_jetpack(delta)
 	var input := Vector2.ZERO
 	var speed := WALK_SPEED
 	if not Game.ui_open:
@@ -173,6 +180,75 @@ func _physics_process(delta: float) -> void:
 
 	if global_position.y < -10.0:
 		respawn()
+	var depth := int(WorldConfig.SURFACE_Y - (global_position.y - 0.85))
+	if depth > Game.stats["max_depth"]:
+		Game.stats["max_depth"] = depth
+	# Footsteps.
+	if is_on_floor() and Vector2(velocity.x, velocity.z).length() > 1.0:
+		_step_time -= delta * (1.5 if Input.is_action_pressed("sprint") else 1.0)
+		if _step_time <= 0.0:
+			_step_time = 0.38
+			Sfx.play("step", -14.0)
+
+
+## Jetpack: jump, then press and hold Space in the air. Fuel refills when you let go.
+func _update_jetpack(delta: float) -> void:
+	var jp := Game.jetpack()
+	var max_fuel: float = jp["fuel"]
+	var was_jetting := jetting
+	jetting = false
+	if is_on_floor() or on_ladder:
+		_jet_armed = false
+	elif max_fuel > 0.0 and not Game.ui_open:
+		# The press that jumped doesn't count: you have to press Space again in the air.
+		if Input.is_action_just_pressed("jump"):
+			_jet_armed = true
+		if _jet_armed and Input.is_action_pressed("jump") and Game.jet_fuel > 0.0:
+			jetting = true
+	if jetting:
+		velocity.y = minf(velocity.y + jp["thrust"] * delta, 7.0)
+		Game.jet_fuel = maxf(Game.jet_fuel - delta, 0.0)
+		if Game.jet_fuel <= 0.0:
+			Game.show_toast("Jetpack empty. It recharges when you let go")
+	else:
+		Game.jet_fuel = minf(Game.jet_fuel + Game.jet_recharge() * delta, max_fuel)
+	_jet_flame.emitting = jetting
+	if jetting and not was_jetting:
+		Sfx.play_loop("jet")
+	elif was_jetting and not jetting:
+		Sfx.stop_loop("jet")
+
+
+func _build_jet_flame() -> void:
+	_jet_flame = CPUParticles3D.new()
+	_jet_flame.emitting = false
+	_jet_flame.amount = 40
+	_jet_flame.lifetime = 0.35
+	_jet_flame.local_coords = false
+	_jet_flame.position = Vector3(0, -0.2, 0.35)
+	_jet_flame.direction = Vector3.DOWN
+	_jet_flame.spread = 12.0
+	_jet_flame.initial_velocity_min = 5.0
+	_jet_flame.initial_velocity_max = 8.0
+	_jet_flame.gravity = Vector3.ZERO
+	_jet_flame.scale_amount_min = 0.6
+	_jet_flame.scale_amount_max = 1.0
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 1))
+	curve.add_point(Vector2(1, 0))
+	_jet_flame.scale_amount_curve = curve
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.08
+	mesh.height = 0.16
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.6, 0.2)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.5, 0.15)
+	mat.emission_energy_multiplier = 4.0
+	mesh.material = mat
+	_jet_flame.mesh = mesh
+	add_child(_jet_flame)
 
 
 func _process(delta: float) -> void:
@@ -207,6 +283,7 @@ func _process(delta: float) -> void:
 func shoot() -> Monster:
 	var w := Game.weapon()
 	_gun_cooldown = 1.0 / w["shots_per_second"]
+	Sfx.play("shoot", -8.0)
 	_recoil = 1.0
 	var from := camera.global_position
 	var dir := -camera.global_basis.z
@@ -226,6 +303,12 @@ func shoot() -> Monster:
 			_spawn_debris(end, Color(1, 0.9, 0.6), 4, 1.5)
 	_spawn_tracer(_muzzle_light.global_position, end, w["color"])
 	return hit_monster
+
+
+## Close enough to the base to use storage and sell from the inventory.
+func near_base() -> bool:
+	var flat := Vector2(global_position.x - world.base_position.x, global_position.z - world.base_position.z)
+	return flat.length() < WorldConfig.FLAT_RADIUS + 2.0 and absf(global_position.y - world.base_position.y) < 6.0
 
 
 func _at_base() -> bool:
@@ -286,13 +369,76 @@ func hit() -> void:
 	mine_progress += Upgrades.MINING_RATE * tool["power"] / (maxf(hardness, 0.05) * tool["hits_per_second"])
 	_shake = maxf(_shake, 0.05 if tool["kind"] == "pickaxe" else 0.025)
 	_spawn_debris(target["pos"], Blocks.color(id), 5, 2.0)
+	if tool["kind"] == "pickaxe":
+		Sfx.play("hit", -6.0)
 	if mine_progress >= 1.0:
+		Sfx.play("dig", -2.0)
 		mine_progress = 0.0
 		_progress_id = -1
 		var removed := world.dig(center, Game.dig_radius())
 		Game.add_materials(removed)
+		if removed.get(Blocks.LOG, 0.0) > 0.0:
+			_fell_tree(center)
 		_shake = 0.12
 		_spawn_debris(center, Blocks.color(id), 18 + int(Game.dig_radius() * 6), 4.5)
+
+
+## Chopping into a trunk brings the whole tree down: all its logs go in the backpack.
+func _fell_tree(near: Vector3) -> void:
+	var removed := world.fell_tree_near(near)
+	if removed.is_empty():
+		return
+	var tree: Dictionary = removed["tree"]
+	removed.erase("tree")
+	var before: float = Game.backpack.get(Blocks.LOG, 0.0)
+	Game.add_materials(removed)
+	var got: float = Game.backpack.get(Blocks.LOG, 0.0) - before
+	Game.show_toast("Timber! +%.1f logs" % got if got > 0.0 else "Timber! (backpack full, logs lost)")
+	Sfx.play("dig", 0.0, 0.7)
+	_spawn_falling_tree(tree)
+
+
+## A quick falling-tree effect: a stand-in trunk and canopy tip over and sink away.
+func _spawn_falling_tree(tree: Dictionary) -> void:
+	var pivot := Node3D.new()
+	pivot.top_level = true
+	get_parent().add_child(pivot)
+	var ground := Vector3(tree["base"].x, tree["ground"], tree["base"].z)
+	pivot.global_position = ground
+	var away := ground - global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	pivot.look_at(ground + away, Vector3.UP)
+	var height: float = tree["top"].y - tree["ground"]
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.22
+	cyl.bottom_radius = 0.42
+	cyl.height = height
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Blocks.color(Blocks.LOG)
+	cyl.material = bark
+	trunk.mesh = cyl
+	trunk.position = Vector3(0, height / 2, 0)
+	pivot.add_child(trunk)
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = Blocks.color(Blocks.LEAVES)
+	for blob in tree["blobs"]:
+		var s := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = blob[1]
+		sphere.height = blob[1] * 2.0
+		sphere.material = leaf_mat
+		s.mesh = sphere
+		s.position = pivot.to_local(blob[0])
+		pivot.add_child(s)
+	var tween := pivot.create_tween()
+	tween.tween_property(pivot, "rotation:x", pivot.rotation.x - PI / 2, 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.tween_callback(func() -> void:
+		_shake = maxf(_shake, 0.2)
+		Sfx.play("dig", 2.0, 0.5))
+	tween.tween_property(pivot, "scale", Vector3.ONE * 0.01, 0.8).set_delay(0.6)
+	tween.tween_callback(pivot.queue_free)
 
 
 ## Where the next dig is centered: a little past the surface, so it scoops out a chunk.
@@ -342,6 +488,8 @@ func _animate(delta: float, wants_to_mine: bool) -> void:
 		_swing_phase += delta * rate
 		if wants_to_mine and before < IMPACT_PHASE and _swing_phase >= IMPACT_PHASE:
 			hit()
+		if not is_drill and before < 0.3 and _swing_phase >= 0.3:
+			Sfx.play("swing", -12.0)
 		if _swing_phase >= 1.0:
 			_swing_phase -= 1.0
 			_swinging = wants_to_mine
@@ -351,6 +499,12 @@ func _animate(delta: float, wants_to_mine: bool) -> void:
 			_swinging = true
 	if not wants_to_mine:
 		mine_progress = maxf(mine_progress - delta * 0.5, 0.0)
+	var drilling: bool = is_drill and wants_to_mine and target["hit"]
+	if drilling != Sfx.is_looping("drill"):
+		if drilling:
+			Sfx.play_loop("drill", -10.0)
+		else:
+			Sfx.stop_loop("drill")
 
 	# Walking bob.
 	var flat_speed := Vector2(velocity.x, velocity.z).length()

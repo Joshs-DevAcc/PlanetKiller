@@ -8,6 +8,8 @@ signal toast(text: String)
 signal health_changed(health: float, max_health: float)
 signal player_hurt(amount: float)
 signal player_died
+signal storage_changed
+signal goal_completed(index: int)
 
 var money := 0
 ## Material id -> amount (floats, since digging removes partial blocks).
@@ -19,6 +21,20 @@ var weapon_level := 0
 var armor_level := 0
 var refinery_level := 0
 var medbay_level := 0
+var jetpack_level := 0
+var jet_recharge_level := 0
+## Jetpack fuel, in seconds of thrust.
+var jet_fuel := 0.0
+## Base storage: id -> whole count. Unlimited. Crafting and building take from here first.
+var storage := {}
+## Ids that the sell pad moves to storage instead of selling.
+var keep := {Blocks.LOG: true}
+## Lifetime stats, for goals.
+var stats := {"earned": 0, "logs": 0, "crafted": 0, "built": 0, "max_depth": 0, "iron_bars": 0}
+var goal_index := 0
+## Player settings (saved apart from the game in user://settings.cfg).
+var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false}
+const SETTINGS_FILE := "user://settings.cfg"
 ## Where the Mine Beacon is (Vector3.INF when none is placed).
 var beacon_position := Vector3.INF
 ## True while build mode is on (mining and shooting are off).
@@ -33,6 +49,35 @@ var ui_open := false
 
 func _ready() -> void:
 	_setup_input()
+	load_settings()
+
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_FILE) == OK:
+		for k in settings:
+			settings[k] = cfg.get_value("settings", k, settings[k])
+	apply_settings.call_deferred()
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	for k in settings:
+		cfg.set_value("settings", k, settings[k])
+	cfg.save(SETTINGS_FILE)
+
+
+func apply_settings() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(settings["volume"], 0.0001)))
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		cam.fov = settings["fov"]
+	if DisplayServer.get_name() != "headless":
+		var full: bool = settings["fullscreen"]
+		var mode := DisplayServer.window_get_mode()
+		var is_full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		if full != is_full:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 # --- Upgrades -------------------------------------------------------------------
@@ -59,6 +104,14 @@ func regen_rate() -> float:
 
 func base_heal_rate() -> float:
 	return Upgrades.MED_BAY[medbay_level]["base_heal"]
+
+
+func jetpack() -> Dictionary:
+	return Upgrades.JETPACK[jetpack_level]
+
+
+func jet_recharge() -> float:
+	return Upgrades.JET_RECHARGE[jet_recharge_level]["recharge"]
 
 
 func spend(amount: int) -> bool:
@@ -109,6 +162,8 @@ func ladder(kind: String) -> Array:
 		"armor": return Upgrades.ARMOR
 		"refinery": return Upgrades.REFINERY
 		"medbay": return Upgrades.MED_BAY
+		"jetpack": return Upgrades.JETPACK
+		"jet_recharge": return Upgrades.JET_RECHARGE
 	return []
 
 
@@ -121,6 +176,8 @@ func level(kind: String) -> int:
 		"armor": return armor_level
 		"refinery": return refinery_level
 		"medbay": return medbay_level
+		"jetpack": return jetpack_level
+		"jet_recharge": return jet_recharge_level
 	return 0
 
 
@@ -133,9 +190,10 @@ func next_upgrade(kind: String) -> Dictionary:
 
 func buy(kind: String) -> bool:
 	var next := next_upgrade(kind)
-	if next.is_empty() or money < next["cost"]:
+	if next.is_empty() or money < next["cost"] or not has_materials(next.get("materials", {})):
 		return false
 	money -= next["cost"]
+	take_materials(next.get("materials", {}))
 	match kind:
 		"tool": tool_level += 1
 		"dig": dig_level += 1
@@ -143,6 +201,10 @@ func buy(kind: String) -> bool:
 		"weapon": weapon_level += 1
 		"refinery": refinery_level += 1
 		"medbay": medbay_level += 1
+		"jetpack":
+			jetpack_level += 1
+			jet_fuel = jetpack()["fuel"]
+		"jet_recharge": jet_recharge_level += 1
 		"armor":
 			armor_level += 1
 			health = max_health()
@@ -168,7 +230,8 @@ func backpack_count() -> int:
 func backpack_value() -> int:
 	var total := 0.0
 	for id in backpack:
-		total += backpack[id] * Blocks.value(id)
+		if not keep.get(id, false):
+			total += backpack[id] * Blocks.value(id)
 	return floori(total * sell_multiplier())
 
 
@@ -179,8 +242,10 @@ func is_backpack_full() -> bool:
 ## Adds dug material. Anything past the backpack's capacity is lost.
 func add_materials(amounts: Dictionary) -> void:
 	for id in amounts:
-		if not Blocks.is_collectable(id):
+		if not Blocks.is_collectable(id) or amounts[id] <= 0.0:
 			continue
+		if id == Blocks.LOG:
+			stats["logs"] += amounts[id]
 		var room := backpack_capacity() - backpack_amount()
 		if room <= 0.0:
 			break
@@ -190,16 +255,150 @@ func add_materials(amounts: Dictionary) -> void:
 
 ## Sells everything in the backpack. Returns the money earned.
 func sell_all() -> int:
+	# Kept materials (like logs) go to storage instead.
+	var stored := 0
+	for id in backpack.keys():
+		if keep.get(id, false):
+			var whole := floori(backpack[id] + 0.001)
+			if whole > 0:
+				storage[id] = storage.get(id, 0) + whole
+				stored += whole
+			backpack.erase(id)
 	var count := backpack_count()
 	var earned := backpack_value()
+	if stored > 0:
+		storage_changed.emit()
 	if earned <= 0 and count == 0:
+		if stored > 0:
+			backpack_changed.emit()
+			toast.emit("Stored %d kept items" % stored)
 		return 0
 	backpack.clear()
-	money += earned
+	add_earnings(earned)
+	Sfx.play("sell")
 	backpack_changed.emit()
-	money_changed.emit(money)
-	toast.emit("Sold %d blocks for $%d" % [count, earned])
+	var text := "Sold %d blocks for $%d" % [count, earned]
+	if stored > 0:
+		text += "  (stored %d kept items)" % stored
+	toast.emit(text)
 	return earned
+
+
+## Money from selling: counts toward the "earned" goals.
+func add_earnings(amount: int) -> void:
+	stats["earned"] += amount
+	add_money(amount)
+
+
+# --- Storage, materials and crafting ------------------------------------------------
+
+## How many whole units of an id you have, in storage plus backpack.
+func material_count(id: int) -> int:
+	return storage.get(id, 0) + floori(backpack.get(id, 0.0) + 0.001)
+
+
+func has_materials(mats: Dictionary) -> bool:
+	for id in mats:
+		if material_count(id) < mats[id]:
+			return false
+	return true
+
+
+## Takes materials from storage first, then the backpack. Call has_materials first.
+func take_materials(mats: Dictionary) -> void:
+	if mats.is_empty():
+		return
+	for id in mats:
+		var need: int = mats[id]
+		var from_storage: int = mini(need, storage.get(id, 0))
+		if from_storage > 0:
+			storage[id] -= from_storage
+			if storage[id] <= 0:
+				storage.erase(id)
+			need -= from_storage
+		if need > 0:
+			backpack[id] = backpack.get(id, 0.0) - need
+			if backpack[id] <= 0.001:
+				backpack.erase(id)
+	storage_changed.emit()
+	backpack_changed.emit()
+
+
+func give_materials(mats: Dictionary) -> void:
+	for id in mats:
+		storage[id] = storage.get(id, 0) + mats[id]
+	storage_changed.emit()
+
+
+## Crafts a recipe (see recipes.gd) up to times times. Returns how many were made.
+func craft(recipe: Dictionary, times := 1) -> int:
+	var made := 0
+	for i in times:
+		if not has_materials(recipe["inputs"]):
+			break
+		take_materials(recipe["inputs"])
+		give_materials(recipe["outputs"])
+		for id in recipe["outputs"]:
+			stats["crafted"] += recipe["outputs"][id]
+			if id == Blocks.IRON_BAR:
+				stats["iron_bars"] += recipe["outputs"][id]
+		made += 1
+	return made
+
+
+## Sells up to count of an id from storage. Returns the money earned.
+func sell_from_storage(id: int, count: int) -> int:
+	count = mini(count, storage.get(id, 0))
+	if count <= 0:
+		return 0
+	storage[id] -= count
+	if storage[id] <= 0:
+		storage.erase(id)
+	var earned := floori(count * Blocks.value(id) * sell_multiplier())
+	add_earnings(earned)
+	storage_changed.emit()
+	return earned
+
+
+## Moves everything whole out of the backpack into storage.
+func store_backpack() -> int:
+	var moved := 0
+	for id in backpack.keys():
+		var whole := floori(backpack[id] + 0.001)
+		if whole > 0:
+			storage[id] = storage.get(id, 0) + whole
+			moved += whole
+			backpack[id] -= whole
+			if backpack[id] <= 0.001:
+				backpack.erase(id)
+	backpack_changed.emit()
+	storage_changed.emit()
+	return moved
+
+
+# --- Goals ----------------------------------------------------------------------------
+
+func current_goal() -> Dictionary:
+	return Goals.LIST[goal_index] if goal_index < Goals.LIST.size() else {}
+
+
+func goal_progress(goal: Dictionary) -> int:
+	match goal["stat"]:
+		"earned", "logs", "crafted", "built", "iron_bars": return int(stats[goal["stat"]])
+		"depth": return int(stats["max_depth"])
+		"kills": return kills
+		"tool": return tool_level
+		"jetpack": return jetpack_level
+	return 0
+
+
+func _process(_delta: float) -> void:
+	var goal := current_goal()
+	if not goal.is_empty() and goal_progress(goal) >= goal["target"]:
+		goal_index += 1
+		add_money(goal["reward"])
+		toast.emit("Goal done: %s  (+$%d)" % [goal["text"], goal["reward"]])
+		goal_completed.emit(goal_index - 1)
 
 
 func show_toast(text: String) -> void:
@@ -217,6 +416,9 @@ func to_save() -> Dictionary:
 		"tool_level": tool_level, "dig_level": dig_level, "backpack_level": backpack_level,
 		"weapon_level": weapon_level, "armor_level": armor_level,
 		"refinery_level": refinery_level, "medbay_level": medbay_level,
+		"jetpack_level": jetpack_level, "jet_recharge_level": jet_recharge_level,
+		"storage": _int_keys_to_str(storage), "keep": _int_keys_to_str(keep),
+		"stats": stats, "goal_index": goal_index,
 		"beacon": [beacon_position.x, beacon_position.y, beacon_position.z] if beacon_position != Vector3.INF else [],
 	}
 
@@ -231,6 +433,26 @@ func from_save(d: Dictionary) -> void:
 	armor_level = clampi(int(d.get("armor_level", 0)), 0, Upgrades.ARMOR.size() - 1)
 	refinery_level = clampi(int(d.get("refinery_level", 0)), 0, Upgrades.REFINERY.size() - 1)
 	medbay_level = clampi(int(d.get("medbay_level", 0)), 0, Upgrades.MED_BAY.size() - 1)
+	jetpack_level = clampi(int(d.get("jetpack_level", 0)), 0, Upgrades.JETPACK.size() - 1)
+	jet_recharge_level = clampi(int(d.get("jet_recharge_level", 0)), 0, Upgrades.JET_RECHARGE.size() - 1)
+	jet_fuel = jetpack()["fuel"]
+	storage.clear()
+	var st: Dictionary = d.get("storage", {})
+	for k in st:
+		if int(k) < Blocks.DEFS.size():
+			storage[int(k)] = int(st[k])
+	keep = {Blocks.LOG: true}
+	if d.has("keep"):
+		keep.clear()
+		for k in d["keep"]:
+			keep[int(k)] = bool(d["keep"][k])
+	stats = {"earned": 0, "logs": 0, "crafted": 0, "built": 0, "max_depth": 0, "iron_bars": 0}
+	var saved_stats: Dictionary = d.get("stats", {})
+	for k in saved_stats:
+		stats[k] = saved_stats[k]
+	for k in stats:
+		stats[k] = int(stats[k])
+	goal_index = clampi(int(d.get("goal_index", 0)), 0, Goals.LIST.size())
 	backpack.clear()
 	var bp: Dictionary = d.get("backpack", {})
 	for k in bp:
@@ -241,6 +463,14 @@ func from_save(d: Dictionary) -> void:
 	money_changed.emit(money)
 	backpack_changed.emit()
 	health_changed.emit(health, max_health())
+	storage_changed.emit()
+
+
+func _int_keys_to_str(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[str(k)] = d[k]
+	return out
 
 
 ## Back to a fresh start (used for "Start over").
@@ -262,6 +492,7 @@ func _setup_input() -> void:
 	_add_keys("build_mode", [KEY_B])
 	_add_keys("rotate", [KEY_Q])
 	_add_keys("beacon", [KEY_T])
+	_add_keys("inventory", [KEY_I, KEY_TAB])
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
 		var right := InputEventMouseButton.new()

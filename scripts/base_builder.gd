@@ -1,7 +1,8 @@
 class_name BaseBuilder
 extends Node3D
-## Build mode: press B, pick a piece with 1-6 or the mouse wheel, Q to rotate,
-## left click to place (costs money), right click to remove (half refund).
+## Build mode: press B, pick a piece with 1-9, 0 or the mouse wheel, Q to rotate,
+## left click to place (costs planks, bricks and so on), right click to remove
+## (materials back in full, half the money back). Outside build mode, E opens and closes doors.
 ## Pieces are listed in scripts/data/buildables.gd.
 
 const LADDER_LAYER := 16 # physics layer 5: ladders you can climb
@@ -36,7 +37,7 @@ func selected_piece() -> Dictionary:
 func set_building(on: bool) -> void:
 	Game.building = on
 	_ghost.visible = on
-	Game.show_toast("Build mode: 1-6 pick, Q rotate, left click place, right click remove, B to exit" if on else "Build mode off")
+	Game.show_toast("Build mode on" if on else "Build mode off")
 
 
 func select(index: int) -> void:
@@ -51,12 +52,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("build_mode"):
 		set_building(not Game.building)
 		get_viewport().set_input_as_handled()
+	elif Game.building and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		set_building(false)
+		get_viewport().set_input_as_handled()
+		return
 	elif event.is_action_pressed("beacon"):
 		teleport_to_beacon()
+	elif event.is_action_pressed("interact") and not Game.building and try_toggle_door():
+		get_viewport().set_input_as_handled()
 	if not Game.building:
 		return
-	if event is InputEventKey and event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_9:
-		var i: int = event.keycode - KEY_1
+	if event is InputEventKey and event.pressed and event.keycode >= KEY_0 and event.keycode <= KEY_9:
+		var i: int = 9 if event.keycode == KEY_0 else event.keycode - KEY_1
 		if i < Buildables.PIECES.size():
 			select(i)
 	elif event.is_action_pressed("rotate"):
@@ -82,12 +89,53 @@ func try_place() -> bool:
 	_update_ghost()
 	var piece := selected_piece()
 	if not _ghost_valid:
+		if not can_afford(piece):
+			Game.show_toast("Need %s for a %s. Craft in your inventory (I)" % [cost_text(piece), piece["name"]])
+			Sfx.play("deny")
 		return false
-	if not Game.spend(piece["cost"]):
-		Game.show_toast("Not enough money for a %s ($%d)" % [piece["name"], piece["cost"]])
+	if not can_afford(piece):
 		return false
+	Game.spend(piece["cost"])
+	Game.take_materials(piece.get("materials", {}))
+	Game.stats["built"] += 1
 	place(piece["id"], _ghost_pos, _ghost_yaw)
+	Sfx.play("place")
 	return true
+
+
+func can_afford(piece: Dictionary) -> bool:
+	return Game.money >= piece["cost"] and Game.has_materials(piece.get("materials", {}))
+
+
+## "4 Planks + $10" style text for a piece's price.
+static func cost_text(piece: Dictionary) -> String:
+	var parts := []
+	var mats: Dictionary = piece.get("materials", {})
+	for id in mats:
+		parts.append("%d %s" % [mats[id], Blocks.block_name(id)])
+	if piece["cost"] > 0:
+		parts.append("$%d" % piece["cost"])
+	return " + ".join(parts) if parts.size() > 0 else "free"
+
+
+## Opens or closes the door you're looking at. Returns true if there was one.
+func try_toggle_door() -> bool:
+	if player == null:
+		return false
+	var hit := _ray(3.5)
+	if hit.is_empty():
+		return false
+	var n := hit["collider"] as Node
+	while n != null and n != self:
+		if n.has_meta("door"):
+			var pivot := n.get_parent() as Node3D
+			var open: bool = not n.get_meta("open", false)
+			n.set_meta("open", open)
+			pivot.create_tween().tween_property(pivot, "rotation:y", -PI / 2 if open else 0.0, 0.25)
+			Sfx.play("door")
+			return true
+		n = n.get_parent()
+	return false
 
 
 ## Puts a piece in the world (no cost). Also used when loading a save.
@@ -120,8 +168,11 @@ func try_remove() -> bool:
 		if p["node"] == node:
 			var def: Dictionary = Buildables.PIECES[Buildables.index_of(p["id"])]
 			var refund := int(def["cost"] * Buildables.REFUND)
-			Game.add_money(refund)
+			if refund > 0:
+				Game.add_money(refund)
+			Game.give_materials(def.get("materials", {}))
 			_remove_record(p)
+			Sfx.play("remove")
 			return true
 	return false
 
@@ -158,10 +209,13 @@ func to_save() -> Array:
 func from_save(list: Array) -> void:
 	clear_all()
 	for p in list:
-		if Buildables.index_of(p.get("id", "")) < 0:
+		var id: String = p.get("id", "")
+		if id == "ramp":
+			id = "roof" # renamed
+		if Buildables.index_of(id) < 0:
 			continue
 		var a: Array = p["pos"]
-		place(p["id"], Vector3(a[0], a[1], a[2]), float(p.get("yaw", 0.0)))
+		place(id, Vector3(a[0], a[1], a[2]), float(p.get("yaw", 0.0)))
 
 
 # --- Ghost preview ------------------------------------------------------------------
@@ -189,7 +243,7 @@ func _update_ghost() -> void:
 	_ghost_yaw = yaw
 	_ghost.global_position = pos
 	_ghost.rotation.y = yaw
-	_ghost_valid = Game.money >= piece["cost"] and not _overlaps_player(piece, pos, yaw)
+	_ghost_valid = can_afford(piece) and not _overlaps_player(piece, pos, yaw)
 	_set_ghost_material(_ghost_ok_mat if _ghost_valid else _ghost_bad_mat)
 
 
@@ -202,9 +256,9 @@ func _overlaps_player(piece: Dictionary, pos: Vector3, yaw: float) -> bool:
 		and local.y > -0.9 and local.y < piece["size"].y + 0.9
 
 
-func _ray() -> Dictionary:
+func _ray(reach := Buildables.REACH) -> Dictionary:
 	var from := player.camera.global_position
-	var to := from - player.camera.global_basis.z * Buildables.REACH
+	var to := from - player.camera.global_basis.z * reach
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = 1 | SOFT_LAYER
 	query.exclude = [player.get_rid()]
@@ -260,9 +314,53 @@ func _make_piece(def: Dictionary, ghost := false) -> Node3D:
 	mat.albedo_color = def["color"]
 	mat.roughness = 0.85
 	match id:
-		"floor", "wall":
+		"floor", "wall", "wood_floor", "brick_wall":
 			_add_box(root, size, Vector3(0, size.y / 2, 0), Vector3.ZERO, mat, not ghost)
-		"ramp":
+			if id == "wall" or id == "wood_floor":
+				_add_planks(root, def, size)
+			elif id == "brick_wall":
+				_add_mortar(root, size)
+		"window":
+			var side := 0.55
+			var sill := 0.9
+			var top := 0.5
+			_add_box(root, Vector3(size.x, sill, size.z), Vector3(0, sill / 2, 0), Vector3.ZERO, mat, not ghost)
+			_add_box(root, Vector3(size.x, top, size.z), Vector3(0, size.y - top / 2, 0), Vector3.ZERO, mat, not ghost)
+			var mid := size.y - sill - top
+			for sgn in [-1.0, 1.0]:
+				_add_box(root, Vector3(side, mid, size.z), Vector3(sgn * (size.x - side) / 2, sill + mid / 2, 0), Vector3.ZERO, mat, not ghost)
+			var glass := StandardMaterial3D.new()
+			glass.albedo_color = Color(0.7, 0.85, 1.0, 0.25)
+			glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			glass.roughness = 0.05
+			glass.metallic_specular = 1.0
+			_add_box(root, Vector3(size.x - side * 2, mid, 0.04), Vector3(0, sill + mid / 2, 0), Vector3.ZERO, glass, not ghost)
+		"door":
+			var side := 0.6
+			var top := 0.4
+			var mid := size.y - top
+			_add_box(root, Vector3(size.x, top, size.z), Vector3(0, size.y - top / 2, 0), Vector3.ZERO, mat, not ghost)
+			for sgn in [-1.0, 1.0]:
+				_add_box(root, Vector3(side, mid, size.z), Vector3(sgn * (size.x - side) / 2, mid / 2, 0), Vector3.ZERO, mat, not ghost)
+			# The door itself swings on a hinge at its left edge.
+			var width := size.x - side * 2
+			var pivot := Node3D.new()
+			pivot.position = Vector3(-width / 2, 0, 0)
+			root.add_child(pivot)
+			var panel_mat := StandardMaterial3D.new()
+			panel_mat.albedo_color = def["color"].darkened(0.15)
+			var panel: Node3D = pivot
+			if not ghost:
+				var body := StaticBody3D.new()
+				body.set_meta("door", true)
+				pivot.add_child(body)
+				panel = body
+			_add_box(panel, Vector3(width - 0.04, mid - 0.04, 0.08), Vector3(width / 2, mid / 2, 0), Vector3.ZERO, panel_mat, not ghost)
+			var knob := StandardMaterial3D.new()
+			knob.albedo_color = Color(0.85, 0.7, 0.3)
+			knob.metallic = 0.8
+			_add_box(panel, Vector3(0.06, 0.06, 0.16), Vector3(width - 0.15, 1.0, 0), Vector3.ZERO, knob, false)
+		"roof", "ramp":
 			var length := Vector2(size.z, size.y).length()
 			var tilt := atan2(size.y, size.z)
 			_add_box(root, Vector3(size.x, 0.2, length), Vector3(0, size.y / 2, 0), Vector3(tilt, 0, 0), mat, not ghost)
@@ -324,6 +422,30 @@ func _make_piece(def: Dictionary, ghost := false) -> Node3D:
 					beam.position = Vector3(0, size.y + 15.0, 0)
 					root.add_child(beam)
 	return root
+
+
+## Thin dark lines so wood pieces read as boards.
+func _add_planks(root: Node3D, def: Dictionary, size: Vector3) -> void:
+	var line := StandardMaterial3D.new()
+	line.albedo_color = def["color"].darkened(0.35)
+	if size.y > size.z: # wall: horizontal boards on both faces
+		for i in range(1, int(size.y / 0.42) + 1):
+			for face in [-1.0, 1.0]:
+				_add_box(root, Vector3(size.x, 0.03, 0.01), Vector3(0, i * 0.42, face * (size.z / 2 + 0.005)), Vector3.ZERO, line, false)
+	else: # floor: boards on top
+		for i in range(1, 5):
+			_add_box(root, Vector3(0.03, 0.01, size.z), Vector3(-size.x / 2 + i * size.x / 5, size.y + 0.005, 0), Vector3.ZERO, line, false)
+
+
+func _add_mortar(root: Node3D, size: Vector3) -> void:
+	var line := StandardMaterial3D.new()
+	line.albedo_color = Color(0.42, 0.4, 0.38)
+	for i in range(1, int(size.y / 0.35) + 1):
+		for face in [-1.0, 1.0]:
+			_add_box(root, Vector3(size.x, 0.035, 0.01), Vector3(0, i * 0.35, face * (size.z / 2 + 0.005)), Vector3.ZERO, line, false)
+			var offset := 0.25 if i % 2 == 0 else -0.25
+			for k in [-0.5, 0.5]:
+				_add_box(root, Vector3(0.035, 0.35, 0.01), Vector3(k + offset, i * 0.35 - 0.175, face * (size.z / 2 + 0.005)), Vector3.ZERO, line, false)
 
 
 func _add_box(root: Node3D, size: Vector3, pos: Vector3, rot: Vector3, mat: Material, collide: bool) -> void:

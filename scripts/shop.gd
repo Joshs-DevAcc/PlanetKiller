@@ -9,6 +9,8 @@ const ROWS := [
 	{"kind": "backpack", "title": "Backpack", "stat": "backpack"},
 	{"kind": "weapon", "title": "Weapon", "stat": "weapon"},
 	{"kind": "armor", "title": "Armor", "stat": "armor"},
+	{"kind": "jetpack", "title": "Jetpack", "stat": "jetpack"},
+	{"kind": "jet_recharge", "title": "Jetpack Recharge", "stat": "jet_recharge"},
 	{"kind": "refinery", "title": "Base: Refinery", "stat": "refinery"},
 	{"kind": "medbay", "title": "Base: Med Bay", "stat": "medbay"},
 ]
@@ -28,6 +30,7 @@ func _ready() -> void:
 	_build_ui()
 	Game.money_changed.connect(func(_m: int) -> void: _refresh())
 	Game.upgraded.connect(func(_k: String) -> void: _refresh())
+	Game.storage_changed.connect(func() -> void: if is_open(): _refresh())
 
 
 func is_player_near() -> bool:
@@ -224,7 +227,7 @@ func _build_ui() -> void:
 	box.add_child(HSeparator.new())
 	var footer := HBoxContainer.new()
 	box.add_child(footer)
-	var hint := _label("Press E or Esc to close.  Build mode (B) sells walls, ladders, lamps and the Mine Beacon.", 14, Color(1, 1, 1, 0.6))
+	var hint := _label("Press E or Esc to close.  Some upgrades need crafted bars or bricks: make them in your inventory (I).", 14, Color(1, 1, 1, 0.6))
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(hint)
 	var restart := Button.new()
@@ -243,10 +246,16 @@ func _build_ui() -> void:
 
 
 func _buy(kind: String) -> void:
+	var next := Game.next_upgrade(kind)
 	if Game.buy(kind):
 		Game.show_toast("Upgraded!")
+		Sfx.play("buy")
 	else:
-		Game.show_toast("Not enough money")
+		Sfx.play("deny")
+		if not next.is_empty() and not Game.has_materials(next.get("materials", {})):
+			Game.show_toast("Missing materials. Craft them in your inventory (I)")
+		else:
+			Game.show_toast("Not enough money")
 
 
 func _refresh() -> void:
@@ -263,9 +272,13 @@ func _refresh() -> void:
 			button.text = "MAX"
 			button.disabled = true
 		else:
-			r["next"].text = "Next: " + _describe(kind, next)
+			var mats: Dictionary = next.get("materials", {})
+			var need := ""
+			for id in mats:
+				need += "  + %d %s (%d)" % [mats[id], Blocks.block_name(id), Game.material_count(id)]
+			r["next"].text = "Next: " + _describe(kind, next) + need
 			button.text = "$%d" % next["cost"]
-			button.disabled = Game.money < next["cost"]
+			button.disabled = Game.money < next["cost"] or not Game.has_materials(mats)
 
 
 func _describe(kind: String, entry: Dictionary) -> String:
@@ -284,6 +297,10 @@ func _describe(kind: String, entry: Dictionary) -> String:
 			return "%s  (+%d%% sell price)" % [entry["name"], roundi(entry["sell_bonus"] * 100.0)]
 		"medbay":
 			return "%s  (heal %d/s)" % [entry["name"], entry["regen"]]
+		"jetpack":
+			return entry["name"] if entry["fuel"] <= 0.0 else "%s  (%.1fs of fuel)" % [entry["name"], entry["fuel"]]
+		"jet_recharge":
+			return "%s  (%.2f fuel/s)" % [entry["name"], entry["recharge"]]
 	return ""
 
 

@@ -15,6 +15,8 @@ var spawner: MonsterSpawner
 var env: Environment
 var sun: DirectionalLight3D
 var builder: BaseBuilder
+var inventory: InventoryMenu
+var pause_menu: PauseMenu
 var seed_value := 0
 var _autosave := AUTOSAVE_SECONDS
 
@@ -68,6 +70,16 @@ func _ready() -> void:
 	builder.player = player
 	add_child(builder)
 
+	inventory = InventoryMenu.new()
+	inventory.name = "Inventory"
+	inventory.player = player
+	add_child(inventory)
+
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.save_requested.connect(save_now)
+	add_child(pause_menu)
+
 	hud = Hud.new()
 	hud.player = player
 	hud.shop = shop
@@ -96,6 +108,8 @@ func save_now() -> void:
 func start_over() -> void:
 	SaveGame.delete()
 	Game.reset()
+	get_tree().paused = false
+	Game.ui_open = false
 	get_tree().reload_current_scene()
 
 

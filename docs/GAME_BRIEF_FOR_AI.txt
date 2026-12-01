@@ -1,0 +1,288 @@
+PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
+===========================================
+
+Paste this whole file into another AI assistant so it understands the game as it is today
+and can help plan and build the next parts. It describes the vision, what is already built
+(with the real numbers), how the code is organized, the rules the code follows, and the
+roadmap. Last updated: 2026-12-01.
+
+
+1. THE VISION
+-------------
+Planet Killer is an original first-person, voxel-based, fully destructible incremental
+mining game. You start on the surface of a small planet with a pickaxe and a backpack. The
+long-term goal is to mine out the ENTIRE planet, down to its core.
+
+Core pillars the creator (Joshua) asked for:
+- Everything is destructible. Smooth (not blocky) voxel terrain that you dig chunks out of.
+- Incremental economy: deeper layers are worth more. Grass is worth nothing, logs about $2,
+  stone about $4, then coal, iron, gold, sapphire, ruby, emerald, diamond, starstone.
+- Upgrade everything: tools (pickaxe to drill), dig size, backpack, weapons, armor, jetpack.
+- Caves with monsters, only underground.
+- Base building: build a house and a base, with base upgrades.
+- Crafting: chop trees for logs, craft planks, bricks and metal bars.
+- Later: vehicles (a mining drill tank, then a spaceship that carves big chunks),
+  then robots and factories for automation.
+- Inspirations named by the creator: "No Asteroids" and "World Eater". The game must stay
+  original: borrow genre ideas, not names, art, characters or levels.
+- The creator "vibe codes": they want AI help to plan and write much of it.
+
+
+2. TECH STACK AND HOW TO RUN
+----------------------------
+- Engine: Godot 4.3 (standard build, not .NET). Language: plain GDScript. No plugins or
+  engine modules, so it opens in a stock Godot install.
+- Repo: https://github.com/Joshs-DevAcc/PlanetKiller (work happens on a branch with an open
+  pull request; the creator plays it on Windows).
+- Run: open project.godot in Godot and press F5. Main scene: res://scenes/main.tscn
+  (main.gd builds everything from code; there are almost no hand-made scenes).
+- Renderer: Forward+ (Compatibility also works for older GPUs).
+- Autoloads (global singletons): Game = scripts/game_state.gd, Sfx = scripts/sfx.gd.
+- Headless smoke test (about 90 checks, must print PASS):
+    godot --headless --path . -s res://tests/smoke_test.gd
+- Screenshot script (needs a display, or xvfb-run on Linux):
+    godot --path . -s res://tests/screenshot.gd -- <output_dir>
+- Saves go to Godot's user folder. On Windows: %APPDATA%\Godot\app_userdata\Planet Killer\
+  (save.json for game state, world.bin for terrain, settings.cfg for settings).
+
+
+3. WHAT IS BUILT (CURRENT FEATURES)
+-----------------------------------
+3.1 World
+- Size: 80 x 96 x 80 meters. Voxel grid spacing 0.5 m (grid 160 x 192 x 160).
+  Sea level / surface reference SURFACE_Y = 80 m. Rolling hills (+/- 6 m).
+- Layers by depth below the surface: grass (0.6 m), dirt (to 3 m), stone (to 21 m),
+  basalt (21 to 48 m), magma rock (48 m down), and an unbreakable core at the bottom.
+- Ores appear as colored flecks inside rock, each in a depth band:
+  coal 2-30 m, iron 8 m+, gold 18 m+, sapphire 27 m+, ruby 34 m+, emerald 44 m+,
+  diamond 54 m+, starstone 66 m+.
+- Caves start about 7 m down: winding tunnels (two ridged noise fields) and caverns that
+  get bigger with depth.
+- Surface: about 70 trees (trunk + leafy canopy blobs) and 40 boulders. A flat stone base
+  area (radius 10 m) in the middle of the map holds the shop counter and the sell pad.
+- Lighting gets darker with depth; the player has a headlamp that brightens deeper down.
+
+3.2 Mining
+- Hold left click to swing. Each hit adds progress based on tool power and material
+  hardness; when progress reaches 1.0 a sphere ("dig size" radius) is removed from the
+  world. A glowing bubble previews the chunk.
+  Formula: progress per hit = MINING_RATE(1.3) * power / (hardness * hits_per_second).
+- Dug material goes into the backpack, measured in cubic meters ("blocks"), as floats.
+- Chopping into a tree trunk fells the WHOLE tree: trunk and leaves are removed, the logs
+  (wood volume x 3, plus 1) go in the backpack, and a falling-tree animation plays.
+- Base floor and core cannot be mined. A full backpack stops digging.
+
+3.3 Economy
+- Block values ($ per block): Grass/Leaves 0 (not collected), Dirt 1, Log 2, Stone 4,
+  Basalt 6, Coal 8, Magma Rock 10, Iron 15, Gold 30, Sapphire 60, Ruby 100, Emerald 160,
+  Diamond 300, Starstone 600. Crafted: Planks 1, Stone Brick 10, Iron Bar 40, Gold Bar 75.
+- Selling: step on the green sell pad at base. Everything not marked "Keep" is sold;
+  kept items (logs by default) move to base storage instead.
+- The Refinery base upgrade multiplies all sell prices (+15%, +35%, +60%).
+
+3.4 Shop (press E at the counter). Upgrade ladders (level 0 is the starting gear):
+- Mining tool: Rusty Pickaxe (power 1.0), Iron Pickaxe $80 (1.7), Steel Pickaxe $350 (2.8),
+  Hand Drill $1200 + 4 Iron Bars (4.5, 6 hits/s), Power Drill $4000 + 6 Iron Bars + 3 Gold
+  Bars (7.5, 8 hits/s).
+- Dig size (sphere radius in meters): 1.3, 1.7 ($60), 2.2 ($250), 2.8 ($900), 3.5 ($3000).
+- Backpack capacity: 40, 80 ($100), 160 ($400), 320 ($1500), 640 ($5000).
+- Weapon: Pebble Blaster (10 dmg, 3/s), Ion Blaster $300 (22, 4/s), Plasma Rifle $1500
+  (45, 5/s), Arc Cannon $5000 (90, 6/s). Hitscan, right click.
+- Armor (max health): 100, 150 ($200), 225 ($800), 350 ($2500), 500 ($7000).
+- Jetpack: none, Rocket Pack $250 + 2 Iron Bars (1.2 s fuel), Jet Pack $700 + 4 Iron Bars
+  (2.0 s), Turbo Pack $2000 + 6 Iron Bars (3.2 s), Sky Pack $5500 + 4 Gold Bars (5.0 s).
+- Jetpack Recharge (fuel seconds per second): 0.25, 0.4 ($300), 0.65 ($1000 + 2 Iron
+  Bars), 1.0 ($3500 + 2 Gold Bars).
+- Base: Refinery (sell bonus): $500, $2000 + 20 Stone Bricks, $6000 + 30 Stone Bricks +
+  10 Iron Bars.
+- Base: Med Bay (healing): regen 4/8/14 per second in the field, 30/60/120 at base.
+  $300, $1200.
+
+3.5 Jetpack
+- Jump, then press Space AGAIN in the air and hold it to thrust. Fuel drains 1 per second
+  of thrust and refills (at the recharge rate) whenever you are not thrusting.
+- Thrust is an upward acceleration (34 to 48 m/s^2 vs gravity 20), rise speed capped at
+  7 m/s. A fuel bar shows under the health bar. Flame particles and a looping sound play.
+
+3.6 Inventory, storage and crafting (press I or Tab)
+- Three columns: Backpack (carried, limited, each item has a "Keep" checkbox), Base
+  storage (unlimited, whole numbers), Crafting.
+- Recipes: 1 Log -> 6 Planks; 2 Stone -> 1 Stone Brick; 2 Iron + 1 Coal -> 1 Iron Bar;
+  2 Gold + 1 Coal -> 1 Gold Bar. Craft x1 or x10.
+- Crafting works anywhere and takes inputs from storage first, then the backpack. Output
+  goes to storage.
+- At base only: "Move backpack to storage" and "Sell" buttons for stored items.
+- Building and upgrades that need materials also take from storage first, then backpack.
+
+3.7 Building (press B)
+- A see-through ghost preview (blue = OK, red = blocked or can't afford) snaps to a 0.5 m
+  grid. 1-9 and 0 or mouse wheel select, Q rotates 90 degrees, left click places, right
+  click removes (materials back in full, half of any money cost back). B or Esc exits.
+- Pieces: Wood Floor (4 Planks), Wood Wall (4 Planks), Window (3 Planks, glass pane),
+  Door (3 Planks; press E while looking at it to open/close), Ramp/Roof (4 Planks; tilted
+  slab), Stone Floor (3 Stone Bricks), Stone Wall (4 Stone Bricks), Ladder (3 Planks;
+  climbable with W/Space, S to go down), Lamp (1 Plank + 1 Coal + $10; real light),
+  Mine Beacon (2 Iron Bars + $150; only one; press T anywhere to teleport to it).
+- Pieces are not part of the voxel terrain; they are separate physics bodies.
+
+3.8 Underground danger
+- Monsters spawn only when the player is 10 m or more below the surface, up to 6 at once,
+  12-22 m away, preferring open cave space. They drift through caves and burrow (slowly)
+  through rock toward you, and despawn past 45 m.
+- Kinds: Gloomling (10-40 m, 30 HP, bite 8, $12), Rock Gnasher (25-60 m, 90 HP, bite 15,
+  $40), Magma Crawler (46-80 m, 220 HP, bite 25, $120).
+- Health regenerates after 6 s without damage, faster at base. Falling faster than 14 m/s
+  hurts. Getting knocked out returns you to base and empties your backpack.
+
+3.9 Goals
+- A goal list (scripts/data/goals.gd) is shown at the top right, one at a time, each
+  with a cash reward: sell something, chop a tree, craft planks, build, buy a pickaxe,
+  dig 10 m, kill a monster, craft an iron bar, get a jetpack, build 8 pieces, reach 25 m,
+  earn $5,000, kill 25 monsters, reach 50 m, get the Power Drill, reach the core,
+  earn $100,000.
+
+3.10 Polish and quality of life
+- Sound effects for swings, hits, digging, the drill, footsteps, the jetpack, shooting,
+  monsters, getting hurt, selling, buying, building, crafting, doors, teleport and goals.
+  All are synthesized from code at startup (scripts/sfx.gd); there are no audio files.
+- Esc pause menu: volume, mouse speed, field of view, fullscreen, Save, Save and quit.
+- Auto-save every 60 s, soon after money changes, and when the window closes. Saves
+  money, upgrades, backpack, storage, keep flags, stats and goals, every built piece, and
+  the whole terrain (so dug holes persist). "Start over" (two clicks) in the shop wipes it.
+- HUD: money, backpack fill and value, depth, tool/dig/weapon line, health bar, jetpack fuel,
+  goal, target block name and value, mining progress bar, toasts, hurt vignette, controls.
+
+3.11 Controls summary
+WASD move, mouse look, Space jump (again in the air = jetpack), Shift sprint,
+left click mine, right click shoot, E shop / door, I or Tab inventory, B build mode,
+Q rotate piece, T teleport to beacon, R teleport to base, Esc pause menu.
+
+
+4. CODE MAP
+-----------
+Data files (edit these to tune the game; no logic inside):
+- scripts/data/blocks.gd      Blocks: every material and item. Ids are indexes into DEFS
+                              (name, value, hardness (<0 = unbreakable), collect, color,
+                              item = crafted-only). Add new ids at the END only.
+- scripts/data/upgrades.gd    Upgrades: every shop ladder. Entries may have "materials".
+- scripts/data/recipes.gd     Recipes.LIST: crafting inputs/outputs by id.
+- scripts/data/buildables.gd  Buildables.PIECES: build pieces (id, name, cost, materials,
+                              size, color), GRID, REFUND, REACH.
+- scripts/data/goals.gd       Goals.LIST: text, stat, target, reward.
+- scripts/data/monsters.gd    Monsters: spawn rules and monster kinds.
+- scripts/data/world_config.gd WorldConfig: world size, voxel size, seed, layer depths, ore
+                              bands, caves, trees, boulders, base radius.
+
+Game logic:
+- scripts/game_state.gd (autoload "Game"): money, backpack (id -> float), storage
+  (id -> int), keep flags, upgrade levels, health, jetpack fuel, stats, goals, settings,
+  input map setup. Key functions: buy(kind), ladder(kind), level(kind), next_upgrade(kind),
+  add_materials(), sell_all(), material_count(id), has_materials(dict), take_materials(dict),
+  give_materials(dict), craft(recipe, times), sell_from_storage(id, n), store_backpack(),
+  current_goal(), goal_progress(goal), to_save()/from_save(), reset(). Signals:
+  money_changed, backpack_changed, storage_changed, upgraded, toast, health_changed,
+  player_hurt, player_died, goal_completed.
+- scripts/voxel_world.gd (VoxelWorld): terrain storage, generation, meshing, digging.
+  API (meters): generate(seed, saved_density, saved_material), dig(center, radius) ->
+  {material id: cubic meters removed}, fell_tree_near(pos), material_at(pos), is_air(pos),
+  surface_height(x, z), world_size(), base_position, trees.
+- scripts/player.gd (Player, CharacterBody3D): first-person movement, ladders, jetpack,
+  mining (hit(), dig_center()), shooting (shoot()), tool/gun models and animations,
+  healing, fall damage, tree felling effect, near_base().
+- scripts/monster.gd (Monster, Area3D on physics layer 8) and scripts/monster_spawner.gd.
+- scripts/base_builder.gd (BaseBuilder): build mode, ghost preview, place()/try_place(),
+  try_remove(), try_toggle_door(), teleport_to_beacon(), piece models, to_save/from_save.
+- scripts/shop.gd (Shop): counter model and upgrade menu.
+- scripts/inventory_menu.gd (InventoryMenu): inventory, storage and crafting screen.
+- scripts/pause_menu.gd (PauseMenu): Esc menu and settings.
+- scripts/hud.gd (Hud): all on-screen text and bars.
+- scripts/sell_pad.gd (SellPad): the sell zone.
+- scripts/save_game.gd (SaveGame): save/load files. Bump VERSION if the terrain format changes.
+- scripts/sfx.gd (autoload "Sfx"): procedural sounds. Sfx.play(name), play_loop/stop_loop.
+- scripts/main.gd (Main): builds the scene, environment and lighting, loading screen,
+  autosave, start over.
+- shaders/terrain.gdshader: terrain look (vertex color = host rock, CUSTOM0 = ore color and
+  amount drawn as flecks, plus triplanar-style detail). shaders/dig_preview.gdshader: bubble.
+- tests/smoke_test.gd, tests/screenshot.gd.
+
+Physics layers: 1 = terrain and solid build pieces, 8 = monster hitboxes (layer value 8),
+16 = ladder climb zones, 32 = "soft" pieces (ladders) you can remove but not bump into.
+
+
+5. HOW THE TERRAIN WORKS (IMPORTANT FOR BIG CHANGES)
+----------------------------------------------------
+- Two flat PackedByteArrays the size of the grid: density (0-255, solid when >= 128) and
+  material (block id). Index = x + y*sx + z*sx*sy.
+- Generation is done in z-slices on WorkerThreadPool threads: heightmap with domain warp,
+  layers, ores (3D noise per ore band), caves (ridged noise tunnels + cavern noise), then
+  trees/boulders added as signed-distance shapes, then the flat base, then edges sealed.
+- Meshing: "surface nets" (smooth, rounded surfaces) in 16x16x16 chunks, also on worker
+  threads. Results are applied on the main thread using per-chunk version numbers so stale
+  results are dropped. Each chunk gets a MeshInstance3D and a ConcavePolygonShape3D.
+- Only packed arrays are shared with threads (plain Arrays/Dictionaries caused crashes).
+- dig() lowers density in a sphere, counts removed material per id (in cubic meters) and
+  rebuilds only the affected chunks.
+- Performance on a 4-core machine: about 2 s to generate and 2 s to mesh at startup;
+  a max-size dig costs about 1.5-3 ms on the main thread.
+- Limits: the whole world is in memory at once, which caps how big the planet can be.
+  A much larger or truly spherical planet will need streamed chunks or the Voxel Tools
+  engine module (godot_voxel). This is a known future decision.
+
+
+6. CONVENTIONS FOR CONTRIBUTORS (HUMAN OR AI)
+---------------------------------------------
+- Put numbers in the data files, not in logic. Keep data files commented for a beginner.
+- Static typing in GDScript: the project treats "inferred Variant" warnings as errors, so
+  write `var x: float = dict["key"]` rather than `var x := dict["key"]`.
+- Scripts used by tests through class_name must compile without autoloads; tests load
+  scripts that reference Game/Sfx at runtime with load().
+- Never reuse or reorder block ids (saves store ids). Add new blocks at the end of DEFS.
+- If the save format changes in a breaking way, bump SaveGame.VERSION. from_save() should
+  tolerate missing keys (old saves) by using defaults.
+- Keep the smoke test passing and add checks for every new system.
+- Everything is built from code (no big .tscn scenes), so features can be added by
+  writing GDScript only.
+- Keep it original: no names, art, characters, music or levels from existing games.
+
+
+7. KNOWN GAPS AND IDEAS NOT DONE YET
+------------------------------------
+- Vehicles: drill tank (fast tunneling, big dig radius, carries more), spaceship
+  (flies over the planet, carves huge chunks from above). Next milestone.
+- Automation: mining robots that dig and haul on their own, conveyors, smelters/factories
+  that turn ore into bars automatically, power.
+- The planet is a box, not a sphere; the core is unbreakable; there is no win screen yet.
+- No music yet (sound effects only). No 3D positional audio for monsters yet.
+- No day/night cycle, weather, or water/lava fluids.
+- Physics: dug terrain does not collapse; felled trees don't leave physical logs; build
+  pieces don't need support.
+- Monsters have simple behavior (drift + burrow + bite); no bosses, loot drops, or nests.
+- No minimap or map screen; no multiplayer.
+- Balancing of prices and values is first-pass.
+
+
+8. ROADMAP (IN ORDER)
+---------------------
+1. Core loop (dig, sell, upgrade) ............................................. done
+2. Economy and shop ........................................................... done (needs tuning)
+3. Underground: caves, monsters, weapons, health ............................... done
+4. Base building: pieces, ladders, beacon, base upgrades, saving ............... done
+5. Crafting and gear: logs, planks, bricks, bars, jetpack, inventory, goals,
+   sounds, settings ........................................................... done
+6. Vehicles: drill tank, then spaceship ........................................ next
+7. Automation: robots, conveyors, factories ..................................... later
+8. Endgame: breaking the core, bigger/spherical planets, prestige
+   ("move to the next planet" with permanent bonuses) ........................... ideas
+
+
+9. HOW TO ASK FOR HELP WITH THIS BRIEF
+-------------------------------------
+Good prompts to give another AI along with this file:
+- "Design the drill tank vehicle for this Godot 4.3 GDScript game: controls, upgrades
+  (with numbers in the same style as scripts/data/upgrades.gd), and the scripts to add."
+- "Propose a balanced price/value table for all upgrades so the game takes about 3 hours
+  to reach the core."
+- "Plan the automation tier: what robots, machines and recipes to add, and how they
+  connect to the existing storage and crafting system."
+When asking for code, mention: Godot 4.3, GDScript with static typing, no plugins,
+everything built from code, data in scripts/data/*.gd, and the Game autoload API above.

@@ -6,9 +6,11 @@ is to strip the whole planet down to its core.
 
 ![The base, with the shop and sell pad](docs/screenshot.png)
 
-| Monsters in the caves | Building a base | The shop |
-| --- | --- | --- |
-| ![Monsters in a cave](docs/screenshot_cave.png) | ![Build mode, with a small hut](docs/screenshot_build.png) | ![The shop menu](docs/screenshot_shop.png) |
+| Building a house | Inventory and crafting |
+| --- | --- |
+| ![Build mode, with a small house](docs/screenshot_build.png) | ![The inventory screen](docs/screenshot_inventory.png) |
+| **Monsters in the caves** | **The shop** |
+| ![Monsters in a cave](docs/screenshot_cave.png) | ![The shop menu](docs/screenshot_shop.png) |
 
 ## Play it
 
@@ -27,15 +29,16 @@ If your computer's graphics are old and the game won't start, go to
 | --- | --- |
 | W A S D | Move |
 | Mouse | Look |
-| Space | Jump |
+| Space | Jump. Press again in the air and hold to use the jetpack |
 | Shift | Sprint |
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
-| E | Open the shop (stand at the counter) |
+| I or Tab | Inventory and crafting |
+| E | Open the shop (stand at the counter), or open and close a door |
 | B | Build mode on or off |
 | T | Teleport to your Mine Beacon |
 | R | Teleport back to base |
-| Esc | Free the mouse (click to grab it again) |
+| Esc | Pause menu: settings (volume, mouse speed, field of view, fullscreen), save, quit |
 
 ### The loop
 
@@ -51,29 +54,59 @@ teleport there) and step on it to sell everything. Then spend your money at the 
 | Backpack | 40, 80, 160, 320, 640 blocks |
 | Weapon | Pebble Blaster, Ion Blaster, Plasma Rifle, Arc Cannon |
 | Armor | 100, 150, 225, 350, 500 health |
+| Jetpack | Rocket Pack, Jet Pack, Turbo Pack, Sky Pack: more fuel and more push each time |
+| Jetpack Recharge | How fast the fuel bar (under your health) refills |
 | Base: Refinery | Sell everything for 15%, 35%, then 60% more |
 | Base: Med Bay | Heal faster, both at base and out in the field |
+
+Some of the bigger upgrades also need crafted materials (Iron Bars, Gold Bars, Stone Bricks).
+The shop shows what's needed and how many you have.
+
+A **goal** at the top right always tells you what to do next, and pays a cash reward when done.
+
+### Trees, logs and crafting
+
+Swing at a tree trunk and the whole tree comes down, putting its logs in your backpack.
+Logs are marked **Keep**, so the sell pad puts them in your **base storage** instead of selling them.
+You can mark anything else as Keep in the inventory too (say, stone for bricks).
+
+Press **I** to open the inventory. It shows your backpack, your base storage, and the crafting list.
+Crafting takes from storage first, then your backpack, and puts the result in storage.
+
+| Recipe | Makes |
+| --- | --- |
+| 1 Log | 6 Planks |
+| 2 Stone | 1 Stone Brick |
+| 2 Iron + 1 Coal | 1 Iron Bar |
+| 2 Gold + 1 Coal | 1 Gold Bar |
+
+At the base you can also move your whole backpack into storage, or sell things from storage.
 
 ### Building
 
 Press **B** for build mode. Your tools go away and a see-through preview follows where you look
-(blue means it fits, red means it doesn't or you can't afford it). Pick a piece with 1 to 6 or the
-mouse wheel, press Q to turn it, left click to place it and right click on a piece to remove it
-for half its price back.
+(blue means it fits, red means it doesn't or you can't afford it). Pick a piece with 1 to 9 and 0
+or the mouse wheel, press Q to turn it, left click to place it, and right click a piece to remove it
+(you get its materials back). B or Esc leaves build mode.
 
-| Piece | Cost | What it's for |
-| --- | --- | --- |
-| Stone Floor | $8 | Platforms and bridges over holes |
-| Wood Wall | $6 | Walls and shelters |
-| Ramp | $12 | Walk up and down steps |
-| Ladder | $10 | Climb out of shafts. Look at a wall to hang it there, then hold W or Space to climb and S to go down |
-| Lamp | $15 | Light for dark tunnels and caves |
-| Mine Beacon | $150 | Press T from anywhere to teleport to it. Put it at the bottom of your mine. You only get one; placing it again moves it |
+| Key | Piece | Cost | What it's for |
+| --- | --- | --- | --- |
+| 1 | Wood Floor | 4 Planks | Floors, platforms, bridges |
+| 2 | Wood Wall | 4 Planks | Walls |
+| 3 | Window | 3 Planks | A wall with a glass window |
+| 4 | Door | 3 Planks | A wall with a door. Look at it and press E to open or close it |
+| 5 | Ramp / Roof | 4 Planks | Walk up slopes, or put two together for a roof |
+| 6 | Stone Floor | 3 Stone Bricks | Sturdier-looking floors |
+| 7 | Stone Wall | 4 Stone Bricks | Stone walls |
+| 8 | Ladder | 3 Planks | Climb out of shafts. Look at a wall to hang it there, then hold W or Space to climb and S to go down |
+| 9 | Lamp | 1 Plank, 1 Coal, $10 | Light for dark tunnels and caves |
+| 0 | Mine Beacon | 2 Iron Bars, $150 | Press T from anywhere to teleport to it. You only get one; placing it again moves it |
 
 ### Saving
 
 The game saves on its own every minute, when you spend money and when you close the window.
-It keeps your money, upgrades, backpack, everything you built, and every hole you dug.
+It keeps your money, upgrades, backpack, storage, goals, everything you built, and every hole you dug.
+You can also save from the pause menu (Esc). Settings are saved separately.
 The save lives in Godot's user folder (on Windows: `%APPDATA%\Godot\app_userdata\Planet Killer\`).
 To begin a new planet, open the shop and click **Start over** twice.
 
@@ -114,6 +147,8 @@ Most numbers live in two files, so you can change them without touching game cod
 - `scripts/data/blocks.gd`: every material's name, sell value, hardness and color.
 - `scripts/data/upgrades.gd`: shop prices and what each tool, dig size, backpack, weapon and armor level gives you.
 - `scripts/data/buildables.gd`: build pieces, their prices and sizes, and the refund when you remove one.
+- `scripts/data/recipes.gd`: crafting recipes.
+- `scripts/data/goals.gd`: the goal list, in order, with rewards.
 - `scripts/data/monsters.gd`: monster kinds, their depths, health, speed, damage and rewards, and how often they spawn.
 - `scripts/data/world_config.gd`: world size, voxel size, seed, hills, layer depths, which ores appear at which depths and how rare they are, trees and boulders.
 - `scripts/game_state.gd`: money, backpack and upgrade levels, plus how far you can reach.
@@ -129,6 +164,8 @@ Most numbers live in two files, so you can change them without touching game cod
 - `scripts/player.gd` is the first-person miner: movement, the tool models, swing and drill
   animations, camera bob and shake, and digging.
 - `scripts/base_builder.gd` is build mode and the pieces, `scripts/save_game.gd` saving and loading.
+- `scripts/inventory_menu.gd` is the inventory and crafting screen, `scripts/pause_menu.gd` the Esc menu.
+- `scripts/sfx.gd` makes every sound effect from code when the game starts (no audio files).
 - `scripts/shop.gd` is the shop counter and menu, `scripts/sell_pad.gd` the sell zone,
   `scripts/hud.gd` the on-screen text, `scripts/main.gd` builds the scene.
 
@@ -141,7 +178,7 @@ is planned for a later step.
 
 A headless smoke test generates the world, checks every layer and ore exists, mines a
 column of blocks, sells them, buys upgrades, fights a monster, builds and climbs a ladder,
-and saves and reloads the game:
+fells a tree, crafts, flies the jetpack, and saves and reloads the game:
 
 ```
 godot --headless --path . -s res://tests/smoke_test.gd
@@ -155,5 +192,8 @@ godot --headless --path . -s res://tests/smoke_test.gd
 2. **Economy:** shop for tool, dig size and backpack upgrades. Started; values still need tuning.
 3. **Underground:** caves, monsters, weapons, health. Done (first pass).
 4. **Base building:** build pieces, ladders, Mine Beacon, base upgrades, saving. Done (first pass).
-5. **Vehicles:** drill tank, then a ship for carving big chunks.
-6. **Automation:** mining robots and factories.
+5. **Crafting and gear:** logs, planks, bricks, bars, jetpack, inventory, goals, sounds, settings. Done (first pass).
+6. **Vehicles:** drill tank, then a ship for carving big chunks.
+7. **Automation:** mining robots and factories.
+
+There is also a plain-text brief for other AI assistants in `docs/GAME_BRIEF_FOR_AI.txt`.

@@ -21,6 +21,8 @@ var _health_bar: ProgressBar
 var _health_label: Label
 var _hurt_overlay: ColorRect
 var _hurt := 0.0
+var _fuel_bar: ProgressBar
+var _goal: Label
 
 
 func _ready() -> void:
@@ -68,6 +70,23 @@ void fragment() {
 	root.add_child(_health_bar)
 	_health_label = _label(root, 14)
 	_health_label.position = Vector2(26, 139)
+
+	_fuel_bar = ProgressBar.new()
+	_fuel_bar.show_percentage = false
+	_fuel_bar.position = Vector2(20, 164)
+	_fuel_bar.size = Vector2(240, 8)
+	var fuel_fill := StyleBoxFlat.new()
+	fuel_fill.bg_color = Color(1.0, 0.6, 0.15)
+	fuel_fill.set_corner_radius_all(3)
+	_fuel_bar.add_theme_stylebox_override("background", bg)
+	_fuel_bar.add_theme_stylebox_override("fill", fuel_fill)
+	root.add_child(_fuel_bar)
+
+	_goal = _label(root, 17, Color(1.0, 0.92, 0.6))
+	_goal.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_goal.custom_minimum_size = Vector2(520, 0)
+	_goal.position += Vector2(-540, 16)
 	Game.player_hurt.connect(func(amount: float) -> void: _hurt = clampf(_hurt + amount / 25.0, 0.4, 1.0))
 
 	_prompt = _label(root, 22, Color(1.0, 0.85, 0.4))
@@ -103,7 +122,7 @@ void fragment() {
 	_toast.position += Vector2(-350, 20)
 
 	_help = _label(root, 14, Color(1, 1, 1, 0.7))
-	_help.text = "WASD move   Space jump   Shift sprint   Left click mine   Right click shoot   E shop   B build   T beacon   R base   Esc free mouse"
+	_help.text = "WASD move   Space jump   Shift sprint   Left click mine   Right click shoot   Space in air: jetpack   I inventory   E shop/door   B build   T beacon   R base   Esc menu"
 	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_help.position += Vector2(20, -34)
 
@@ -115,9 +134,9 @@ void fragment() {
 	_build_label.add_theme_font_size_override("normal_font_size", 16)
 	_build_label.add_theme_constant_override("outline_size", 6)
 	_build_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_build_label.custom_minimum_size = Vector2(900, 0)
+	_build_label.custom_minimum_size = Vector2(1300, 0)
 	_build_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_build_label.position += Vector2(-450, -80)
+	_build_label.position += Vector2(-650, -100)
 	root.add_child(_build_label)
 
 	Game.toast.connect(_on_toast)
@@ -139,9 +158,28 @@ func _process(delta: float) -> void:
 		var parts := []
 		for i in Buildables.PIECES.size():
 			var p: Dictionary = Buildables.PIECES[i]
-			var text := "%d %s $%d" % [i + 1, p["name"], p["cost"]]
+			var text := "%d %s" % [(i + 1) % 10, p["name"]]
 			parts.append("[color=#7dffa0][b][ %s ][/b][/color]" % text if i == builder.selected else "[color=#dddddd]%s[/color]" % text)
-		_build_label.text = "[center][color=#ffd060]BUILD MODE[/color]   " + "   ".join(parts) + "\n[color=#bbbbbb]Q rotate   Left click place   Right click remove (half refund)   B exit[/color][/center]"
+		var sel := builder.selected_piece()
+		var have := []
+		var mats: Dictionary = sel.get("materials", {})
+		for id in mats:
+			have.append("%d %s" % [Game.material_count(id), Blocks.block_name(id)])
+		var cost_color := "#7dffa0" if builder.can_afford(sel) else "#ff7a6a"
+		_build_label.text = "[center][color=#ffd060]BUILD[/color]  " + "  ".join(parts) \
+			+ "\n[color=%s]%s costs %s[/color]   [color=#999999](you have %s)[/color]" % [cost_color, sel["name"], BaseBuilder.cost_text(sel), ", ".join(have) if have.size() > 0 else "$%d" % Game.money] \
+			+ "\n[color=#bbbbbb]Q rotate   Left click place   Right click remove (materials back)   B or Esc exit[/color][/center]"
+	var jp := Game.jetpack()
+	_fuel_bar.visible = jp["fuel"] > 0.0
+	if _fuel_bar.visible:
+		_fuel_bar.max_value = jp["fuel"]
+		_fuel_bar.value = Game.jet_fuel
+	var goal := Game.current_goal()
+	if goal.is_empty():
+		_goal.text = "All goals done. Now strip the planet bare!"
+	else:
+		var prog := Game.goal_progress(goal)
+		_goal.text = "Goal: %s\n%s / %s   reward $%d" % [goal["text"], _short(mini(prog, goal["target"])), _short(goal["target"]), goal["reward"]]
 	_health_bar.max_value = Game.max_health()
 	_health_bar.value = Game.health
 	_health_label.text = "Health %d / %d" % [ceili(Game.health), Game.max_health()]
@@ -169,6 +207,12 @@ func _process(delta: float) -> void:
 
 	_toast_time = maxf(_toast_time - delta, 0.0)
 	_toast.modulate.a = clampf(_toast_time, 0.0, 1.0)
+
+
+func _short(n: int) -> String:
+	if n >= 10000:
+		return "%dk" % (n / 1000)
+	return str(n)
 
 
 func _on_toast(text: String) -> void:

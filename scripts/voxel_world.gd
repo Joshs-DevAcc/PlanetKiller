@@ -39,6 +39,8 @@ var material := PackedByteArray()
 var base_position := Vector3.ZERO
 ## How long the last full build took, for the curious.
 var last_generate_ms := 0
+## Every tree: {"base": Vector3, "top": Vector3, "blobs": [[center, radius], ...], "felled": bool}
+var trees: Array[Dictionary] = []
 var last_build_ms := 0
 
 var _chunk_counts: Vector3i
@@ -96,6 +98,7 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 		density = saved_density
 		material = saved_material
 		_set_base_position()
+		_generate_decorations(seed_value, false) # just to know where the trees are
 	else:
 		_generate_terrain(seed_value)
 		_generate_decorations(seed_value)
@@ -163,6 +166,39 @@ func material_at(world_pos: Vector3) -> int:
 ## Carves a sphere (center and radius in meters) out of the world.
 ## Unbreakable materials are left alone.
 ## Returns how much of each material was removed, in cubic meters (id -> float).
+## Chops down the tree whose trunk is near pos: removes its trunk and leaves and
+## returns what was removed (like dig). Returns {} and the tree if none is near.
+func fell_tree_near(pos: Vector3) -> Dictionary:
+	for tree in trees:
+		if tree["felled"]:
+			continue
+		var a: Vector3 = tree["base"]
+		var b: Vector3 = tree["top"]
+		var ab := b - a
+		var t := clampf((pos - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		if pos.distance_to(a + ab * t) > 1.6:
+			continue
+		tree["felled"] = true
+		var removed := {}
+		var start := a + ab * clampf((tree["ground"] + 0.25 - a.y) / ab.y, 0.0, 1.0)
+		var steps := ceili(start.distance_to(b) / 0.6)
+		for i in steps + 1:
+			_merge(removed, dig(start.lerp(b, float(i) / steps), 0.65))
+		for blob in tree["blobs"]:
+			_merge(removed, dig(blob[0], blob[1] + 0.35))
+		# Felling a whole tree pays better than chipping at it.
+		if removed.has(Blocks.LOG):
+			removed[Blocks.LOG] = removed[Blocks.LOG] * WorldConfig.TREE_LOG_MULTIPLIER + 1.0
+		removed["tree"] = tree
+		return removed
+	return {}
+
+
+func _merge(into: Dictionary, add: Dictionary) -> void:
+	for k in add:
+		into[k] = into.get(k, 0.0) + add[k]
+
+
 func dig(center_m: Vector3, radius_m: float) -> Dictionary:
 	var center := center_m / voxel_size
 	var radius := radius_m / voxel_size
@@ -397,7 +433,9 @@ func _pick_ore(table: PackedFloat32Array, row: int, x: float, y: float, z: float
 	return int(table[row + 1 + (n - 1) * 2])
 
 
-func _generate_decorations(seed_value: int) -> void:
+## Boulders and trees. With place false, only fills in the trees list (for loaded saves).
+func _generate_decorations(seed_value: int, place := true) -> void:
+	trees.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + 7
 	var ws := world_size()
@@ -413,7 +451,7 @@ func _generate_decorations(seed_value: int) -> void:
 			continue
 		var r := rng.randf_range(0.6, 1.6)
 		var c := Vector3(x, surface_height(x, z) + r * 0.2, z)
-		_add_shape(c - Vector3.ONE * (r + 1), c + Vector3.ONE * (r + 1), Blocks.STONE, func(p: Vector3) -> float:
+		if place: _add_shape(c - Vector3.ONE * (r + 1), c + Vector3.ONE * (r + 1), Blocks.STONE, func(p: Vector3) -> float:
 			var q := (p - c) * Vector3(1.0, 1.4, 1.0)
 			return r - q.length() + lumpy.get_noise_3dv(p) * 0.35)
 
@@ -426,8 +464,10 @@ func _generate_decorations(seed_value: int) -> void:
 		var height := rng.randf_range(3.5, 6.0)
 		var top := Vector3(x + rng.randf_range(-0.4, 0.4), ground + height, z + rng.randf_range(-0.4, 0.4))
 		var base := Vector3(x, ground - 0.8, z)
+		var tree := {"base": base, "top": top, "ground": ground, "blobs": [], "felled": false}
+		trees.append(tree)
 		# Trunk: a tapered capsule.
-		_add_shape(Vector3(minf(base.x, top.x), base.y, minf(base.z, top.z)) - Vector3.ONE * 1.5,
+		if place: _add_shape(Vector3(minf(base.x, top.x), base.y, minf(base.z, top.z)) - Vector3.ONE * 1.5,
 			Vector3(maxf(base.x, top.x), top.y, maxf(base.z, top.z)) + Vector3.ONE * 1.5, Blocks.WOOD,
 			func(p: Vector3) -> float:
 				var ab := top - base
@@ -439,7 +479,8 @@ func _generate_decorations(seed_value: int) -> void:
 			var off := Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.2, 1.2))
 			var bc := top + off
 			var br := rng.randf_range(1.3, 2.0)
-			_add_shape(bc - Vector3.ONE * (br + 1), bc + Vector3.ONE * (br + 1), Blocks.LEAVES, func(p: Vector3) -> float:
+			tree["blobs"].append([bc, br])
+			if place: _add_shape(bc - Vector3.ONE * (br + 1), bc + Vector3.ONE * (br + 1), Blocks.LEAVES, func(p: Vector3) -> float:
 				return br - p.distance_to(bc) + lumpy.get_noise_3dv(p) * 0.5)
 
 

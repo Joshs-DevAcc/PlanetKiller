@@ -61,6 +61,8 @@ const CAVERN_THRESHOLD_TOP := 0.62
 const CAVERN_THRESHOLD_BOTTOM := 0.42
 
 ## Trees and boulders scattered on the surface.
+## Felling a whole tree gives its wood times this, plus one log.
+const TREE_LOG_MULTIPLIER := 3.0
 const TREE_COUNT := 70
 const BOULDER_COUNT := 40
 

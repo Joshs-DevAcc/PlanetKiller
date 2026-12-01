@@ -87,32 +87,53 @@ func _run() -> void:
 	else:
 		print("no cave found for screenshot")
 
-	# 6: build mode, with a little hut
+	# 6: build mode, with a little house
 	var b = main.builder
-	var h := base + Vector3(-6.0, 0.0, 5.0)
+	var h := base + Vector3(-5.0, 0.0, 3.0)
 	for x in 2:
 		for z in 2:
-			b.place("floor", h + Vector3(x * 2.0, 0, z * 2.0), 0.0)
-	var top := h + Vector3(0, 0.25, 0)
-	for x in 2:
-		b.place("wall", top + Vector3(x * 2.0, 0, -1.0), 0.0)
-	b.place("wall", top + Vector3(-1.0, 0, 0), PI / 2)
+			b.place("wood_floor", h + Vector3(x * 2.0, 0, z * 2.0), 0.0)
+	var top := h + Vector3(0, 0.2, 0)
+	b.place("window", top + Vector3(0, 0, -1.0), 0.0)
+	b.place("wall", top + Vector3(2, 0, -1.0), 0.0)
+	b.place("door", top + Vector3(0, 0, 3.0), 0.0)
+	b.place("window", top + Vector3(2, 0, 3.0), 0.0)
+	b.place("brick_wall", top + Vector3(-1.0, 0, 0), PI / 2)
 	b.place("wall", top + Vector3(-1.0, 0, 2.0), PI / 2)
-	b.place("lamp", top + Vector3(2.5, 0, -0.5), 0.0)
-	b.place("ladder", top + Vector3(0.5, 0, -0.75), 0.0)
-	b.place("ramp", h + Vector3(4.0, 0, 0.0), -PI / 2)
-	b.place("beacon", base + Vector3(-9.0, 0, 1.0), 0.0)
+	b.place("wall", top + Vector3(3.0, 0, 0), PI / 2)
+	b.place("window", top + Vector3(3.0, 0, 2.0), PI / 2)
+	var eaves := top + Vector3(0, 2.5, 0)
+	for z in 2:
+		b.place("roof", eaves + Vector3(0, 0, z * 2.0), -PI / 2)
+		b.place("roof", eaves + Vector3(2, 0, z * 2.0), PI / 2)
+	b.place("lamp", h + Vector3(4.2, 0, 3.8), 0.0)
+	b.place("floor", h + Vector3(6.0, 0, 0.0), 0.0)
+	b.place("floor", h + Vector3(6.0, 0, 2.0), 0.0)
+	b.place("beacon", base + Vector3(-9.0, 0, -3.0), 0.0)
 	g.money = 640
-	player.global_position = base + Vector3(2.0, 0.5, 13.0)
-	player.rotation.y = deg_to_rad(40)
-	player.camera.rotation.x = -0.4
-	b.set_building(true)
-	b.select(Buildables.index_of("wall"))
+	g.storage = {Blocks.PLANKS: 23, Blocks.STONE_BRICK: 6}
+	player.global_position = base + Vector3(2.5, 2.0, 12.0)
+	player.rotation.y = atan2(6.5, 8.0)
+	player.camera.rotation.x = -0.2
 	await _frames(30)
+	b.set_building(true)
+	b.select(Buildables.index_of("door"))
+	await _frames(10)
 	_save(out_dir + "/shot_build.png")
 	b.set_building(false)
 
-	# 7: the shop menu
+	# 7: the inventory
+	player.global_position = base + Vector3(0, 1.0, 2.0)
+	g.backpack = {Blocks.DIRT: 6.4, Blocks.STONE: 18.2, Blocks.LOG: 3.6, Blocks.COAL: 4.0, Blocks.IRON: 5.5}
+	g.storage = {Blocks.LOG: 7, Blocks.PLANKS: 23, Blocks.STONE_BRICK: 6, Blocks.IRON_BAR: 1}
+	g.backpack_changed.emit()
+	await _frames(5)
+	main.inventory.open()
+	await _frames(10)
+	_save(out_dir + "/shot_inventory.png")
+	main.inventory.close()
+
+	# 8: the shop menu
 	g.money = 420
 	player.global_position = main.shop.global_position + Vector3(0, 1.0, 1.6)
 	await _frames(5)
