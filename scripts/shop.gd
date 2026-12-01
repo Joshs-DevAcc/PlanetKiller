@@ -12,6 +12,7 @@ const ROWS := [
 	{"kind": "jetpack", "title": "Jetpack", "stat": "jetpack"},
 	{"kind": "jet_recharge", "title": "Jetpack Recharge", "stat": "jet_recharge"},
 	{"kind": "spike", "title": "Gadget: Listening Spike (G)", "stat": "spike"},
+	{"kind": "splitter", "title": "Gadget: Seam Splitter (V)", "stat": "splitter"},
 	{"kind": "hauler", "title": "Robot: Hauler Bot (H)", "stat": "hauler"},
 	{"kind": "tank", "title": "Vehicle: Drill Tank (F)", "stat": "tank"},
 	{"kind": "refinery", "title": "Base: Refinery", "stat": "refinery"},
@@ -320,6 +321,8 @@ func _describe(kind: String, entry: Dictionary) -> String:
 			if entry["range"] <= 0.0:
 				return entry["name"]
 			return "%s  (%dm, finds caves%s)" % [entry["name"], entry["range"], " and ore" if entry["ore"] else ""]
+		"splitter":
+			return entry["name"] if entry["cells"] <= 0 else "%s  (peels up to %d blocks of ore)" % [entry["name"], entry["cells"] / 8]
 		"hauler":
 			return entry["name"] if entry["capacity"] <= 0 else "%s  (carries %d, %.0f m/s)" % [entry["name"], entry["capacity"], entry["speed"]]
 		"tank":

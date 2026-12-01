@@ -36,6 +36,7 @@ func _ready() -> void:
 	_streams["deny"] = _tone(0.15, 150.0, 0.4, 8.0)
 	_streams["engine"] = _engine(0.5)
 	_streams["ping"] = _mix(_tone(0.9, 1760.0, 0.35, 4.0), _tone(0.9, 2637.0, 0.2, 5.0))
+	_streams["split"] = _mix(_mix(_noise_burst(0.5, 2600.0, 0.55), _tone(0.5, 95.0, 0.6, 7.0, -40.0)), _tone(0.25, 1250.0, 0.25, 16.0))
 	_streams["teleport"] = _tone(0.4, 300.0, 0.4, 4.0, 1600.0)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()

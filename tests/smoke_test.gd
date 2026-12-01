@@ -389,6 +389,118 @@ func _run() -> void:
 	_check(hauler.state == 0 and hauler.global_position.distance_to(player.global_position) < 6.0, "then it comes back to you")
 	game.backpack = {}
 
+	# The seam splitter.
+	var seam := Vector3i(-1, -1, -1)
+	var seam_size := 0
+	for sz in range(4, world.size.z - 4, 3):
+		for sy in range(4, world.size.y - 4, 2):
+			for sx in range(4, world.size.x - 4, 3):
+				var sp := Vector3i(sx, sy, sz)
+				if world.get_material(sp) != Blocks.IRON or world.get_density(sp) < 255:
+					continue
+				var n := 0
+				for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					if world.get_material(sp + d) == Blocks.IRON:
+						n += 1
+				if n > seam_size:
+					seam_size = n
+					seam = sp
+				if seam_size >= 5:
+					break
+			if seam_size >= 5:
+				break
+		if seam_size >= 5:
+			break
+	_check(seam_size > 0, "found an iron seam to split (%s)" % seam)
+	var seam_m: Vector3 = Vector3(seam) * world.voxel_size
+	game.splitter_level = 0
+	game.backpack = {}
+	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
+	_check(player.use_splitter() == 0.0, "no splitting before you buy a splitter")
+	game.money = 1000
+	game.backpack = {Blocks.IRON: 6.0}
+	game.storage.erase(Blocks.IRON)
+	_check(game.buy("splitter") and game.splitter_level == 1, "bought a Seam Splitter with raw iron")
+	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
+	var split := SurveyChecks.strike_seam(world, player, seam_m, _check)
+	_check(split > 0.5 and absf(float(game.backpack.get(Blocks.IRON, 0.0)) - split) < 0.01 and game.backpack.size() == 1, "pressing V peels %.1f blocks of iron, and only iron" % split)
+	_check(world.get_density(seam) == 0, "the seam is cut out of the rock")
+	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
+	_check(player.use_splitter() == 0.0, "it needs a moment before the next strike")
+	var bare: Dictionary = world.split_seam(world.base_position + Vector3(0, 60, 0), 50, 100.0)
+	_check(bare["cells"].is_empty(), "splitting thin air does nothing")
+	var capped: Dictionary = world.split_seam(seam_m, 500, 0.3)
+	_check(float(capped["removed"].get(Blocks.IRON, 0.0)) <= 0.3001, "it never takes more than your backpack has room for")
+	game.backpack = {}
+
+	# Contracts.
+	var Contracts = load("res://scripts/data/contracts.gd")
+	var board = main.board
+	_check(game.contract.is_empty() and game.contract_offers.size() == 3, "the contract board offers 3 jobs")
+	player.global_position = board.global_position + Vector3(0, 0.9, 1.5)
+	await _frames(2)
+	_check(board.is_player_near(), "you can read the board when you walk up to it")
+	board.open()
+	_check(game.ui_open and board.is_open(), "pressing E opens the contracts")
+	board.close()
+	var sell_job: Dictionary = Contracts.make("sell", 20.0, RandomNumberGenerator.new())
+	sell_job["id"] = Blocks.IRON
+	sell_job["target"] = 5.0
+	game.contract_offers[0] = sell_job
+	_check(game.accept_contract(0) and game.contract["kind"] == "sell", "taking a job makes it your contract")
+	_check(not game.accept_contract(0), "only one contract at a time")
+	game.backpack = {Blocks.IRON: 3.0, Blocks.STONE: 4.0}
+	game.sell_all()
+	_check(is_equal_approx(game.contract["progress"], 3.0), "selling iron counts toward it, stone doesn't")
+	var job_money: int = game.money
+	game.backpack = {Blocks.IRON: 3.0}
+	game.sell_all()
+	_check(game.contract.is_empty() and game.contracts_done == 1 and game.money >= job_money + sell_job["reward"], "finishing it pays +$%d" % sell_job["reward"])
+	_check(game.contract_offers.size() == 3, "and new offers go up")
+	var deliver_job: Dictionary = Contracts.make("deliver", 20.0, RandomNumberGenerator.new())
+	deliver_job["id"] = Blocks.IRON_BAR
+	deliver_job["target"] = 2.0
+	game.contract_offers[1] = deliver_job
+	game.accept_contract(1)
+	game.storage[Blocks.IRON_BAR] = 1
+	game.backpack = {}
+	_check(not game.turn_in_contract(), "a delivery needs the full amount")
+	game.storage[Blocks.IRON_BAR] = 3
+	_check(game.turn_in_contract() and game.storage.get(Blocks.IRON_BAR, 0) == 1, "handing over iron bars completes a delivery")
+	var kill_job: Dictionary = Contracts.make("kill", 20.0, RandomNumberGenerator.new())
+	kill_job["target"] = 2.0
+	game.contract_offers[0] = kill_job
+	game.accept_contract(0)
+	game.contract_event("kill", 0, 1.0)
+	game.contract_event("kill", 0, 1.0)
+	_check(game.contract.is_empty() and game.contracts_done == 3, "monster contracts count kills")
+	var cave_job: Dictionary = Contracts.make("cave", 0.0, RandomNumberGenerator.new())
+	cave_job["id"] = 8
+	game.contract_offers[0] = cave_job
+	game.accept_contract(0)
+	var cave_spot: Vector3 = world.echo_scan(deep, 32.0, false)["cave"]
+	player.global_position = cave_spot
+	player.velocity = Vector3.ZERO
+	await _frames(40)
+	_check(game.contract.is_empty() and game.contracts_done == 4, "standing in a natural cave finishes a cave contract")
+	var split_job: Dictionary = Contracts.make("split", 20.0, RandomNumberGenerator.new())
+	game.contract_offers[0] = split_job
+	game.accept_contract(0)
+	_check(game.contract["kind"] == "split", "seam splitter contracts can be taken")
+	game.abandon_contract()
+	_check(game.contract.is_empty() and game.contract_offers.size() == 3, "abandoning a contract brings fresh offers")
+	var spare_rng := RandomNumberGenerator.new()
+	var all_ok := true
+	for k in 60:
+		for kind in ["sell", "deliver", "cave", "kill", "split"]:
+			var c: Dictionary = Contracts.make(kind, float(k), spare_rng)
+			if c["target"] < 1.0 or c["reward"] <= 0 or c["text"] == "":
+				all_ok = false
+	_check(all_ok, "every kind of contract makes sense at every depth")
+	game.contract_offers[0] = kill_job.duplicate()
+	game.contract_offers[0]["progress"] = 0.0
+	game.accept_contract(0)
+
 	# The drill tank.
 	var tank = main.tank
 	_check(not tank.visible, "there's no drill tank before you buy one")
@@ -463,7 +575,8 @@ func _run() -> void:
 	_check(builder.pieces.size() == pieces_saved and game.beacon_position != Vector3.INF, "loading rebuilds your base and beacon")
 	_check(game.storage.get(Blocks.PLANKS, 0) == 8 and game.jetpack_level == 1, "loading restores storage and the jetpack")
 	_check(game.tank_level == 1 and game.tank_position != Vector3.INF, "loading restores the drill tank and where it's parked")
-	_check(game.hauler_level == 1, "loading restores the hauler bot")
+	_check(game.hauler_level == 1 and game.splitter_level == 1, "loading restores the hauler bot and seam splitter")
+	_check(game.contract.get("kind", "") == "kill" and game.contracts_done == 4 and game.contract_offers.size() == 2, "loading restores your contract and the board")
 
 	# Goals pay out in order.
 	game.goal_index = 0

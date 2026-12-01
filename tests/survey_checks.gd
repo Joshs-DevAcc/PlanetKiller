@@ -12,6 +12,42 @@ static func check_initial(world: VoxelWorld, counts: Dictionary, check: Callable
 			"fresh survey counts solid mineable terrain and excludes protected material")
 
 
+## Exercise the normal player strike on the iron seam found by the mining tests.
+static func strike_seam(world: VoxelWorld, player: Node, position: Vector3, check: Callable) -> float:
+	# A small cut opens the center but leaves enough ore density for the splitter
+	# to collect. The survey already counted that cell when the pick opened it.
+	world.dig(position, world.voxel_size * 0.25)
+	var old_density := world.density.duplicate()
+	var expected_marks := world.survey_excavated.duplicate()
+	var remaining := world.survey_remaining_m3
+	var revision := world.survey_revision
+	var split: float = player.use_splitter()
+	var newly_open := 0
+	var already_open := 0
+	var sample := -1
+	for i in old_density.size():
+		if old_density[i] == world.density[i]:
+			continue
+		if old_density[i] >= VoxelWorld.ISO and world.density[i] < VoxelWorld.ISO:
+			newly_open += 1
+			expected_marks[i >> 3] |= 1 << (i & 7)
+			sample = i
+		elif old_density[i] < VoxelWorld.ISO:
+			already_open += 1
+	check.call(newly_open > 0 and already_open > 0
+			and remaining - world.survey_remaining_m3 == newly_open * pow(world.voxel_size, 3),
+			"splitting the seam counts only its newly opened solid cells, even when it collects partially mined ore")
+	check.call(world.survey_revision > revision and world.survey_excavated == expected_marks,
+			"the splitter marks every newly opened ore cell and preserves the rest of the survey")
+	if sample >= 0:
+		var plane := world.size.x * world.size.y
+		var section := world.survey_slice(sample / plane)
+		var pixel := Vector2i(sample % world.size.x, world.size.y - 1 - (sample % plane) / world.size.x)
+		check.call(section.get_pixelv(pixel).to_rgba32() == VoxelWorld.SURVEY_EXCAVATED.to_rgba32(),
+				"the survey section shows the ore opened by the splitter")
+	return split
+
+
 static func run(main: Node, game: Node, check: Callable) -> void:
 	var world: VoxelWorld = main.world
 	var viewport := main.get_viewport()

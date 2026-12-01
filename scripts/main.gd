@@ -11,6 +11,7 @@ var world: VoxelWorld
 var player: Player
 var hud: Hud
 var shop: Shop
+var board: ContractBoard
 var spawner: MonsterSpawner
 var env: Environment
 var sun: DirectionalLight3D
@@ -66,6 +67,12 @@ func _ready() -> void:
 	shop.player = player
 	add_child(shop)
 
+	board = ContractBoard.new()
+	board.name = "ContractBoard"
+	board.position = world.base_position + Vector3(-0.6, 0, -5.0)
+	board.player = player
+	add_child(board)
+
 	spawner = MonsterSpawner.new()
 	spawner.name = "Monsters"
 	spawner.player = player
@@ -106,6 +113,7 @@ func _ready() -> void:
 	hud.shop = shop
 	hud.builder = builder
 	hud.tank = tank
+	hud.board = board
 	add_child(hud)
 
 	survey_map = SurveyMap.new()

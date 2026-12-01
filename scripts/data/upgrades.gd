@@ -92,6 +92,16 @@ const SPIKES := [
 	{"name": "Deep Listener",        "range": 32.0, "ore": true,  "cooldown": 4.0, "cost": 2500, "materials": {Blocks.GOLD_BAR: 2}},
 ]
 
+## The Seam Splitter (V while aiming at ore): one strike peels out a run of connected ore
+## of the same kind, following the vein into the rock. cells = how many 0.5m grid
+## points of ore it can follow (8 cells = 1 block), cooldown in seconds.
+const SPLITTERS := [
+	{"name": "No Seam Splitter",   "cells": 0,   "cooldown": 0.0, "cost": 0},
+	{"name": "Seam Splitter",      "cells": 64,  "cooldown": 6.0, "cost": 350,  "materials": {Blocks.IRON: 6}},
+	{"name": "Seam Splitter Mk II","cells": 200, "cooldown": 4.0, "cost": 1800, "materials": {Blocks.IRON_BAR: 3}},
+	{"name": "Vein Ripper",        "cells": 520, "cooldown": 2.5, "cost": 6500, "materials": {Blocks.GOLD_BAR: 4}},
+]
+
 ## The Hauler Bot: a little drone that follows you. When your backpack is full (or you
 ## press H) it takes the load, flies home along the path you walked, sells it, and
 ## comes back. capacity = how much it carries per trip, speed in m/s.

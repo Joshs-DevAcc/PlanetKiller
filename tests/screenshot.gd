@@ -187,6 +187,23 @@ func _run() -> void:
 	_save(out_dir + "/shot_shop.png")
 	main.shop.close()
 
+	# 9: the contract board, in the world and its menu
+	player.global_position = main.board.global_position + Vector3(-1.5, 1.0, 4.5)
+	player.rotation.y = -0.3
+	player.camera.rotation.x = -0.1
+	await _frames(10)
+	_save(out_dir + "/shot_board.png")
+	player.global_position = main.board.global_position + Vector3(0, 1.0, 1.6)
+	await _frames(3)
+	main.board.open()
+	await _frames(10)
+	_save(out_dir + "/shot_contracts.png")
+	g.accept_contract(0)
+	main.board.close()
+	await _frames(5)
+	_save(out_dir + "/shot_contract_hud.png")
+	g.abandon_contract()
+
 	# A shallow worked face, made with the same dig and building APIs as play.
 	# Shoot from the ramp so the turf, soil and newly exposed stone share a frame.
 	g.weapon_level = 0

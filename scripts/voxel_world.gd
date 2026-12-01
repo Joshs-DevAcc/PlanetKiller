@@ -299,7 +299,6 @@ func dig(center_m: Vector3, radius_m: float) -> Dictionary:
 	hi = hi.clamp(Vector3i.ZERO, size - Vector3i.ONE)
 	var cell_volume := voxel_size * voxel_size * voxel_size
 	var changed := false
-	var cleared_samples := 0
 	for z in range(lo.z, hi.z + 1):
 		for y in range(lo.y, hi.y + 1):
 			var row := _index(0, y, z)
@@ -318,16 +317,19 @@ func dig(center_m: Vector3, radius_m: float) -> Dictionary:
 					density[i] = target
 					changed = true
 					if old >= ISO and target < ISO and id != Blocks.AIR:
-						cleared_samples += 1
-						survey_excavated[i >> 3] |= 1 << (i & 7)
+						_record_excavated_sample(i)
 					removed[id] = removed.get(id, 0.0) + (old - target) / 255.0 * cell_volume
-	if cleared_samples > 0:
-		_survey_solid_samples -= cleared_samples
-		survey_revision += 1
 	if changed:
 		_rebuild_region(lo, hi)
 		_mark_dug(center_m, radius_m)
 	return removed
+
+
+## Called when a mineable sample crosses from solid to open.
+func _record_excavated_sample(i: int) -> void:
+	survey_excavated[i >> 3] |= 1 << (i & 7)
+	_survey_solid_samples -= 1
+	survey_revision += 1
 
 
 func _dug_dims() -> Vector3i:
@@ -391,6 +393,75 @@ func echo_scan(from: Vector3, radius_m: float, want_ore: bool) -> Dictionary:
 						best_ore = score
 						out["ore"] = pos
 						out["ore_id"] = material[i]
+	return out
+
+
+## The seam splitter: from the ore nearest to hit_m, follows connected grid points of
+## the same ore (through edges and corners) and removes up to max_cells of them, and no
+## more than max_amount of material. Returns {"id": ore id, "removed": {id: amount},
+## "cells": Array[Vector3] of removed points in meters, nearest first}. id is AIR when
+## there is no ore there.
+func split_seam(hit_m: Vector3, max_cells: int, max_amount: float) -> Dictionary:
+	var out := {"id": Blocks.AIR, "removed": {}, "cells": [] as Array[Vector3]}
+	var g := hit_m / voxel_size
+	var start := Vector3i(-1, -1, -1)
+	var best := INF
+	for dz in range(-2, 3):
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				var p := Vector3i(roundi(g.x) + dx, roundi(g.y) + dy, roundi(g.z) + dz)
+				if not _in_inner(p):
+					continue
+				var i := _index(p.x, p.y, p.z)
+				if density[i] < ISO / 2 or _is_ore[material[i]] != 1:
+					continue
+				var d := Vector3(p).distance_squared_to(g)
+				if d < best:
+					best = d
+					start = p
+	if best == INF:
+		return out
+	var id := material[_index(start.x, start.y, start.z)]
+	out["id"] = id
+	var cell_volume := voxel_size * voxel_size * voxel_size
+	var amount := 0.0
+	var seen := {start: true}
+	var queue: Array[Vector3i] = [start]
+	var head := 0
+	var lo := start
+	var hi := start
+	var cells: Array[Vector3] = []
+	while head < queue.size() and cells.size() < max_cells:
+		var p := queue[head]
+		head += 1
+		var i := _index(p.x, p.y, p.z)
+		var take := density[i] / 255.0 * cell_volume
+		if amount + take > max_amount + 0.0001:
+			break
+		amount += take
+		if density[i] >= ISO:
+			_record_excavated_sample(i)
+		density[i] = 0
+		cells.append(Vector3(p) * voxel_size)
+		lo = lo.min(p)
+		hi = hi.max(p)
+		for dz in range(-1, 2):
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := p + Vector3i(dx, dy, dz)
+					if seen.has(n) or not _in_inner(n):
+						continue
+					seen[n] = true
+					var ni := _index(n.x, n.y, n.z)
+					if material[ni] == id and density[ni] >= ISO / 2:
+						queue.append(n)
+	if cells.is_empty():
+		return out
+	out["removed"] = {id: amount}
+	out["cells"] = cells
+	_rebuild_region(lo, hi)
+	for c in cells:
+		_mark_dug(c, 0.3)
 	return out
 
 
@@ -1031,6 +1102,11 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 
 func _in_grid(p: Vector3i) -> bool:
 	return p.x >= 0 and p.y >= 0 and p.z >= 0 and p.x < size.x and p.y < size.y and p.z < size.z
+
+
+## Inside the grid and off its sealed outer shell.
+func _in_inner(p: Vector3i) -> bool:
+	return p.x > 0 and p.y > 0 and p.z > 0 and p.x < size.x - 1 and p.y < size.y - 1 and p.z < size.z - 1
 
 
 ## Grid layout: x fastest, then y, then z (so each z slice is one contiguous block).
