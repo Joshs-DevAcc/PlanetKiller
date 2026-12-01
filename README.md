@@ -259,6 +259,14 @@ godot --headless --path . -s res://tests/smoke_test.gd
 `tests/screenshot.gd` captures gameplay. Run `godot --path . -s res://tests/planet_screenshot.gd -- <output_directory>`
 to capture the compact HUD, orbit view and cutaway after the same excavation. Both scripts need a display.
 
+To check travel between an old quarry and a new planet, run these two processes in order.
+They create fixtures under `user://tests/world_slots/`.
+
+```
+godot --headless --path . -s res://tests/world_slots.gd
+godot --headless --path . -s res://tests/world_slots.gd -- restart
+```
+
 ## Roadmap
 
 1. **Core loop:** walk, dig smooth terrain, fill the backpack, sell at base. Done.

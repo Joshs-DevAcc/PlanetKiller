@@ -92,6 +92,7 @@ var _edge_cells := PackedInt32Array() # per axis, 4 cells x (dx, dy, dz)
 var _edge_flip := PackedByteArray()
 var _mutex := Mutex.new()
 var _finished := [] # mesh results from worker threads, waiting to be applied
+var _mesh_tasks: Array[int] = [] # owned by the main thread
 var _gen_results := []
 
 
@@ -119,6 +120,8 @@ func _init() -> void:
 ## (from a save file), the terrain comes from them instead, so digs are kept.
 func generate(seed_value: int, saved_density := PackedByteArray(), saved_material := PackedByteArray(),
 		saved_original_m3: float = -1.0, saved_excavated := PackedByteArray()) -> void:
+	_finish_mesh_tasks(true)
+	_finished.clear()
 	var started := Time.get_ticks_msec()
 	var dimensions := WorldConfig.LEGACY_WORLD_SIZE if legacy_quarry else WorldConfig.WORLD_SIZE
 	var s := dimensions / voxel_size
@@ -536,7 +539,21 @@ func is_busy() -> bool:
 
 
 func _process(_delta: float) -> void:
+	_finish_mesh_tasks(false)
 	_apply_finished()
+
+
+func _exit_tree() -> void:
+	# Switching save slots can remove a scene immediately after a dig.
+	_finish_mesh_tasks(true)
+
+
+func _finish_mesh_tasks(wait_for_all: bool) -> void:
+	for i in range(_mesh_tasks.size() - 1, -1, -1):
+		var task := _mesh_tasks[i]
+		if wait_for_all or WorkerThreadPool.is_task_completed(task):
+			WorkerThreadPool.wait_for_task_completion(task)
+			_mesh_tasks.remove_at(i)
 
 
 # --- Generation -------------------------------------------------------------------
@@ -996,7 +1013,7 @@ func _rebuild_region(lo: Vector3i, hi: Vector3i) -> void:
 				entry["pending"] = true
 				var version: int = entry["version"]
 				_mutex.unlock()
-				WorkerThreadPool.add_task(_mesh_job.bind(c, version, dens, mats), true, "chunk")
+				_mesh_tasks.append(WorkerThreadPool.add_task(_mesh_job.bind(c, version, dens, mats), true, "chunk"))
 
 
 ## Builds one chunk's mesh data. Runs on a worker thread.

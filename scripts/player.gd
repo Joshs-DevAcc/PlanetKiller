@@ -129,7 +129,6 @@ func _ready() -> void:
 		_since_hurt = 0.0
 		_shake = maxf(_shake, 0.15))
 	Game.player_died.connect(_on_died)
-	Game.health = Game.max_health()
 
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(55)
