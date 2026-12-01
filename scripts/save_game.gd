@@ -11,6 +11,9 @@ const STATE_FILE := "save.json"
 const WORLD_FILE := "world.bin"
 ## Bump when the world format changes so old terrain saves are ignored.
 const VERSION := 1
+# Optional survey data follows the two original terrain arrays in world.bin.
+# Keeping it with the terrain makes the marks and the holes one snapshot.
+const SURVEY_TAG := 0x53525631
 
 
 static func has_save(dir := DIR) -> bool:
@@ -43,6 +46,11 @@ static func save(world: VoxelWorld, builder: BaseBuilder, seed_value: int, dir :
 		w.store_32(arr.size())
 		w.store_32(packed.size())
 		w.store_buffer(packed)
+	var survey_marks := world.survey_excavated.compress(FileAccess.COMPRESSION_ZSTD)
+	w.store_32(SURVEY_TAG)
+	w.store_double(world.survey_original_m3)
+	w.store_32(survey_marks.size())
+	w.store_buffer(survey_marks)
 	w.close()
 	return true
 
@@ -56,8 +64,9 @@ static func load_state(dir := DIR) -> Dictionary:
 	return data if data is Dictionary else {}
 
 
-## The saved terrain as [density, material], or [] if missing or out of date.
-static func load_world(expected_size: int, dir := DIR) -> Array:
+## Returns [density, material]. Older terrain files have no survey footer.
+static func load_world(expected_size: int, dir := DIR, survey: Dictionary = {}) -> Array:
+	survey.clear()
 	var w := FileAccess.open(dir + WORLD_FILE, FileAccess.READ)
 	if w == null or w.get_32() != VERSION:
 		return []
@@ -71,6 +80,16 @@ static func load_world(expected_size: int, dir := DIR) -> Array:
 		if arr.size() != raw_size:
 			return []
 		out.append(arr)
+	if w.get_length() - w.get_position() < 16 or w.get_32() != SURVEY_TAG:
+		return out
+	var original_m3 := w.get_double()
+	var byte_count := w.get_32()
+	if byte_count > 0 and byte_count == w.get_length() - w.get_position():
+		var mask_size := ceili(expected_size / 8.0)
+		var marks := w.get_buffer(byte_count).decompress(mask_size, FileAccess.COMPRESSION_ZSTD)
+		if marks.size() == mask_size:
+			survey["original_m3"] = original_m3
+			survey["excavated"] = marks
 	return out
 
 

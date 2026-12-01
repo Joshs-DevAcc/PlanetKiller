@@ -35,9 +35,11 @@ func _ready() -> void:
 	seed_value = int(state.get("seed", WorldConfig.SEED if WorldConfig.SEED != 0 else randi()))
 	var started := Time.get_ticks_msec()
 	var s := WorldConfig.WORLD_SIZE / WorldConfig.VOXEL_SIZE
-	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z)) if not state.is_empty() else []
+	var survey_data := {}
+	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z), SaveGame.DIR, survey_data) if not state.is_empty() else []
 	if saved_world.size() == 2:
-		world.generate(seed_value, saved_world[0], saved_world[1])
+		world.generate(seed_value, saved_world[0], saved_world[1],
+			survey_data.get("original_m3", -1.0), survey_data.get("excavated", PackedByteArray()))
 	else:
 		world.generate(seed_value)
 	print("Planet generated in %d ms (meshing %d ms)" % [Time.get_ticks_msec() - started, world.last_build_ms])
