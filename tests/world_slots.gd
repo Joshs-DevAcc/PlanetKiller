@@ -60,12 +60,21 @@ func _first_visit(main: Node, game: Node, saves) -> void:
 	game.health = 63.0
 	game.storage[Blocks.AMETHYST] = 9
 	game.goal_index = Goals.LIST.size()
-	main.world.dig(main.world.base_position + Vector3(12, -4, 0), 1.6)
+	var before_cut: float = main.world.survey_remaining_m3
+	var center: Vector3 = main.world.planet_center()
+	for depth in range(3, 16):
+		main.world.dig(center + Vector3.RIGHT * (WorldConfig.PLANET_RADIUS - depth), 1.1)
+		if main.world.survey_remaining_m3 < before_cut:
+			break
+	_check(main.world.survey_remaining_m3 < before_cut, "the round planet has a real excavation to restore")
 	main.pause_menu.open()
 	main.pause_menu.save_requested.emit(false)
 	var expect := ConfigFile.new()
 	expect.set_value("qa", "round_seed", main.seed_value)
-	expect.set_value("qa", "round_remaining", main.world.survey_remaining_m3)
+	# Godot 4.3 rounds large floats to six significant digits in ConfigFile.
+	# Store the exact number of occupied samples as an integer.
+	expect.set_value("qa", "round_samples", roundi(main.world.survey_remaining_m3 / pow(main.world.voxel_size, 3)))
+	expect.set_value("qa", "round_density_hash", hash(main.world.density))
 	expect.set_value("qa", "quarry_terrain", FileAccess.get_sha256(TEST_ROOT + "world.bin"))
 	_check(expect.save(EXPECT) == OK and saves.load_state(ROUND)["game"]["money"] == 765,
 			"saving the round planet writes its own slot")
@@ -79,9 +88,10 @@ func _after_restart(main: Node, game: Node, saves) -> void:
 	_check(saves.active_directory(TEST_ROOT) == ROUND and not main.world.legacy_quarry
 			and game.money == 765 and absf(game.health - 63.0) < 2.0 and game.storage.get(Blocks.AMETHYST, 0) == 9,
 			"a separate process resumes the selected round planet with its own health and inventory")
-	_check(main.seed_value == expect.get_value("qa", "round_seed")
-			and main.world.survey_remaining_m3 == expect.get_value("qa", "round_remaining"),
-			"the round seed and dug terrain survive restart")
+	_check(main.seed_value == expect.get_value("qa", "round_seed"), "the round seed survives restart")
+	var samples := roundi(main.world.survey_remaining_m3 / pow(main.world.voxel_size, 3))
+	_check(samples == expect.get_value("qa", "round_samples") and hash(main.world.density) == expect.get_value("qa", "round_density_hash"),
+			"the round planet's exact dug terrain and remaining sample count survive restart")
 	_check(FileAccess.get_sha256(TEST_ROOT + "world.bin") == expect.get_value("qa", "quarry_terrain"),
 			"loading the round planet leaves the quarry terrain byte-for-byte intact")
 	main = await _travel(main, "Return to original quarry")
