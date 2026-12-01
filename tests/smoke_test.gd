@@ -13,6 +13,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# Scripts that use the Game autoload are loaded at runtime (a -s script compiles before autoloads exist).
+	load("res://scripts/main.gd").use_saves = false
+	var SaveGame = load("res://scripts/save_game.gd")
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(90)
@@ -182,6 +185,83 @@ func _run() -> void:
 			break
 	await _frames(2)
 	_check(game.health < game.max_health(), "falling 14m hurts (%.0f / %d)" % [game.health, game.max_health()])
+
+	# --- Base building ---------------------------------------------------------------
+	var builder = main.builder
+	player.global_position = world.base_position + Vector3(0, 0.2, 3.0)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = 0.0
+	player.camera.rotation.x = -0.9 # look down at the floor in front
+	await _frames(3)
+	game.money = 1000
+	builder.set_building(true)
+	builder.select(Buildables.index_of("wall"))
+	var count_before: int = builder.pieces.size()
+	_check(builder.try_place(), "placing a wall in build mode works")
+	_check(builder.pieces.size() == count_before + 1 and game.money == 1000 - 6, "the wall cost $6 (money now $%d)" % game.money)
+	await _frames(2)
+	_check(builder.try_remove(), "removing the wall works")
+	_check(game.money == 1000 - 6 + 3, "removing refunds half (money now $%d)" % game.money)
+	builder.set_building(false)
+	_check(not game.building, "build mode turns off")
+
+	# Beacon and teleport.
+	var beacon_spot: Vector3 = world.base_position + Vector3(10, 0, 10)
+	beacon_spot.y = _surface_at(world, beacon_spot.x, beacon_spot.z)
+	builder.place("beacon", beacon_spot, 0.0)
+	builder.place("beacon", beacon_spot + Vector3(1, 0, 0), 0.0)
+	var beacons: Array = builder.pieces.filter(func(p): return p["id"] == "beacon")
+	_check(beacons.size() == 1, "there is only ever one beacon")
+	player.global_position = world.base_position + Vector3(0, 1, 3)
+	builder.teleport_to_beacon()
+	_check(player.global_position.distance_to(game.beacon_position) < 2.0, "T teleports you to the beacon")
+
+	# Ladders let you climb.
+	var lad_pos: Vector3 = world.base_position + Vector3(-4, 0.0, 4)
+	lad_pos.y = _surface_at(world, lad_pos.x, lad_pos.z)
+	builder.place("ladder", lad_pos, 0.0)
+	player.global_position = lad_pos + Vector3(0, 1.0, 0.45)
+	player.rotation.y = 0.0
+	player.velocity = Vector3.ZERO
+	for i in 60:
+		await physics_frame
+		if player.is_on_floor():
+			break
+	Input.action_press("move_forward")
+	var y0: float = player.global_position.y
+	for i in 40:
+		await physics_frame
+	Input.action_release("move_forward")
+	_check(player.on_ladder, "standing at a ladder counts as on it")
+	_check(player.global_position.y > y0 + 0.8, "holding W climbs the ladder (%.1f -> %.1f)" % [y0, player.global_position.y])
+
+	# Refinery pays more.
+	game.money = 100000
+	game.backpack = {Blocks.STONE: 10.0}
+	var plain: int = game.backpack_value()
+	_check(game.buy("refinery") and game.backpack_value() > plain, "the refinery raises sell value ($%d -> $%d)" % [plain, game.backpack_value()])
+	var regen_before: float = game.regen_rate()
+	_check(game.buy("medbay") and game.regen_rate() > regen_before, "the med bay heals faster")
+
+	# Save and load.
+	var dir := "user://test_save/"
+	SaveGame.delete(dir)
+	var pieces_saved: int = builder.pieces.size()
+	var money_saved: int = game.money
+	world.dig(world.base_position + Vector3(8, 0, -8), 2.0)
+	_check(SaveGame.save(world, builder, main.seed_value, dir), "saving writes the files")
+	var state: Dictionary = SaveGame.load_state(dir)
+	_check(int(state.get("game", {}).get("money", -1)) == money_saved, "the save remembers your money")
+	_check(state.get("pieces", []).size() == pieces_saved, "the save remembers %d built pieces" % pieces_saved)
+	var arrays: Array = SaveGame.load_world(world.density.size(), dir)
+	_check(arrays.size() == 2 and arrays[0] == world.density and arrays[1] == world.material, "the saved terrain loads back byte for byte")
+	game.reset()
+	_check(game.money == 0 and game.refinery_level == 0, "start over resets progress")
+	game.from_save(state["game"])
+	_check(game.money == money_saved and game.refinery_level == 1, "loading restores progress")
+	builder.from_save(state["pieces"])
+	_check(builder.pieces.size() == pieces_saved and game.beacon_position != Vector3.INF, "loading rebuilds your base and beacon")
+	SaveGame.delete(dir)
 
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)

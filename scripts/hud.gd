@@ -4,6 +4,9 @@ extends CanvasLayer
 
 var player: Player
 var shop: Shop
+var builder: BaseBuilder
+var _build_label: RichTextLabel
+var _help: Label
 
 var _money: Label
 var _bag: Label
@@ -99,10 +102,23 @@ void fragment() {
 	_toast.custom_minimum_size = Vector2(700, 0)
 	_toast.position += Vector2(-350, 20)
 
-	var help := _label(root, 14, Color(1, 1, 1, 0.7))
-	help.text = "WASD move   Space jump   Shift sprint   Left click mine   Right click shoot   E shop   R back to base   Esc free mouse"
-	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	help.position += Vector2(20, -34)
+	_help = _label(root, 14, Color(1, 1, 1, 0.7))
+	_help.text = "WASD move   Space jump   Shift sprint   Left click mine   Right click shoot   E shop   B build   T beacon   R base   Esc free mouse"
+	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_help.position += Vector2(20, -34)
+
+	_build_label = RichTextLabel.new()
+	_build_label.bbcode_enabled = true
+	_build_label.fit_content = true
+	_build_label.scroll_active = false
+	_build_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_label.add_theme_font_size_override("normal_font_size", 16)
+	_build_label.add_theme_constant_override("outline_size", 6)
+	_build_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_build_label.custom_minimum_size = Vector2(900, 0)
+	_build_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_build_label.position += Vector2(-450, -80)
+	root.add_child(_build_label)
 
 	Game.toast.connect(_on_toast)
 
@@ -117,6 +133,15 @@ func _process(delta: float) -> void:
 	_bag.text = bag_text
 
 	_tool.text = "%s   Dig size %.1f   %s" % [Game.tool()["name"], Game.dig_radius(), Game.weapon()["name"]]
+	_build_label.visible = Game.building and builder != null
+	_help.visible = not _build_label.visible
+	if _build_label.visible:
+		var parts := []
+		for i in Buildables.PIECES.size():
+			var p: Dictionary = Buildables.PIECES[i]
+			var text := "%d %s $%d" % [i + 1, p["name"], p["cost"]]
+			parts.append("[color=#7dffa0][b][ %s ][/b][/color]" % text if i == builder.selected else "[color=#dddddd]%s[/color]" % text)
+		_build_label.text = "[center][color=#ffd060]BUILD MODE[/color]   " + "   ".join(parts) + "\n[color=#bbbbbb]Q rotate   Left click place   Right click remove (half refund)   B exit[/color][/center]"
 	_health_bar.max_value = Game.max_health()
 	_health_bar.value = Game.health
 	_health_label.text = "Health %d / %d" % [ceili(Game.health), Game.max_health()]
@@ -128,7 +153,7 @@ func _process(delta: float) -> void:
 		var feet_y := floori(player.global_position.y - 0.85 + 0.2)
 		var depth := WorldConfig.SURFACE_Y - feet_y
 		_depth.text = "Depth %dm" % depth if depth > 0 else "Surface"
-		if player.target["hit"]:
+		if player.target["hit"] and not Game.building:
 			var id: int = player.target["id"]
 			var value := Blocks.value(id)
 			var extra := ""

@@ -12,6 +12,7 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
+	load("res://scripts/main.gd").use_saves = false
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(60)
@@ -86,7 +87,32 @@ func _run() -> void:
 	else:
 		print("no cave found for screenshot")
 
-	# 6: the shop menu
+	# 6: build mode, with a little hut
+	var b = main.builder
+	var h := base + Vector3(-6.0, 0.0, 5.0)
+	for x in 2:
+		for z in 2:
+			b.place("floor", h + Vector3(x * 2.0, 0, z * 2.0), 0.0)
+	var top := h + Vector3(0, 0.25, 0)
+	for x in 2:
+		b.place("wall", top + Vector3(x * 2.0, 0, -1.0), 0.0)
+	b.place("wall", top + Vector3(-1.0, 0, 0), PI / 2)
+	b.place("wall", top + Vector3(-1.0, 0, 2.0), PI / 2)
+	b.place("lamp", top + Vector3(2.5, 0, -0.5), 0.0)
+	b.place("ladder", top + Vector3(0.5, 0, -0.75), 0.0)
+	b.place("ramp", h + Vector3(4.0, 0, 0.0), -PI / 2)
+	b.place("beacon", base + Vector3(-9.0, 0, 1.0), 0.0)
+	g.money = 640
+	player.global_position = base + Vector3(2.0, 0.5, 13.0)
+	player.rotation.y = deg_to_rad(40)
+	player.camera.rotation.x = -0.4
+	b.set_building(true)
+	b.select(Buildables.index_of("wall"))
+	await _frames(30)
+	_save(out_dir + "/shot_build.png")
+	b.set_building(false)
+
+	# 7: the shop menu
 	g.money = 420
 	player.global_position = main.shop.global_position + Vector3(0, 1.0, 1.6)
 	await _frames(5)

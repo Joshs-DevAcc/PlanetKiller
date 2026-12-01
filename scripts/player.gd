@@ -14,10 +14,8 @@ const EYE_HEIGHT := 0.65 # above the body's center
 const IMPACT_PHASE := 0.62
 ## Landing faster than this (m/s) hurts.
 const FALL_DAMAGE_SPEED := 14.0
-## Health per second you get back after not being hurt for a while, and at base.
+## Seconds without damage before health starts coming back (rates come from the Med Bay).
 const REGEN_DELAY := 6.0
-const REGEN_RATE := 4.0
-const BASE_HEAL_RATE := 30.0
 
 var world: VoxelWorld
 var spawn_position := Vector3.ZERO
@@ -116,17 +114,48 @@ func _unhandled_input(event: InputEvent) -> void:
 		Game.show_toast("Back at base")
 
 
+## True while touching a ladder.
+var on_ladder := false
+var _ladder_query: PhysicsShapeQueryParameters3D
+
+
+func _check_ladder() -> bool:
+	if _ladder_query == null:
+		_ladder_query = PhysicsShapeQueryParameters3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.4
+		cap.height = 1.7
+		_ladder_query.shape = cap
+		_ladder_query.collide_with_areas = true
+		_ladder_query.collide_with_bodies = false
+		_ladder_query.collision_mask = BaseBuilder.LADDER_LAYER
+	_ladder_query.transform = global_transform.translated(Vector3(0, 0.9, 0))
+	return not get_world_3d().direct_space_state.intersect_shape(_ladder_query, 1).is_empty()
+
+
 func _physics_process(delta: float) -> void:
-	if not is_on_floor():
+	on_ladder = _check_ladder()
+	if on_ladder:
+		# Climb with W (or Space), go down with S, hang on otherwise.
+		var climb := 0.0
+		if not Game.ui_open:
+			if Input.is_action_pressed("move_forward") or Input.is_action_pressed("jump"):
+				climb = 1.0
+			elif Input.is_action_pressed("move_back"):
+				climb = -1.0
+		velocity.y = climb * 3.5
+	elif not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	var input := Vector2.ZERO
 	var speed := WALK_SPEED
 	if not Game.ui_open:
-		if Input.is_action_just_pressed("jump") and is_on_floor():
+		if Input.is_action_just_pressed("jump") and is_on_floor() and not on_ladder:
 			velocity.y = JUMP_VELOCITY
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		if Input.is_action_pressed("sprint"):
 			speed = SPRINT_SPEED
+		if on_ladder:
+			speed *= 0.25 # hold on: W climbs instead of walking off the ladder
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
@@ -149,7 +178,12 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_toast_cooldown = maxf(_toast_cooldown - delta, 0.0)
 	_update_target()
-	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not Game.ui_open
+	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not Game.ui_open and not Game.building
+	# Put the tools away while building.
+	if _tool:
+		_tool.visible = not Game.building
+	if _gun:
+		_gun.visible = not Game.building
 	var wants_to_mine := Input.is_action_pressed("mine") and active
 	_animate(delta, wants_to_mine)
 
@@ -164,9 +198,9 @@ func _process(delta: float) -> void:
 	# Healing: slowly after a while, quickly at the base.
 	_since_hurt += delta
 	if _at_base():
-		Game.heal_player(BASE_HEAL_RATE * delta)
+		Game.heal_player(Game.base_heal_rate() * delta)
 	elif _since_hurt > REGEN_DELAY:
-		Game.heal_player(REGEN_RATE * delta)
+		Game.heal_player(Game.regen_rate() * delta)
 
 
 ## Fires the weapon once. Returns the monster hit, if any. Public so tests can drive it.
@@ -283,7 +317,7 @@ func _update_target() -> void:
 		var id := world.material_at(pos - normal * 0.3)
 		# Ignore things that aren't terrain, like the shop counter.
 		target = {"hit": true, "pos": pos, "normal": normal, "id": id} if id != Blocks.AIR else {"hit": false}
-	_dig_preview.visible = target["hit"]
+	_dig_preview.visible = target["hit"] and not Game.building
 	if target["hit"]:
 		_dig_preview.global_position = dig_center()
 		_dig_preview.scale = Vector3.ONE * Game.dig_radius()

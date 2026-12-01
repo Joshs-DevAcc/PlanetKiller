@@ -80,7 +80,9 @@ func _init() -> void:
 
 # --- Public API -------------------------------------------------------------------
 
-func generate(seed_value: int) -> void:
+## Builds the planet from a seed. If saved_density and saved_material are given
+## (from a save file), the terrain comes from them instead, so digs are kept.
+func generate(seed_value: int, saved_density := PackedByteArray(), saved_material := PackedByteArray()) -> void:
 	var started := Time.get_ticks_msec()
 	var s := WorldConfig.WORLD_SIZE / voxel_size
 	size = Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
@@ -88,10 +90,17 @@ func generate(seed_value: int) -> void:
 	for k in 8:
 		var o: Vector3i = CORNERS[k]
 		_corner_offsets.append(_index(o.x, o.y, o.z))
-	_generate_terrain(seed_value)
-	_generate_decorations(seed_value)
-	_generate_base()
-	_seal_edges()
+	var n := size.x * size.y * size.z
+	if saved_density.size() == n and saved_material.size() == n:
+		_generate_heights(_make_noises(seed_value))
+		density = saved_density
+		material = saved_material
+		_set_base_position()
+	else:
+		_generate_terrain(seed_value)
+		_generate_decorations(seed_value)
+		_generate_base()
+		_seal_edges()
 	last_generate_ms = Time.get_ticks_msec() - started
 	started = Time.get_ticks_msec()
 	_build_all_chunks()
@@ -206,11 +215,27 @@ func _process(_delta: float) -> void:
 # --- Generation -------------------------------------------------------------------
 
 func _generate_terrain(seed_value: int) -> void:
+	var noises := _make_noises(seed_value)
+	# Heights first (cheap), then fill each z slice of the grid on worker threads.
+	_generate_heights(noises)
+	var sz := size.z
+	_gen_results.clear()
+	_gen_results.resize(sz)
+	var ore_table := _build_ore_table()
+	var task := WorkerThreadPool.add_group_task(_generate_slice.bind(noises["veins"], noises["layers"], noises["tunnel_a"], noises["tunnel_b"], noises["caverns"], ore_table), sz, -1, true, "terrain")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	density = PackedByteArray()
+	material = PackedByteArray()
+	for z in sz:
+		density.append_array(_gen_results[z][0])
+		material.append_array(_gen_results[z][1])
+	_gen_results.clear()
+
+
+func _generate_heights(noises: Dictionary) -> void:
 	var sx := size.x
 	var sz := size.z
 	_heights.resize(sx * sz)
-	var noises := _make_noises(seed_value)
-	# Heights first (cheap), then fill each z slice of the grid on worker threads.
 	var center := Vector2(sx, sz) * 0.5
 	var flat_r := WorldConfig.FLAT_RADIUS / voxel_size
 	for z in sz:
@@ -224,17 +249,9 @@ func _generate_terrain(seed_value: int) -> void:
 			h = lerpf(WorldConfig.SURFACE_Y, h, smoothstep(0.0, 1.0, flat))
 			_heights[x + z * sx] = clampf(h / voxel_size, 4.0, size.y - 24.0)
 
-	_gen_results.clear()
-	_gen_results.resize(sz)
-	var ore_table := _build_ore_table()
-	var task := WorkerThreadPool.add_group_task(_generate_slice.bind(noises["veins"], noises["layers"], noises["tunnel_a"], noises["tunnel_b"], noises["caverns"], ore_table), sz, -1, true, "terrain")
-	WorkerThreadPool.wait_for_group_task_completion(task)
-	density = PackedByteArray()
-	material = PackedByteArray()
-	for z in sz:
-		density.append_array(_gen_results[z][0])
-		material.append_array(_gen_results[z][1])
-	_gen_results.clear()
+
+func _set_base_position() -> void:
+	base_position = Vector3(size.x * 0.5, WorldConfig.SURFACE_Y / voxel_size, size.z * 0.5) * voxel_size
 
 
 func _make_noises(seed_value: int) -> Dictionary:

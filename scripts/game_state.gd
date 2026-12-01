@@ -17,6 +17,12 @@ var dig_level := 0
 var backpack_level := 0
 var weapon_level := 0
 var armor_level := 0
+var refinery_level := 0
+var medbay_level := 0
+## Where the Mine Beacon is (Vector3.INF when none is placed).
+var beacon_position := Vector3.INF
+## True while build mode is on (mining and shooting are off).
+var building := false
 var health := 100.0
 var kills := 0
 ## How far away you can mine, in blocks.
@@ -41,6 +47,26 @@ func dig_radius() -> float:
 
 func weapon() -> Dictionary:
 	return Upgrades.WEAPONS[weapon_level]
+
+
+func sell_multiplier() -> float:
+	return 1.0 + Upgrades.REFINERY[refinery_level]["sell_bonus"]
+
+
+func regen_rate() -> float:
+	return Upgrades.MED_BAY[medbay_level]["regen"]
+
+
+func base_heal_rate() -> float:
+	return Upgrades.MED_BAY[medbay_level]["base_heal"]
+
+
+func spend(amount: int) -> bool:
+	if money < amount:
+		return false
+	money -= amount
+	money_changed.emit(money)
+	return true
 
 
 func max_health() -> float:
@@ -81,6 +107,8 @@ func ladder(kind: String) -> Array:
 		"backpack": return Upgrades.BACKPACK
 		"weapon": return Upgrades.WEAPONS
 		"armor": return Upgrades.ARMOR
+		"refinery": return Upgrades.REFINERY
+		"medbay": return Upgrades.MED_BAY
 	return []
 
 
@@ -91,6 +119,8 @@ func level(kind: String) -> int:
 		"backpack": return backpack_level
 		"weapon": return weapon_level
 		"armor": return armor_level
+		"refinery": return refinery_level
+		"medbay": return medbay_level
 	return 0
 
 
@@ -111,6 +141,8 @@ func buy(kind: String) -> bool:
 		"dig": dig_level += 1
 		"backpack": backpack_level += 1
 		"weapon": weapon_level += 1
+		"refinery": refinery_level += 1
+		"medbay": medbay_level += 1
 		"armor":
 			armor_level += 1
 			health = max_health()
@@ -137,7 +169,7 @@ func backpack_value() -> int:
 	var total := 0.0
 	for id in backpack:
 		total += backpack[id] * Blocks.value(id)
-	return floori(total)
+	return floori(total * sell_multiplier())
 
 
 func is_backpack_full() -> bool:
@@ -174,6 +206,48 @@ func show_toast(text: String) -> void:
 	toast.emit(text)
 
 
+# --- Saving ----------------------------------------------------------------------
+
+func to_save() -> Dictionary:
+	var bp := {}
+	for id in backpack:
+		bp[str(id)] = backpack[id]
+	return {
+		"money": money, "backpack": bp, "health": health, "kills": kills,
+		"tool_level": tool_level, "dig_level": dig_level, "backpack_level": backpack_level,
+		"weapon_level": weapon_level, "armor_level": armor_level,
+		"refinery_level": refinery_level, "medbay_level": medbay_level,
+		"beacon": [beacon_position.x, beacon_position.y, beacon_position.z] if beacon_position != Vector3.INF else [],
+	}
+
+
+func from_save(d: Dictionary) -> void:
+	money = int(d.get("money", 0))
+	kills = int(d.get("kills", 0))
+	tool_level = clampi(int(d.get("tool_level", 0)), 0, Upgrades.TOOLS.size() - 1)
+	dig_level = clampi(int(d.get("dig_level", 0)), 0, Upgrades.DIG_SIZE.size() - 1)
+	backpack_level = clampi(int(d.get("backpack_level", 0)), 0, Upgrades.BACKPACK.size() - 1)
+	weapon_level = clampi(int(d.get("weapon_level", 0)), 0, Upgrades.WEAPONS.size() - 1)
+	armor_level = clampi(int(d.get("armor_level", 0)), 0, Upgrades.ARMOR.size() - 1)
+	refinery_level = clampi(int(d.get("refinery_level", 0)), 0, Upgrades.REFINERY.size() - 1)
+	medbay_level = clampi(int(d.get("medbay_level", 0)), 0, Upgrades.MED_BAY.size() - 1)
+	backpack.clear()
+	var bp: Dictionary = d.get("backpack", {})
+	for k in bp:
+		backpack[int(k)] = float(bp[k])
+	var b: Array = d.get("beacon", [])
+	beacon_position = Vector3(b[0], b[1], b[2]) if b.size() == 3 else Vector3.INF
+	health = clampf(float(d.get("health", max_health())), 1.0, max_health())
+	money_changed.emit(money)
+	backpack_changed.emit()
+	health_changed.emit(health, max_health())
+
+
+## Back to a fresh start (used for "Start over").
+func reset() -> void:
+	from_save({})
+
+
 # --- Input ----------------------------------------------------------------------
 
 func _setup_input() -> void:
@@ -185,6 +259,9 @@ func _setup_input() -> void:
 	_add_keys("sprint", [KEY_SHIFT])
 	_add_keys("recall", [KEY_R])
 	_add_keys("interact", [KEY_E])
+	_add_keys("build_mode", [KEY_B])
+	_add_keys("rotate", [KEY_Q])
+	_add_keys("beacon", [KEY_T])
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
 		var right := InputEventMouseButton.new()

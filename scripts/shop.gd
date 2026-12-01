@@ -9,7 +9,12 @@ const ROWS := [
 	{"kind": "backpack", "title": "Backpack", "stat": "backpack"},
 	{"kind": "weapon", "title": "Weapon", "stat": "weapon"},
 	{"kind": "armor", "title": "Armor", "stat": "armor"},
+	{"kind": "refinery", "title": "Base: Refinery", "stat": "refinery"},
+	{"kind": "medbay", "title": "Base: Med Bay", "stat": "medbay"},
 ]
+
+## Asks main to wipe the save and start a fresh planet.
+signal start_over_requested
 
 var player: Player
 
@@ -177,26 +182,39 @@ func _build_ui() -> void:
 	_money_label = _label("", 28, Color(0.55, 1.0, 0.6))
 	header.add_child(_money_label)
 
+	box.add_child(HSeparator.new())
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 12)
+	box.add_child(grid)
 	for row in ROWS:
-		box.add_child(HSeparator.new())
+		var card := PanelContainer.new()
+		var card_style := StyleBoxFlat.new()
+		card_style.bg_color = Color(1, 1, 1, 0.04)
+		card_style.set_corner_radius_all(8)
+		card_style.set_content_margin_all(10)
+		card.add_theme_stylebox_override("panel", card_style)
+		grid.add_child(card)
 		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 18)
-		box.add_child(line)
+		line.add_theme_constant_override("separation", 12)
+		card.add_child(line)
 		var info := VBoxContainer.new()
-		info.custom_minimum_size = Vector2(380, 0)
+		info.custom_minimum_size = Vector2(330, 0)
+		info.add_theme_constant_override("separation", 0)
 		line.add_child(info)
-		info.add_child(_label(row["title"], 22, Color.WHITE))
-		var current := _label("", 16, Color(0.8, 0.8, 0.8))
+		info.add_child(_label(row["title"], 19, Color.WHITE))
+		var current := _label("", 14, Color(0.8, 0.8, 0.8))
 		info.add_child(current)
-		var next := _label("", 16, Color(0.6, 0.9, 1.0))
+		var next := _label("", 14, Color(0.6, 0.9, 1.0))
 		info.add_child(next)
 		var button := Button.new()
 		button.add_theme_stylebox_override("normal", _button_style(Color(0.2, 0.55, 0.3)))
 		button.add_theme_stylebox_override("hover", _button_style(Color(0.25, 0.68, 0.36)))
 		button.add_theme_stylebox_override("pressed", _button_style(Color(0.15, 0.45, 0.25)))
 		button.add_theme_stylebox_override("disabled", _button_style(Color(0.25, 0.25, 0.25)))
-		button.custom_minimum_size = Vector2(150, 50)
-		button.add_theme_font_size_override("font_size", 20)
+		button.custom_minimum_size = Vector2(100, 44)
+		button.add_theme_font_size_override("font_size", 18)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var kind: String = row["kind"]
 		button.pressed.connect(func() -> void: _buy(kind))
@@ -204,7 +222,24 @@ func _build_ui() -> void:
 		_rows[kind] = {"current": current, "next": next, "button": button}
 
 	box.add_child(HSeparator.new())
-	box.add_child(_label("Press E or Esc to close", 14, Color(1, 1, 1, 0.6)))
+	var footer := HBoxContainer.new()
+	box.add_child(footer)
+	var hint := _label("Press E or Esc to close.  Build mode (B) sells walls, ladders, lamps and the Mine Beacon.", 14, Color(1, 1, 1, 0.6))
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(hint)
+	var restart := Button.new()
+	restart.text = "Start over"
+	restart.add_theme_font_size_override("font_size", 14)
+	restart.add_theme_stylebox_override("normal", _button_style(Color(0.45, 0.15, 0.12)))
+	restart.add_theme_stylebox_override("hover", _button_style(Color(0.6, 0.2, 0.15)))
+	restart.pressed.connect(func() -> void:
+		if restart.text == "Start over":
+			restart.text = "Click again to wipe your save"
+		else:
+			restart.text = "Start over"
+			close()
+			start_over_requested.emit())
+	footer.add_child(restart)
 
 
 func _buy(kind: String) -> void:
@@ -245,6 +280,10 @@ func _describe(kind: String, entry: Dictionary) -> String:
 			return "%s  (%d damage, %.0f shots/s)" % [entry["name"], entry["damage"], entry["shots_per_second"]]
 		"armor":
 			return "%s  (%d health)" % [entry["name"], entry["health"]]
+		"refinery":
+			return "%s  (+%d%% sell price)" % [entry["name"], roundi(entry["sell_bonus"] * 100.0)]
+		"medbay":
+			return "%s  (heal %d/s)" % [entry["name"], entry["regen"]]
 	return ""
 
 

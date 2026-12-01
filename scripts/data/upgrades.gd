@@ -47,6 +47,21 @@ const ARMOR := [
 	{"name": "Core Armor",    "health": 500, "cost": 7000},
 ]
 
+## Base upgrades. The refinery pays more for everything you sell.
+const REFINERY := [
+	{"name": "No Refinery",       "sell_bonus": 0.0,  "cost": 0},
+	{"name": "Small Refinery",    "sell_bonus": 0.15, "cost": 500},
+	{"name": "Refinery",          "sell_bonus": 0.35, "cost": 2000},
+	{"name": "Advanced Refinery", "sell_bonus": 0.6,  "cost": 6000},
+]
+
+## The med bay speeds up healing, both at base and out in the field.
+const MED_BAY := [
+	{"name": "First Aid Kit", "regen": 4.0,  "base_heal": 30.0,  "cost": 0},
+	{"name": "Med Bay",       "regen": 8.0,  "base_heal": 60.0,  "cost": 300},
+	{"name": "Field Hospital", "regen": 14.0, "base_heal": 120.0, "cost": 1200},
+]
+
 ## How much mining progress one second of hitting gives, before power and hardness.
 ## A dig completes at 1.0. progress per hit = MINING_RATE * power / (hardness * hits_per_second)
 const MINING_RATE := 1.3

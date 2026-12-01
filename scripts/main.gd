@@ -1,5 +1,11 @@
+class_name Main
 extends Node3D
 ## Builds the whole game at startup: sky and sun, the planet, the base, the player and the HUD.
+## Also loads your save on start and saves every minute, when you sell, and when you quit.
+
+## Tests turn this off so they always get a fresh planet and don't touch your save.
+static var use_saves := true
+const AUTOSAVE_SECONDS := 60.0
 
 var world: VoxelWorld
 var player: Player
@@ -8,6 +14,9 @@ var shop: Shop
 var spawner: MonsterSpawner
 var env: Environment
 var sun: DirectionalLight3D
+var builder: BaseBuilder
+var seed_value := 0
+var _autosave := AUTOSAVE_SECONDS
 
 
 func _ready() -> void:
@@ -20,9 +29,15 @@ func _ready() -> void:
 	world = VoxelWorld.new()
 	world.name = "World"
 	add_child(world)
-	var seed_value := WorldConfig.SEED if WorldConfig.SEED != 0 else randi()
+	var state := SaveGame.load_state() if use_saves else {}
+	seed_value = int(state.get("seed", WorldConfig.SEED if WorldConfig.SEED != 0 else randi()))
 	var started := Time.get_ticks_msec()
-	world.generate(seed_value)
+	var s := WorldConfig.WORLD_SIZE / WorldConfig.VOXEL_SIZE
+	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z)) if not state.is_empty() else []
+	if saved_world.size() == 2:
+		world.generate(seed_value, saved_world[0], saved_world[1])
+	else:
+		world.generate(seed_value)
 	print("Planet generated in %d ms (meshing %d ms)" % [Time.get_ticks_msec() - started, world.last_build_ms])
 
 	var pad := SellPad.new()
@@ -48,13 +63,45 @@ func _ready() -> void:
 	spawner.world = world
 	add_child(spawner)
 
+	builder = BaseBuilder.new()
+	builder.name = "Builds"
+	builder.player = player
+	add_child(builder)
+
 	hud = Hud.new()
 	hud.player = player
 	hud.shop = shop
+	hud.builder = builder
 	add_child(hud)
 
+	if not state.is_empty():
+		Game.from_save(state.get("game", {}))
+		builder.from_save(state.get("pieces", []))
+	shop.start_over_requested.connect(start_over)
+	Game.money_changed.connect(func(_m: int) -> void: _autosave = minf(_autosave, 2.0))
+
 	loading.queue_free()
-	Game.show_toast("Dig, fill your backpack, sell on the green pad, then upgrade at the shop")
+	if state.is_empty():
+		Game.show_toast("Dig, fill your backpack, sell on the green pad, then upgrade at the shop")
+	else:
+		Game.show_toast("Welcome back! Your save was loaded")
+
+
+func save_now() -> void:
+	if use_saves and world != null and builder != null:
+		SaveGame.save(world, builder, seed_value)
+
+
+## Wipes the save and builds a brand new planet.
+func start_over() -> void:
+	SaveGame.delete()
+	Game.reset()
+	get_tree().reload_current_scene()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_now()
 
 
 func _setup_environment() -> void:
@@ -132,9 +179,13 @@ func _make_loading_screen() -> CanvasLayer:
 
 
 ## Underground gets darker and hazier the deeper you go, and the headlamp brightens.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if player == null:
 		return
+	_autosave -= delta
+	if _autosave <= 0.0:
+		_autosave = AUTOSAVE_SECONDS
+		save_now()
 	var depth := WorldConfig.SURFACE_Y - player.camera.global_position.y
 	var u := clampf((depth - 3.0) / 12.0, 0.0, 1.0)
 	env.ambient_light_energy = lerpf(0.55, 0.05, u)
