@@ -63,6 +63,10 @@ func depth_at(p: Vector3) -> float:
 	return radius_at(delta / distance) - distance
 
 
+func bed_warp(p: Vector3) -> float:
+	return 0.43 * layer_warp.get_noise_3dv(p)
+
+
 func north_surface_height(x: float, z: float) -> float:
 	var at := Vector3(x, center.y + RADIUS + 4.0, z)
 	if Vector2(x - center.x, z - center.z).length_squared() < 80.0:
@@ -108,7 +112,7 @@ func generate_slice(z: int, size: Vector3i, vs: float, table: PackedFloat32Array
 			elif depth < WorldConfig.PLANET_DIRT_DEPTH + 0.25 * layer_warp.get_noise_3dv(p):
 				id = Blocks.DIRT
 			else:
-				var wobble := 0.43 * layer_warp.get_noise_3dv(p)
+				var wobble := bed_warp(p)
 				if depth + wobble >= WorldConfig.PLANET_MAGMA_DEPTH:
 					id = Blocks.MAGMA_ROCK
 				elif depth + wobble >= WorldConfig.PLANET_BASALT_DEPTH:

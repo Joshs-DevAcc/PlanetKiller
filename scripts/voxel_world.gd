@@ -123,6 +123,7 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 	var dimensions := WorldConfig.LEGACY_WORLD_SIZE if legacy_quarry else WorldConfig.WORLD_SIZE
 	var s := dimensions / voxel_size
 	size = Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
+	dug_mask = PackedByteArray() # The loader restores this world's spike history after generate().
 	_planet.center = planet_center()
 	if not legacy_quarry:
 		_planet.configure(seed_value)
@@ -146,10 +147,9 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 		_plant_ore_pockets(seed_value)
 	_set_base_position()
 	_generate_decorations(seed_value, not from_save)
-	if legacy_quarry:
-		if not from_save:
-			_generate_base()
-			_seal_edges()
+	if legacy_quarry and not from_save:
+		_generate_base()
+		_seal_edges()
 	_init_survey(from_save, saved_original_m3, saved_excavated)
 	last_generate_ms = Time.get_ticks_msec() - started
 	started = Time.get_ticks_msec()
@@ -231,6 +231,7 @@ func survey_slice(z_index: int) -> Image:
 	var image := Image.create(size.x, size.y, false, Image.FORMAT_RGB8)
 	var offset := clampi(z_index, 0, size.z - 1) * size.x * size.y
 	for y in size.y:
+		var legacy_band := _rock_at_depth(WorldConfig.LEGACY_SURFACE_Y - y * voxel_size) if legacy_quarry else Blocks.AIR
 		var image_y := size.y - 1 - y
 		for x in size.x:
 			var i := offset + y * size.x + x
@@ -245,9 +246,10 @@ func survey_slice(z_index: int) -> Image:
 			elif id == Blocks.DIRT:
 				color = SURVEY_SOIL
 			else:
-				var rock := id
-				if _is_ore[id] != 0:
-					rock = _rock_at_depth(depth_at(Vector3(x, y, clampi(z_index, 0, size.z - 1)) * voxel_size))
+				var rock := legacy_band if legacy_quarry else id
+				if not legacy_quarry and _is_ore[id] != 0:
+					var pos := Vector3(x, y, clampi(z_index, 0, size.z - 1)) * voxel_size
+					rock = _rock_at_depth(depth_at(pos) + _planet.bed_warp(pos))
 				if rock == Blocks.BASALT:
 					color = SURVEY_BASALT
 				elif rock == Blocks.MAGMA_ROCK:
@@ -1181,7 +1183,8 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 					host = host / host_w
 				else:
 					# A solid ore deposit still exposes its local bedrock between veins.
-					host_id = _rock_at_depth(depth_at(pos))
+					var warp := 0.0 if legacy_quarry else _planet.bed_warp(pos)
+					host_id = _rock_at_depth(depth_at(pos) + warp)
 					host = colors_tbl[host_id]
 				host.a = 1.0
 				var amount := ore_w / total_w if total_w > 0.0 else 0.0
