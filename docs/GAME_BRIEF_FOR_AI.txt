@@ -38,7 +38,7 @@ Core pillars the creator (Joshua) asked for:
   (main.gd builds everything from code; there are almost no hand-made scenes).
 - Renderer: Forward+ (Compatibility also works for older GPUs).
 - Autoloads (global singletons): Game = scripts/game_state.gd, Sfx = scripts/sfx.gd.
-- Headless smoke test (about 90 checks, must print PASS):
+- Headless smoke test (about 100 checks, must print PASS):
     godot --headless --path . -s res://tests/smoke_test.gd
 - Screenshot script (needs a display, or xvfb-run on Linux):
     godot --path . -s res://tests/screenshot.gd -- <output_dir>
@@ -123,6 +123,12 @@ Core pillars the creator (Joshua) asked for:
   slab), Stone Floor (3 Stone Bricks), Stone Wall (4 Stone Bricks), Ladder (3 Planks;
   climbable with W/Space, S to go down), Lamp (1 Plank + 1 Coal + $10; real light),
   Mine Beacon (2 Iron Bars + $150; only one; press T anywhere to teleport to it).
+- Snapping (BaseBuilder.snap_to_piece): aiming at an existing piece places the new one
+  relative to it. Floor on floor = adjacent tile; wall on floor = on the nearest floor
+  edge; wall on wall = continue in line, stack on top, or corner with Q; floor on wall =
+  upper floor; roof on wall = on the wall top sloping away; roof on roof high edge = peak;
+  ramp on floor = leading down from the edge. Duplicate pieces in the same spot are blocked.
+  On bare terrain, pieces snap to a 0.5 m grid with yaw in 90 degree steps.
 - Pieces are not part of the voxel terrain; they are separate physics bodies.
 
 3.8 Underground danger

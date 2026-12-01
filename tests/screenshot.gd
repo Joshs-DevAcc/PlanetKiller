@@ -122,6 +122,21 @@ func _run() -> void:
 	_save(out_dir + "/shot_build.png")
 	b.set_building(false)
 
+	# 6b: snapping: a wall ghost snapping onto the edge of a floor next to a wall
+	var sp := base + Vector3(5.0, 0.0, -6.0)
+	b.place("wood_floor", sp, 0.0)
+	b.place("wood_floor", sp + Vector3(2, 0, 0), 0.0)
+	b.place("wall", sp + Vector3(0, 0.2, -1), 0.0)
+	player.global_position = sp + Vector3(2.3, 0.9, 4.0)
+	player.rotation.y = 0.0
+	player.camera.rotation.x = -0.26
+	await _frames(10)
+	b.set_building(true)
+	b.select(Buildables.index_of("wall"))
+	await _frames(10)
+	_save(out_dir + "/shot_snap.png")
+	b.set_building(false)
+
 	# 7: the inventory
 	player.global_position = base + Vector3(0, 1.0, 2.0)
 	g.backpack = {Blocks.DIRT: 6.4, Blocks.STONE: 18.2, Blocks.LOG: 3.6, Blocks.COAL: 4.0, Blocks.IRON: 5.5}

@@ -89,6 +89,16 @@ Press **B** for build mode. Your tools go away and a see-through preview follows
 or the mouse wheel, press Q to turn it, left click to place it, and right click a piece to remove it
 (you get its materials back). B or Esc leaves build mode.
 
+Pieces snap to the piece you aim at, so walls and floors line up without gaps:
+
+- **Floor on a floor:** the next tile over, on the side you aim at (aim at the middle to extend away from you).
+- **Wall on a floor:** stands on the floor edge you aim at, turned to follow it.
+- **Wall on a wall:** continues it in a straight line, or stacks on top if you aim at the top. Press Q for a corner.
+- **Floor on a wall:** an upper floor resting on the wall top, for a second story.
+- **Roof on a wall:** sits on the wall top and slopes up away from you (Q flips it). Aim a second roof at the high edge to make a peak.
+- **Ramp on a floor:** leads down from the edge you aim at.
+- You can't place a piece where the same piece already is.
+
 | Key | Piece | Cost | What it's for |
 | --- | --- | --- | --- |
 | 1 | Wood Floor | 4 Planks | Floors, platforms, bridges |

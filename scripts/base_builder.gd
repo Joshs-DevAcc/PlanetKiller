@@ -232,7 +232,14 @@ func _update_ghost() -> void:
 	var normal: Vector3 = hit["normal"]
 	var yaw := snappedf(player.rotation.y, PI / 2) + rotation_steps * PI / 2
 	var g := Buildables.GRID
-	if piece["id"] == "ladder" and absf(normal.y) < 0.7:
+	var target := _record_of(_piece_of(hit["collider"]))
+	var snap := {}
+	if not target.is_empty():
+		snap = snap_to_piece(piece, target, pos, normal, player.camera.global_position, rotation_steps)
+	if not snap.is_empty():
+		pos = snap["pos"]
+		yaw = snap["yaw"]
+	elif piece["id"] == "ladder" and absf(normal.y) < 0.7:
 		# Ladders hang on the wall you're looking at, facing you.
 		var flat := Vector3(normal.x, 0, normal.z).normalized()
 		yaw = atan2(flat.x, flat.z)
@@ -243,8 +250,124 @@ func _update_ghost() -> void:
 	_ghost_yaw = yaw
 	_ghost.global_position = pos
 	_ghost.rotation.y = yaw
-	_ghost_valid = can_afford(piece) and not _overlaps_player(piece, pos, yaw)
+	_ghost_valid = can_afford(piece) and not _overlaps_player(piece, pos, yaw) and not is_taken(piece["id"], pos, yaw)
 	_set_ghost_material(_ghost_ok_mat if _ghost_valid else _ghost_bad_mat)
+
+
+# --- Snapping ---------------------------------------------------------------------------
+
+## What shape a piece is, for snapping: floor, wall, roof, or "" (no snapping).
+static func snap_kind(id: String) -> String:
+	match id:
+		"floor", "wood_floor": return "floor"
+		"wall", "window", "door", "brick_wall": return "wall"
+		"roof", "ramp": return "roof"
+	return ""
+
+
+## Where a new piece goes when you aim at an existing piece (target is its record).
+## Floors join floors edge to edge, walls stand on floor edges and line up with or
+## stack on other walls, and roofs sit on wall tops and pair up into a peak.
+## Returns {"pos", "yaw"}, or {} to fall back to plain grid placement.
+## Q (steps) turns walls into corners and flips roofs.
+static func snap_to_piece(piece: Dictionary, target: Dictionary, hit: Vector3, normal: Vector3, eye: Vector3, steps := 0) -> Dictionary:
+	var kind := snap_kind(piece["id"])
+	var tkind := snap_kind(target["id"])
+	if kind == "" or tkind == "":
+		return {}
+	var tdef: Dictionary = Buildables.PIECES[Buildables.index_of(target["id"])]
+	var tsize: Vector3 = tdef["size"]
+	var tpos: Vector3 = target["pos"]
+	var tyaw: float = target["yaw"]
+	var right := Vector3.RIGHT.rotated(Vector3.UP, tyaw) # target's local x
+	var back := Vector3.BACK.rotated(Vector3.UP, tyaw) # target's local z
+	var local := (hit - tpos).rotated(Vector3.UP, -tyaw)
+	var local_eye := (eye - tpos).rotated(Vector3.UP, -tyaw)
+	var top := tpos.y + tsize.y
+	var odd := steps % 2 == 1
+	match [kind, tkind]:
+		["floor", "floor"]:
+			# Next tile over, toward the edge you aimed nearest. Aiming at the middle of
+			# the top face, the tile goes on the side away from you.
+			var dir := _edge_dir(local, local_eye, tsize)
+			return {"pos": tpos + (right * dir.x + back * dir.y) * tsize.x, "yaw": tyaw}
+		["floor", "wall"]:
+			# An upper floor on top of the wall, reaching away from you.
+			var side := -signf(local_eye.z) if local_eye.z != 0.0 else 1.0
+			return {"pos": Vector3(tpos.x, top, tpos.z) + back * side * 1.0, "yaw": tyaw}
+		["floor", "roof"]:
+			return {}
+		["wall", "floor"]:
+			# Stand on the floor edge nearest where you aimed.
+			var dir := _edge_dir(local, local_eye, tsize)
+			var edge := tpos + (right * dir.x + back * dir.y) * tsize.x * 0.5
+			var along_x := dir.y != 0.0 # edge runs along local x
+			return {"pos": Vector3(edge.x, top, edge.z), "yaw": tyaw + (0.0 if along_x else PI / 2)}
+		["wall", "wall"]:
+			if normal.y > 0.7 or local.y > tsize.y - 0.15:
+				# Stack on top.
+				return {"pos": Vector3(tpos.x, top, tpos.z), "yaw": tyaw}
+			var side := signf(local.x) if local.x != 0.0 else 1.0
+			var end := tpos + right * side * tsize.x * 0.5
+			if odd:
+				# Corner: turn 90 degrees at the end you aimed at, toward you.
+				var toward := signf(local_eye.z) if local_eye.z != 0.0 else 1.0
+				return {"pos": end + back * toward * tsize.x * 0.5, "yaw": tyaw + PI / 2}
+			# Continue the wall in a straight line.
+			return {"pos": tpos + right * side * tsize.x, "yaw": tyaw}
+		["roof", "wall"]:
+			# Sits on the wall top and rises away from you (Q flips it).
+			var away := -signf(local_eye.z) if local_eye.z != 0.0 else 1.0
+			if odd:
+				away = -away
+			var d := back * away
+			return {"pos": Vector3(tpos.x, top, tpos.z) + d * tsize.x * 0.5, "yaw": atan2(-d.x, -d.z)}
+		["roof", "roof"]:
+			# The rising direction of a roof is its local -z.
+			if local.z < -0.5 or odd:
+				# Aimed at the high edge: the matching slope on the other side makes a peak.
+				return {"pos": tpos - back * tsize.z, "yaw": tyaw + PI}
+			var side := signf(local.x) if local.x != 0.0 else 1.0
+			return {"pos": tpos + right * side * tsize.x, "yaw": tyaw}
+		["roof", "floor"]:
+			# A ramp leading off the floor edge you aimed at, going down from it.
+			var dir := _edge_dir(local, local_eye, tsize)
+			var out := right * dir.x + back * dir.y
+			return {"pos": Vector3(tpos.x, top - 1.0, tpos.z) + out * tsize.x, "yaw": atan2(out.x, out.z)}
+	return {}
+
+
+## Which edge of a square piece the aim is nearest, as (x, z) with one of them +-1.
+## Aiming at the middle picks the edge away from the eye.
+static func _edge_dir(local: Vector3, local_eye: Vector3, size: Vector3, middle_goes_away := true) -> Vector2:
+	var p := Vector2(local.x, local.z)
+	if p.length() < size.x * 0.2 and middle_goes_away:
+		p = -Vector2(local_eye.x, local_eye.z)
+	if absf(p.x) > absf(p.y):
+		return Vector2(signf(p.x), 0)
+	return Vector2(0, signf(p.y) if p.y != 0.0 else 1.0)
+
+
+## True when a piece of the same shape already sits at pos with the same facing.
+func is_taken(id: String, pos: Vector3, yaw: float) -> bool:
+	var kind := snap_kind(id)
+	for p in pieces:
+		var same: bool = p["id"] == id or (kind != "" and snap_kind(p["id"]) == kind)
+		if not same or p["pos"].distance_to(pos) > 0.2:
+			continue
+		var turn := absf(wrapf(p["yaw"] - yaw, -PI, PI))
+		if kind == "floor" or kind == "" or turn < 0.1 or (kind == "wall" and absf(turn - PI) < 0.1):
+			return true
+	return false
+
+
+func _record_of(node: Node3D) -> Dictionary:
+	if node == null:
+		return {}
+	for p in pieces:
+		if p["node"] == node:
+			return p
+	return {}
 
 
 func _overlaps_player(piece: Dictionary, pos: Vector3, yaw: float) -> bool:

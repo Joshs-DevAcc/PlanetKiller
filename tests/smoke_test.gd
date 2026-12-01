@@ -269,6 +269,32 @@ func _run() -> void:
 	_check(world.is_air(trunk_spot), "the trunk is gone")
 	_check(world.fell_tree_near(trunk_spot).is_empty(), "a felled tree can't be felled twice")
 
+	# Snapping pieces to each other.
+	var floor_def: Dictionary = Buildables.PIECES[Buildables.index_of("wood_floor")]
+	var wall_def: Dictionary = Buildables.PIECES[Buildables.index_of("wall")]
+	var roof_def: Dictionary = Buildables.PIECES[Buildables.index_of("roof")]
+	var P := Vector3(10, 5, 10)
+	var ft := {"id": "wood_floor", "pos": P, "yaw": 0.0}
+	var far_eye := P + Vector3(0, 1.6, 8)
+	_snap_check(builder.snap_to_piece(floor_def, ft, P + Vector3(0.9, 0.2, 0.1), Vector3.UP, far_eye), P + Vector3(2, 0, 0), 0.0, "a floor snaps to the next tile over")
+	_snap_check(builder.snap_to_piece(wall_def, ft, P + Vector3(0.1, 0.2, 0.95), Vector3.UP, far_eye), P + Vector3(0, 0.2, 1), 0.0, "a wall snaps onto the floor's near edge")
+	_snap_check(builder.snap_to_piece(wall_def, ft, P + Vector3(-0.95, 0.2, 0.0), Vector3.UP, far_eye), P + Vector3(-1, 0.2, 0), PI / 2, "a wall on a side edge turns to follow it")
+	var W := P + Vector3(0, 0.2, 1)
+	var wt := {"id": "wall", "pos": W, "yaw": 0.0}
+	var wall_eye := W + Vector3(0, 1.6, 5)
+	_snap_check(builder.snap_to_piece(wall_def, wt, W + Vector3(0.8, 1, 0.1), Vector3.BACK, wall_eye), W + Vector3(2, 0, 0), 0.0, "a wall continues the wall in a line")
+	_snap_check(builder.snap_to_piece(wall_def, wt, W + Vector3(0, 2.5, 0), Vector3.UP, wall_eye), W + Vector3(0, 2.5, 0), 0.0, "a wall stacks on top of a wall")
+	_snap_check(builder.snap_to_piece(wall_def, wt, W + Vector3(0.8, 1, 0.1), Vector3.BACK, wall_eye, 1), W + Vector3(1, 0, 1), PI / 2, "Q makes a corner")
+	var roof_snap: Dictionary = builder.snap_to_piece(roof_def, wt, W + Vector3(0, 2.5, 0), Vector3.UP, wall_eye)
+	_snap_check(roof_snap, W + Vector3(0, 2.5, -1), 0.0, "a roof sits on the wall top and rises away from you")
+	var rt := {"id": "roof", "pos": roof_snap.get("pos", Vector3.ZERO), "yaw": 0.0}
+	_snap_check(builder.snap_to_piece(roof_def, rt, rt["pos"] + Vector3(0, 0.9, -0.8), Vector3.UP, wall_eye), rt["pos"] + Vector3(0, 0, -2), PI, "a second roof makes a peak")
+	var taken_node: Node3D = builder.place("wood_floor", P, 0.0)
+	_check(builder.is_taken("wood_floor", P, PI / 2) and not builder.is_taken("wood_floor", P + Vector3(2, 0, 0), 0.0), "you can't place a floor on top of the same floor")
+	for rec in builder.pieces.duplicate():
+		if rec["node"] == taken_node:
+			builder._remove_record(rec)
+
 	# Logs, storage, crafting and upgrades that need materials.
 	game.backpack = {Blocks.LOG: 3.0, Blocks.STONE: 5.0}
 	game.money = 0
@@ -357,6 +383,11 @@ func _surface_at(world, x: float, z: float) -> float:
 		if d_lo >= VoxelWorld.ISO and d_hi < VoxelWorld.ISO:
 			return (y + (d_lo - (VoxelWorld.ISO - 0.5)) / float(d_lo - d_hi)) * vs
 	return 0.0
+
+
+func _snap_check(snap: Dictionary, pos: Vector3, yaw: float, what: String) -> void:
+	var ok: bool = not snap.is_empty() and snap["pos"].distance_to(pos) < 0.01 and absf(wrapf(snap["yaw"] - yaw, -PI, PI)) < 0.01
+	_check(ok, what + ("" if ok else "  (got %s, wanted pos %s yaw %.2f)" % [snap, pos, yaw]))
 
 
 func _frames(n: int) -> void:
