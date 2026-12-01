@@ -141,6 +141,30 @@ func _run() -> void:
 	_save(out_dir + "/shot_snap.png")
 	b.set_building(false)
 
+	# 6c: the drill tank boring into a hillside
+	g.tank_level = 1
+	g.upgraded.emit("tank")
+	var tank = main.tank
+	var tw = main.world
+	var tspot: Vector3 = base + Vector3(17.0, 0.0, 8.0)
+	tank.global_position = Vector3(tspot.x, tw.surface_height(tspot.x, tspot.z) + 0.5, tspot.z)
+	tank.rotation.y = deg_to_rad(-90)
+	await _frames(20)
+	tank.enter()
+	tank.drill_pitch = -0.25
+	g.tank_discard = false
+	tank.auto_drill = true
+	Input.action_press("move_forward")
+	for i in 150:
+		await physics_frame
+	Input.action_release("move_forward")
+	for i in 20:
+		await process_frame
+	_save(out_dir + "/shot_tank.png")
+	tank.auto_drill = false
+	tank.exit()
+	tank.recall()
+
 	# 7: the inventory
 	player.global_position = base + Vector3(0, 1.0, 2.0)
 	g.backpack = {Blocks.DIRT: 6.4, Blocks.STONE: 18.2, Blocks.LOG: 3.6, Blocks.COAL: 4.0, Blocks.IRON: 5.5}

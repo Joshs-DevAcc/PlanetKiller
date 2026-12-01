@@ -13,6 +13,8 @@ goal is to strip the planet down to its core.
 | ![Build mode, with a small house](docs/art-pass/shot_build.png) | ![The inventory screen](docs/art-pass/shot_inventory.png) |
 | **Monsters in the caves** | **The shop** |
 | ![Monsters in a cave](docs/art-pass/shot_cave.png) | ![The shop menu](docs/art-pass/shot_shop.png) |
+| **The Drill Tank boring into a hill** | |
+| ![The Drill Tank](docs/screenshot_tank.png) | |
 
 ## Play it
 
@@ -36,9 +38,13 @@ If your computer's graphics are old and the game won't start, go to
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
 | I or Tab | Inventory and crafting |
-| M | Open the excavation survey on the vertical section through your position |
+| M | On foot, open or close the excavation survey |
 | E | Open the shop (stand at the counter), or open and close a door |
 | B | Build mode on or off |
+| F | Get in or out of the Drill Tank (stand next to it) |
+| G | Hammer a Listening Spike into the rock you're aiming at |
+| H | Send your backpack home with the Hauler Bot |
+| C | In the Drill Tank: clear passage mode (throw spoil away) |
 | F1 | Show or collapse the controls |
 | T | Teleport to your Mine Beacon |
 | R | Teleport back to base |
@@ -70,13 +76,14 @@ A **goal** at the top right always tells you what to do next, and pays a cash re
 
 ### Excavation survey
 
-Press **M** after your first dig. Teal marks the ground you opened. Dark spaces show
-the sky, caves and passages that have no recorded excavation. Move the slice slider
-to look through the planet from front to back, or recenter on your position.
+Press **M** on foot to inspect a vertical section through your position. Teal marks
+ground cleared by your hand tools or the Drill Tank, including cuts made in clear
+passage mode. Dark spaces show sky, caves and earlier unrecorded passages. Move the
+slider to browse other sections, or choose **My slice** to return to your position.
 
 The survey counts the mineable solid volume still in the world. On a new planet
-it also shows the percentage cleared since generation. Existing saves show
-remaining volume and start highlighting cuts with the first new dig.
+it also shows the percentage cleared since generation. Worlds saved before the
+survey show remaining volume and start highlighting cuts with the next dig.
 
 [See the survey after digging a shaft](docs/excavation-map.png)
 
@@ -135,6 +142,23 @@ It keeps your money, upgrades, backpack, storage, goals, everything you built, a
 You can also save from the pause menu (Esc). Settings are saved separately.
 The save lives in Godot's user folder (on Windows: `%APPDATA%\Godot\app_userdata\Planet Killer\`).
 To begin a new planet, open the shop and click **Start over** twice.
+
+### Machines
+
+These come from the shop, and the bigger ones need crafted bars.
+
+- **Drill Tank (F).** Walk up to it at the base and press F. W/S drives, A/D turns, the mouse aims the
+  drill up and down, and holding left click bores a tunnel big enough for the tank. Aim down to dig a ramp
+  into the planet. The rock fills the tank's hopper (200 to 1000 blocks). Drive onto the sell pad to sell
+  it, or press R to send the tank home. Press C for **clear passage** mode, which throws the rock away so
+  you can keep boring with a full hopper. You earn nothing from it while it's on. Monsters bite much less
+  hard while you're inside. Mk II and Mk III bore wider, drill faster and carry more.
+- **Hauler Bot (H).** A little drone that follows you. When your backpack is full it takes the load,
+  flies home along the path you came by, sells it (kept items go to storage), and comes back. Press H to
+  send it early.
+- **Listening Spike (G).** Aim at rock and press G. The spike listens and shows a glowing marker, visible
+  through the rock, on the nearest natural cave. From Mk II it also marks the richest ore nearby. Your own
+  tunnels don't echo.
 
 ### Underground
 
@@ -221,7 +245,7 @@ godot --headless --path . -s res://tests/smoke_test.gd
 3. **Underground:** caves, monsters, weapons, health. Done (first pass).
 4. **Base building:** build pieces, ladders, Mine Beacon, base upgrades, saving. Done (first pass).
 5. **Crafting and gear:** logs, planks, bricks, bars, jetpack, inventory, goals, sounds, settings. Done (first pass).
-6. **Vehicles:** drill tank, then a ship for carving big chunks.
-7. **Automation:** mining robots and factories.
+6. **Vehicles:** Drill Tank done (first pass). A ship for carving big chunks is next.
+7. **Automation:** Hauler Bot done (first pass). Factories that refine spoil are next.
 
 There is also a plain-text brief for other AI assistants in `docs/GAME_BRIEF_FOR_AI.txt`.

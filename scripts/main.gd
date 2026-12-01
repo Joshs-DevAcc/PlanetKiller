@@ -18,6 +18,8 @@ var builder: BaseBuilder
 var inventory: InventoryMenu
 var survey_map: SurveyMap
 var pause_menu: PauseMenu
+var tank: DrillTank
+var hauler: HaulerBot
 var seed_value := 0
 var _autosave := AUTOSAVE_SECONDS
 
@@ -38,9 +40,11 @@ func _ready() -> void:
 	var s := WorldConfig.WORLD_SIZE / WorldConfig.VOXEL_SIZE
 	var survey_data := {}
 	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z), SaveGame.DIR, survey_data) if not state.is_empty() else []
-	if saved_world.size() == 2:
+	if saved_world.size() >= 2:
 		world.generate(seed_value, saved_world[0], saved_world[1],
 			survey_data.get("original_m3", -1.0), survey_data.get("excavated", PackedByteArray()))
+		if saved_world.size() == 3:
+			world.dug_mask = saved_world[2]
 	else:
 		world.generate(seed_value)
 	print("Planet generated in %d ms (meshing %d ms)" % [Time.get_ticks_msec() - started, world.last_build_ms])
@@ -73,6 +77,20 @@ func _ready() -> void:
 	builder.player = player
 	add_child(builder)
 
+	tank = DrillTank.new()
+	tank.name = "DrillTank"
+	tank.world = world
+	tank.player = player
+	tank.garage = world.base_position + Vector3(6.0, 0.1, -5.0)
+	add_child(tank)
+
+	hauler = HaulerBot.new()
+	hauler.name = "HaulerBot"
+	hauler.player = player
+	hauler.world = world
+	hauler.home = pad.position
+	add_child(hauler)
+
 	inventory = InventoryMenu.new()
 	inventory.name = "Inventory"
 	inventory.player = player
@@ -87,6 +105,7 @@ func _ready() -> void:
 	hud.player = player
 	hud.shop = shop
 	hud.builder = builder
+	hud.tank = tank
 	add_child(hud)
 
 	survey_map = SurveyMap.new()
@@ -98,6 +117,8 @@ func _ready() -> void:
 	if not state.is_empty():
 		Game.from_save(state.get("game", {}))
 		builder.from_save(state.get("pieces", []))
+		tank.sync_from_game()
+		hauler.sync_from_game()
 	shop.start_over_requested.connect(start_over)
 	Game.money_changed.connect(func(_m: int) -> void: _autosave = minf(_autosave, 2.0))
 
@@ -117,6 +138,8 @@ func save_now() -> void:
 func start_over() -> void:
 	SaveGame.delete()
 	Game.reset()
+	Sfx.stop_loop("engine")
+	Sfx.stop_loop("drill")
 	get_tree().paused = false
 	Game.ui_open = false
 	get_tree().reload_current_scene()

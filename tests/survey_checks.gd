@@ -18,6 +18,11 @@ static func run(main: Node, game: Node, check: Callable) -> void:
 	var toggle := InputEventAction.new()
 	toggle.action = &"survey_map"
 	toggle.pressed = true
+	var was_driving: bool = game.driving
+	game.driving = true
+	viewport.push_input(toggle)
+	check.call(not main.survey_map.is_open() and not game.ui_open, "the survey leaves input with the tank while driving")
+	game.driving = false
 	viewport.push_input(toggle)
 	check.call(main.survey_map.is_open() and game.ui_open, "the survey action opens the map and takes gameplay input")
 	var cancel := InputEventAction.new()
@@ -26,6 +31,7 @@ static func run(main: Node, game: Node, check: Callable) -> void:
 	viewport.push_input(cancel)
 	check.call(not main.survey_map.is_open() and not game.ui_open and not viewport.get_tree().paused,
 			"cancel closes the survey and returns control to the player")
+	game.driving = was_driving
 
 	var column := Vector3i(world.size.x / 3, 0, world.size.z / 3)
 	var original := world.survey_original_m3
@@ -71,18 +77,21 @@ static func run(main: Node, game: Node, check: Callable) -> void:
 	var saved: bool = save_script.save(world, main.builder, main.seed_value, dir)
 	var survey := {}
 	var loaded: Array = save_script.load_world(world.density.size(), dir, survey)
-	check.call(saved and loaded.size() == 2 and survey.get("original_m3", -1.0) == original
+	check.call(saved and loaded.size() == 3 and loaded[0] == world.density and loaded[1] == world.material
+			and loaded[2] == world.dug_mask and world.is_dug(spot) and survey.get("original_m3", -1.0) == original
 			and survey.get("excavated", PackedByteArray()) == world.survey_excavated,
-			"the terrain file round-trips the starting volume and exact excavation marks")
-	_check_legacy(save_script, dir, check)
+			"terrain, listening-spike mask, original volume and exact survey marks survive the same save")
+	await _check_legacy(save_script, dir, viewport, check)
 	save_script.delete(dir)
 
 
-static func _check_legacy(save_script, dir: String, check: Callable) -> void:
+static func _check_legacy(save_script, dir: String, viewport: Viewport, check: Callable) -> void:
 	# A compact terrain-only v1 file exercises the same loader as an old game.
 	# Its one piece of stone is still mineable and its previously open space
 	# has no recorded history. Using coarser spacing keeps the fixture small.
 	var fixture := VoxelWorld.new()
+	fixture.position.x = WorldConfig.WORLD_SIZE.x * 2.0
+	viewport.add_child(fixture)
 	fixture.voxel_size = 2.0
 	var grid := Vector3i(WorldConfig.WORLD_SIZE / fixture.voxel_size)
 	var density := PackedByteArray()
@@ -113,4 +122,44 @@ static func _check_legacy(save_script, dir: String, check: Callable) -> void:
 		fixture.generate(41, arrays[0], arrays[1])
 		check.call(fixture.survey_original_m3 < 0.0 and fixture.survey_remaining_m3 == 8.0,
 				"a legacy world measures its remaining terrain and keeps its original volume unknown")
+	# The listening-spike release appended one coarse grid without any survey
+	# metadata. Mark an already-empty neighbor independently of the solid sample.
+	var old_tunnel := cell + Vector3i.RIGHT
+	var tunnel_pos := Vector3(old_tunnel) * fixture.voxel_size
+	var coarse := Vector3i((WorldConfig.WORLD_SIZE / VoxelWorld.DUG_CELL).ceil())
+	var marked := Vector3i((tunnel_pos / VoxelWorld.DUG_CELL).floor())
+	var mask := PackedByteArray()
+	mask.resize(coarse.x * coarse.y * coarse.z)
+	mask[marked.x + coarse.x * (marked.y + marked.z * coarse.y)] = 1
+	writer = FileAccess.open(dir + "world.bin", FileAccess.READ_WRITE)
+	if writer == null:
+		check.call(false, "could append the listening-spike test mask")
+		fixture.free()
+		return
+	writer.seek_end()
+	var packed_mask := mask.compress(FileAccess.COMPRESSION_ZSTD)
+	writer.store_32(mask.size())
+	writer.store_32(packed_mask.size())
+	writer.store_buffer(packed_mask)
+	writer.close()
+	metadata = {"original_m3": 123.0}
+	arrays = save_script.load_world(density.size(), dir, metadata)
+	var spike_loaded: bool = arrays.size() == 3 and arrays[0] == density and arrays[1] == material and arrays[2] == mask and metadata.is_empty()
+	check.call(spike_loaded, "a listening-spike save retains the third grid without inventing a survey history")
+	if spike_loaded:
+		fixture.generate(41, arrays[0], arrays[1])
+		fixture.dug_mask = arrays[2]
+		var section := fixture.survey_slice(cell.z)
+		var image_y := grid.y - 1 - cell.y
+		var air := section.get_pixel(old_tunnel.x, 0)
+		check.call(fixture.is_dug(tunnel_pos) and section.get_pixel(old_tunnel.x, image_y) == air
+				and fixture.survey_original_m3 < 0.0 and fixture.survey_remaining_m3 == 8.0,
+				"a coarse listening-spike mark stays usable without claiming exact survey excavation")
+		fixture.dig(Vector3(cell) * fixture.voxel_size, fixture.voxel_size * 0.49)
+		section = fixture.survey_slice(cell.z)
+		check.call(section.get_pixel(cell.x, image_y) != air and section.get_pixel(old_tunnel.x, image_y) == air
+				and fixture.survey_original_m3 < 0.0 and fixture.survey_remaining_m3 == 0.0,
+				"a legacy spike world adds new precise survey marks only for newly opened cells")
+		while fixture.is_busy():
+			await viewport.get_tree().process_frame
 	fixture.free()

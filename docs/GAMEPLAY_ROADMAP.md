@@ -4,10 +4,9 @@
 
 You start with a rusty pickaxe and a 40 m³ backpack. Deeper layers introduce better ore, caves and monsters. You can sell a load, keep materials for crafting, build a base, buy a drill and use a jetpack to get back up a shaft. Excavations survive a reload. The current world is an 80 × 96 × 80 m volume with a protected base and core. Reaching the core is a goal. Breaking it and winning are proposed additions.
 
-The first piece of the endgame survey is playable now. Press **M** to see a vertical
-slice of the current terrain, browse neighboring sections, and check the mineable
-volume remaining. Recorded cuts are highlighted. A new planet also tracks the
-percentage cleared from its starting volume.
+Press **M** on foot to inspect a vertical slice and check how much mineable terrain remains.
+The survey highlights hand-tool cuts and Drill Tank tunnels, including spoil discarded in clear passage mode.
+New planets also track the percentage cleared. Worlds saved before the survey begin recording cuts with the next dig.
 
 ## The opening 15 minutes
 
@@ -19,9 +18,9 @@ These are targets for a first-time playtest. Time real players before setting pr
 
 ## A three-act campaign
 
-**Act I · Learn to read the ground.** Give stone, ore and hollow rock distinct responses to the same pick. A listening spike returns a rough bearing to a cavity when driven into a wall. A seam splitter peels a short run of connected ore, rewarding players who uncover its direction. Early contracts can ask for a particular discovery, such as exposing daylight in a cave, alongside the existing purchase goals.
+**Act I · Learn to read the ground.** The Listening Spike already marks nearby natural caves, and its upgraded models locate ore. Give stone, ore and hollow rock distinct responses to the same pick. A seam splitter could peel a short run of connected ore, rewarding players who uncover its direction. Early contracts can ask for a particular discovery, such as exposing daylight in a cave, alongside the existing purchase goals.
 
-**Act II · Build a working quarry.** Give the drill tank a cutter that opens a passage wide enough for a hauler. Let players mark a stockpile, then watch a robot collect loose spoil while they explore. The first factory could sift common spoil for traces of ore. Base recall is already free, and the mine beacon can take players back underground. Hauling should pay for itself through work done while the player is elsewhere. A full backpack currently stops digging. Offer a deliberate “clear passage” mode that discards spoil, previews what will be lost and grants no sale proceeds.
+**Act II · Build a working quarry.** The Drill Tank can already discard spoil to keep boring with a full hopper. Add a preview of what the next cut would discard. The Hauler Bot already ferries backpack loads to base. Give it a marked stockpile to service while the player explores. A first factory could sift common spoil from that stockpile for traces of ore.
 
 **Act III · Take the planet apart.** Reaching the core reveals three fracture sites around it. Players can bore a route with the tank, hollow a chamber from below, or strip overburden from the ship. A cross-section records how much of the originally mineable terrain remains. Protect the base as an evacuation platform. Once the three sites are exposed, board the ship and choose when to break the core. Show exactly how much rock the final breakup will clear. Finish with a view of the player's scarred quarry coming apart and a summary of what they mined versus what the breakup consumed. This gives the finite map a finish before you commit to a spherical world.
 

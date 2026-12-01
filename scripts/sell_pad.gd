@@ -89,3 +89,5 @@ func _finish(hex: String, metal: float) -> StandardMaterial3D:
 func _on_body_entered(body: Node3D) -> void:
 	if body is Player:
 		Game.sell_all()
+	elif body is DrillTank and not Game.tank_cargo.is_empty():
+		Game.sell_tank_cargo()

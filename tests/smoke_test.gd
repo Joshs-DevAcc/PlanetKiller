@@ -343,6 +343,105 @@ func _run() -> void:
 	main.pause_menu.close()
 	_check(not paused and not game.ui_open, "closing it unpauses")
 
+	# The listening spike.
+	var deep: Vector3 = world.base_position + Vector3(-15, -30, 12)
+	var echo: Dictionary = world.echo_scan(deep, 32.0, true)
+	_check(echo["cave"] != Vector3.INF, "a listening spike 30m down hears a cave (%s)" % echo["cave"])
+	_check(echo["ore"] != Vector3.INF, "and rings off %s" % Blocks.block_name(echo["ore_id"]))
+	world.dig(deep + Vector3(4, 0, 0), 2.5)
+	var echo2: Dictionary = world.echo_scan(deep, 32.0, false)
+	_check(world.is_dug(deep + Vector3(4, 0, 0)) and (echo2["cave"] == Vector3.INF or not world.is_dug(echo2["cave"])), "it ignores tunnels you dug yourself")
+	game.spike_level = 0
+	player.target = {"hit": true, "pos": deep, "normal": Vector3.UP, "id": Blocks.STONE}
+	_check(player.use_spike() == null, "no spike before you buy one")
+	game.money = 1000
+	_check(game.buy("spike"), "bought a Listening Spike")
+	player.target = {"hit": true, "pos": deep, "normal": Vector3.UP, "id": Blocks.STONE}
+	_check(player.use_spike() != null, "pressing G drives the spike in")
+	_check(player.use_spike() == null, "it needs a few seconds before the next use")
+
+	# The hauler bot.
+	var hauler = main.hauler
+	_check(not hauler.visible, "no hauler bot before you buy one")
+	game.money = 10000
+	game.storage[Blocks.IRON_BAR] = 3
+	_check(game.buy("hauler") and hauler.visible, "buying the Hauler Bot makes it follow you")
+	var walk_from: Vector3 = world.base_position + Vector3(0, 1.0, 3.0)
+	for i in 20:
+		player.global_position = walk_from + Vector3(i * 1.0, 0, 0)
+		await process_frame
+	await _frames(90)
+	_check(hauler.global_position.distance_to(player.global_position) < 5.0, "it keeps up with you (%.1fm away)" % hauler.global_position.distance_to(player.global_position))
+	game.backpack = {Blocks.STONE: float(game.backpack_capacity()) * 0.6, Blocks.LOG: 2.0}
+	var haul_money: int = game.money
+	var taken: float = hauler.take_load()
+	_check(taken > 0.0 and hauler.state == 1, "pressing H hands it your load (%.0f)" % taken)
+	for i in 600:
+		await process_frame
+		if game.money > haul_money:
+			break
+	_check(game.money > haul_money, "it flies home and sells the load (+$%d)" % (game.money - haul_money))
+	_check(game.storage.get(Blocks.LOG, 0) >= 2, "kept items it hauls go into storage")
+	for i in 600:
+		await process_frame
+		if hauler.state == 0:
+			break
+	_check(hauler.state == 0 and hauler.global_position.distance_to(player.global_position) < 6.0, "then it comes back to you")
+	game.backpack = {}
+
+	# The drill tank.
+	var tank = main.tank
+	_check(not tank.visible, "there's no drill tank before you buy one")
+	game.money = 100000
+	game.storage[Blocks.IRON_BAR] = 6
+	_check(game.buy("tank") and tank.visible, "buying the Drill Tank parks it at the base")
+	player.global_position = tank.global_position + Vector3(0, 0.9, 2.2)
+	await _frames(3)
+	_check(tank.is_player_near(), "walking up to the tank lets you get in")
+	tank.enter()
+	_check(game.driving and player.driving and not player.visible, "pressing F puts you in the driver's seat")
+	var spot: Vector3 = world.base_position + Vector3(16, 0, -2)
+	spot.y = _surface_at(world, spot.x, spot.z) + 0.3
+	tank.global_position = spot
+	tank.rotation.y = 0.0
+	for i in 30:
+		await physics_frame
+	var start_pos: Vector3 = tank.global_position
+	Input.action_press("move_forward")
+	for i in 40:
+		await physics_frame
+	Input.action_release("move_forward")
+	var moved: float = Vector2(tank.global_position.x - start_pos.x, tank.global_position.z - start_pos.z).length()
+	_check(moved > 1.0, "W drives the tank forward (%.1fm)" % moved)
+	_check(player.global_position.distance_to(tank.global_position) < 2.0, "you ride along inside it")
+	tank.drill_pitch = -1.0
+	var bore: Vector3 = tank.drill_center()
+	var was_solid: bool = not world.is_air(bore)
+	for i in 6:
+		tank.drill(1.0)
+	_check(was_solid and world.is_air(bore), "holding left click bores a tunnel")
+	_check(game.tank_cargo_amount() > 5.0, "the spoil goes in the hopper (%.1f)" % game.tank_cargo_amount())
+	var cargo_before: float = game.tank_cargo_amount()
+	game.tank_discard = true
+	tank.drill_pitch = 0.0
+	for i in 6:
+		tank.drill(1.0)
+	_check(is_equal_approx(game.tank_cargo_amount(), cargo_before), "clear passage mode throws spoil away")
+	game.tank_discard = false
+	var hp_before_bite: float = game.health
+	game.damage_player(10.0)
+	_check(absf((hp_before_bite - game.health) - 4.0) < 0.01, "the tank's armor soaks up most of a bite")
+	game.health = game.max_health()
+	game.tank_cargo = {Blocks.STONE: 10.0}
+	var m_before: int = game.money
+	game.sell_tank_cargo()
+	_check(game.tank_cargo.is_empty() and game.money == m_before + floori(10 * Blocks.value(Blocks.STONE) * game.sell_multiplier()), "the hopper sells like a backpack")
+	tank.exit()
+	_check(not game.driving and player.visible and player.collision_layer == 1, "F again gets you out")
+	_check(player.global_position.distance_to(tank.global_position) < 4.0, "you step out next to the tank")
+	tank.recall()
+	_check(tank.global_position.distance_to(tank.garage) < 0.1, "R sends the tank back to its garage")
+
 	# Save and load.
 	var dir := "user://test_save/"
 	SaveGame.delete(dir)
@@ -354,7 +453,8 @@ func _run() -> void:
 	_check(int(state.get("game", {}).get("money", -1)) == money_saved, "the save remembers your money")
 	_check(state.get("pieces", []).size() == pieces_saved, "the save remembers %d built pieces" % pieces_saved)
 	var arrays: Array = SaveGame.load_world(world.density.size(), dir)
-	_check(arrays.size() == 2 and arrays[0] == world.density and arrays[1] == world.material, "the saved terrain loads back byte for byte")
+	_check(arrays.size() >= 2 and arrays[0] == world.density and arrays[1] == world.material, "the saved terrain loads back byte for byte")
+	_check(arrays.size() == 3 and arrays[2] == world.dug_mask, "the save remembers where you dug")
 	game.reset()
 	_check(game.money == 0 and game.refinery_level == 0, "start over resets progress")
 	game.from_save(state["game"])
@@ -362,6 +462,8 @@ func _run() -> void:
 	builder.from_save(state["pieces"])
 	_check(builder.pieces.size() == pieces_saved and game.beacon_position != Vector3.INF, "loading rebuilds your base and beacon")
 	_check(game.storage.get(Blocks.PLANKS, 0) == 8 and game.jetpack_level == 1, "loading restores storage and the jetpack")
+	_check(game.tank_level == 1 and game.tank_position != Vector3.INF, "loading restores the drill tank and where it's parked")
+	_check(game.hauler_level == 1, "loading restores the hauler bot")
 
 	# Goals pay out in order.
 	game.goal_index = 0

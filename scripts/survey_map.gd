@@ -77,7 +77,7 @@ func is_open() -> bool:
 
 
 func open() -> void:
-	if visible or Game.ui_open or Game.building or world == null or player == null or world.size.z <= 0:
+	if visible or Game.ui_open or Game.building or Game.driving or world == null or player == null or world.size.z <= 0:
 		return
 	visible = true
 	Game.ui_open = true
@@ -104,7 +104,7 @@ func _input(event: InputEvent) -> void:
 		if toggle or event.is_action_pressed("ui_cancel"):
 			close()
 			get_viewport().set_input_as_handled()
-	elif toggle and not Game.ui_open and not Game.building:
+	elif toggle:
 		open()
 		if visible:
 			get_viewport().set_input_as_handled()
