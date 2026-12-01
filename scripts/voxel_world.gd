@@ -20,6 +20,16 @@ const DENSITY_SLOPE := 64.0
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const STONE_DETAIL := preload("res://art/cleaved_stone.png")
 
+## Survey colors are shared with the map legend. Ore uses the color of its depth band.
+const SURVEY_AIR := Color("#14222b")
+const SURVEY_EXCAVATED := Color("#45a99e")
+const SURVEY_VEGETATION := Color("#76926b")
+const SURVEY_SOIL := Color("#a67c59")
+const SURVEY_STONE := Color("#bbb099")
+const SURVEY_BASALT := Color("#718392")
+const SURVEY_MAGMA := Color("#ad6853")
+const SURVEY_PROTECTED := Color("#e0b46a")
+
 const CORNERS: Array[Vector3i] = [
 	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(1, 1, 0),
 	Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(0, 1, 1), Vector3i(1, 1, 1),
@@ -36,6 +46,17 @@ var size: Vector3i
 var voxel_size := WorldConfig.VOXEL_SIZE
 var density := PackedByteArray()
 var material := PackedByteArray()
+## Each occupied, mineable sample represents one voxel's volume. Fractional
+## tool payouts and bonus logs are separate from the physical map.
+var survey_remaining_m3: float:
+	get:
+		return _survey_solid_samples * voxel_size * voxel_size * voxel_size
+## Legacy terrain did not record its initial occupancy.
+var survey_original_m3: float = -1.0
+## One bit per sample in the same linear order as density, low bit first.
+var survey_excavated := PackedByteArray()
+var survey_revision: int = 0
+var _survey_solid_samples: int = 0
 ## Middle of the top of the base floor, in meters.
 var base_position := Vector3.ZERO
 ## How long the last full build took, for the curious.
@@ -91,7 +112,8 @@ func _init() -> void:
 
 ## Builds the planet from a seed. If saved_density and saved_material are given
 ## (from a save file), the terrain comes from them instead, so digs are kept.
-func generate(seed_value: int, saved_density := PackedByteArray(), saved_material := PackedByteArray()) -> void:
+func generate(seed_value: int, saved_density := PackedByteArray(), saved_material := PackedByteArray(),
+		saved_original_m3: float = -1.0, saved_excavated := PackedByteArray()) -> void:
 	var started := Time.get_ticks_msec()
 	var s := WorldConfig.WORLD_SIZE / voxel_size
 	size = Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
@@ -100,7 +122,8 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 		var o: Vector3i = CORNERS[k]
 		_corner_offsets.append(_index(o.x, o.y, o.z))
 	var n := size.x * size.y * size.z
-	if saved_density.size() == n and saved_material.size() == n:
+	var from_save := saved_density.size() == n and saved_material.size() == n
+	if from_save:
 		_generate_heights(_make_noises(seed_value))
 		density = saved_density
 		material = saved_material
@@ -111,6 +134,7 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 		_generate_decorations(seed_value)
 		_generate_base()
 		_seal_edges()
+	_init_survey(from_save, saved_original_m3, saved_excavated)
 	last_generate_ms = Time.get_ticks_msec() - started
 	started = Time.get_ticks_msec()
 	_build_all_chunks()
@@ -120,6 +144,65 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 ## World size in meters.
 func world_size() -> Vector3:
 	return Vector3(size) * voxel_size
+
+
+func _init_survey(from_save: bool, saved_original_m3: float, saved_excavated: PackedByteArray) -> void:
+	# Count the finished terrain once. Generation's caves, trees, protected base
+	# and sealed edges are already reflected in these arrays.
+	_survey_solid_samples = 0
+	for i in density.size():
+		if density[i] >= ISO:
+			var id := material[i]
+			if id != Blocks.AIR and _hardness[id] >= 0.0:
+				_survey_solid_samples += 1
+	var mask_size := (density.size() + 7) >> 3
+	if from_save and saved_excavated.size() == mask_size:
+		survey_excavated = saved_excavated
+	else:
+		survey_excavated = PackedByteArray()
+		survey_excavated.resize(mask_size)
+	survey_original_m3 = survey_remaining_m3
+	if from_save:
+		# Material IDs survive both natural cave generation and player digging,
+		# so they cannot tell us how much solid matter a legacy world began with.
+		var maximum_m3 := density.size() * voxel_size * voxel_size * voxel_size
+		if is_finite(saved_original_m3) and saved_original_m3 >= survey_remaining_m3 and saved_original_m3 <= maximum_m3:
+			survey_original_m3 = saved_original_m3
+		else:
+			survey_original_m3 = -1.0
+	survey_revision += 1
+
+
+## Vertical section of one Z plane. X increases rightwards and world Y upwards.
+## Adjacent rocks and ores use the same nominal geological bands: the map shows
+## excavations and landmarks without identifying valuable deposits.
+func survey_slice(z_index: int) -> Image:
+	if size.x <= 0 or size.y <= 0 or size.z <= 0:
+		return Image.new()
+	var image := Image.create(size.x, size.y, false, Image.FORMAT_RGB8)
+	var offset := clampi(z_index, 0, size.z - 1) * size.x * size.y
+	for y in size.y:
+		var depth := WorldConfig.SURFACE_Y - y * voxel_size
+		var rock := SURVEY_STONE
+		if depth >= WorldConfig.MAGMA_DEPTH:
+			rock = SURVEY_MAGMA
+		elif depth >= WorldConfig.BASALT_DEPTH:
+			rock = SURVEY_BASALT
+		var image_y := size.y - 1 - y
+		for x in size.x:
+			var i := offset + y * size.x + x
+			var id := material[i]
+			var color := rock
+			if density[i] < ISO or id == Blocks.AIR:
+				color = SURVEY_EXCAVATED if (survey_excavated[i >> 3] & (1 << (i & 7))) != 0 else SURVEY_AIR
+			elif _hardness[id] < 0.0:
+				color = SURVEY_PROTECTED
+			elif id == Blocks.GRASS or id == Blocks.LEAVES or id == Blocks.WOOD:
+				color = SURVEY_VEGETATION
+			elif id == Blocks.DIRT:
+				color = SURVEY_SOIL
+			image.set_pixel(x, image_y, color)
+	return image
 
 
 func get_density(p: Vector3i) -> int:
@@ -233,11 +316,20 @@ func dig(center_m: Vector3, radius_m: float) -> Dictionary:
 				if target < old:
 					density[i] = target
 					changed = true
+					if old >= ISO and target < ISO and id != Blocks.AIR:
+						_record_excavated_sample(i)
 					removed[id] = removed.get(id, 0.0) + (old - target) / 255.0 * cell_volume
 	if changed:
 		_rebuild_region(lo, hi)
 		_mark_dug(center_m, radius_m)
 	return removed
+
+
+## Called when a mineable sample crosses from solid to open.
+func _record_excavated_sample(i: int) -> void:
+	survey_excavated[i >> 3] |= 1 << (i & 7)
+	_survey_solid_samples -= 1
+	survey_revision += 1
 
 
 func _dug_dims() -> Vector3i:
@@ -347,6 +439,8 @@ func split_seam(hit_m: Vector3, max_cells: int, max_amount: float) -> Dictionary
 		if amount + take > max_amount + 0.0001:
 			break
 		amount += take
+		if density[i] >= ISO:
+			_record_excavated_sample(i)
 		density[i] = 0
 		cells.append(Vector3(p) * voxel_size)
 		lo = lo.min(p)
@@ -738,7 +832,9 @@ func _build_all_chunks() -> void:
 func _rebuild_region(lo: Vector3i, hi: Vector3i) -> void:
 	var c_lo := (lo - Vector3i.ONE).clamp(Vector3i.ZERO, size) / CHUNK
 	var c_hi := (hi + Vector3i.ONE).clamp(Vector3i.ZERO, size) / CHUNK
-	var dens := density
+	# A second tool can cut the same terrain while these jobs are still reading.
+	# Share one snapshot between all chunks in this rebuild. Material IDs stay fixed.
+	var dens := density.duplicate()
 	var mats := material
 	for cz in range(c_lo.z, c_hi.z + 1):
 		for cy in range(c_lo.y, c_hi.y + 1):

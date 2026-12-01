@@ -6,6 +6,7 @@ extends SceneTree
 ## Exits with code 1 on failure.
 
 var _failures := 0
+const SurveyChecks := preload("res://tests/survey_checks.gd")
 
 
 func _initialize() -> void:
@@ -39,6 +40,7 @@ func _run() -> void:
 	for id in Blocks.DEFS.size():
 		if id != Blocks.AIR and not Blocks.is_item(id):
 			_check(counts.get(id, 0) > 0, "%s appears in the world (%d)" % [Blocks.block_name(id), counts.get(id, 0)])
+	SurveyChecks.check_initial(world, counts, _check)
 
 	# The terrain has collision: a physics ray straight down hits the base floor.
 	var from: Vector3 = world.base_position + Vector3(0.3, 3.0, 0.3)
@@ -420,7 +422,7 @@ func _run() -> void:
 	game.storage.erase(Blocks.IRON)
 	_check(game.buy("splitter") and game.splitter_level == 1, "bought a Seam Splitter with raw iron")
 	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
-	var split: float = player.use_splitter()
+	var split := SurveyChecks.strike_seam(world, player, seam_m, _check)
 	_check(split > 0.5 and absf(float(game.backpack.get(Blocks.IRON, 0.0)) - split) < 0.01 and game.backpack.size() == 1, "pressing V peels %.1f blocks of iron, and only iron" % split)
 	_check(world.get_density(seam) == 0, "the seam is cut out of the rock")
 	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
@@ -588,6 +590,7 @@ func _run() -> void:
 	SaveGame.delete(dir)
 
 	await _check_ground_cover(world)
+	await SurveyChecks.run(main, game, _check)
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
 

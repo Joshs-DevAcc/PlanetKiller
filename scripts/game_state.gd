@@ -690,6 +690,7 @@ func _setup_input() -> void:
 	_add_keys("rotate", [KEY_Q])
 	_add_keys("beacon", [KEY_T])
 	_add_keys("inventory", [KEY_I, KEY_TAB])
+	_add_keys("survey_map", [KEY_M])
 	_add_keys("vehicle", [KEY_F])
 	_add_keys("spike", [KEY_G])
 	_add_keys("split", [KEY_V])

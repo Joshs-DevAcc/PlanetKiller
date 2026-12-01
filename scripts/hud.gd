@@ -165,7 +165,7 @@ void fragment() {
 	_help = _label(root, 14, Color(1, 1, 1, 0.7))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_help.position += Vector2(20, -31)
-	_help.text = "F1   Controls"
+	_help.text = "M   Survey map     F1   Controls"
 
 	_build_label = RichTextLabel.new()
 	_build_label.bbcode_enabled = true
@@ -186,7 +186,7 @@ void fragment() {
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.keycode == KEY_F1 and event.pressed and not event.echo and not Game.ui_open:
 		_show_controls = not _show_controls
-		_help.text = "WASD move    Shift sprint    Space jump / jetpack    LMB mine    RMB shoot\nI inventory    E interact    B build    T beacon    R base    Esc menu    F1 hide" if _show_controls else "F1   Controls"
+		_help.text = "WASD move    Shift sprint    Space jump / jetpack    LMB mine    RMB shoot\nI inventory    M survey map    E interact    B build    T beacon    R base    Esc menu    F1 hide" if _show_controls else "M   Survey map     F1   Controls"
 		_help.offset_top = -52 if _show_controls else -31
 		_tool.offset_top = -76 if _show_controls else -54
 		get_viewport().set_input_as_handled()

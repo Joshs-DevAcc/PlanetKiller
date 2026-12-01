@@ -11,6 +11,9 @@ const STATE_FILE := "save.json"
 const WORLD_FILE := "world.bin"
 ## Bump when the world format changes so old terrain saves are ignored.
 const VERSION := 1
+# Optional survey data follows the terrain arrays and the listening-spike mask.
+# Keeping it with the terrain makes the marks and the holes one snapshot.
+const SURVEY_TAG := 0x53525631
 
 
 static func has_save(dir := DIR) -> bool:
@@ -43,11 +46,18 @@ static func save(world: VoxelWorld, builder: BaseBuilder, seed_value: int, dir :
 		w.store_32(arr.size())
 		w.store_32(packed.size())
 		w.store_buffer(packed)
-	# Optional extra block (added later): which cells you dug, for the listening spike.
-	var mask := world.dug_mask.compress(FileAccess.COMPRESSION_ZSTD)
+	# Keep the coarse listening-spike grid in its original position in the file.
+	var mask := PackedByteArray()
+	if not world.dug_mask.is_empty():
+		mask = world.dug_mask.compress(FileAccess.COMPRESSION_ZSTD)
 	w.store_32(world.dug_mask.size())
 	w.store_32(mask.size())
 	w.store_buffer(mask)
+	var survey_marks := world.survey_excavated.compress(FileAccess.COMPRESSION_ZSTD)
+	w.store_32(SURVEY_TAG)
+	w.store_double(world.survey_original_m3)
+	w.store_32(survey_marks.size())
+	w.store_buffer(survey_marks)
 	w.close()
 	return true
 
@@ -61,9 +71,10 @@ static func load_state(dir := DIR) -> Dictionary:
 	return data if data is Dictionary else {}
 
 
-## The saved terrain as [density, material] (plus the dug mask when the save has one),
-## or [] if missing or out of date.
-static func load_world(expected_size: int, dir := DIR) -> Array:
+## Returns the terrain arrays and, when present, the listening-spike mask.
+## Older terrain files load without survey metadata.
+static func load_world(expected_size: int, dir := DIR, survey: Dictionary = {}) -> Array:
+	survey.clear()
 	var w := FileAccess.open(dir + WORLD_FILE, FileAccess.READ)
 	if w == null or w.get_32() != VERSION:
 		return []
@@ -77,11 +88,33 @@ static func load_world(expected_size: int, dir := DIR) -> Array:
 		if arr.size() != raw_size:
 			return []
 		out.append(arr)
-	if w.get_position() + 8 <= w.get_length():
-		var mask_size := w.get_32()
+	if w.get_length() - w.get_position() < 4:
+		return out
+	var next := w.get_32()
+	if next != SURVEY_TAG:
+		if w.get_length() - w.get_position() < 4:
+			return out
 		var mask_packed := w.get_32()
-		if mask_size > 0 and w.get_position() + mask_packed <= w.get_length():
-			out.append(w.get_buffer(mask_packed).decompress(mask_size, FileAccess.COMPRESSION_ZSTD))
+		if mask_packed > w.get_length() - w.get_position():
+			return out
+		var mask_bytes := w.get_buffer(mask_packed)
+		var coarse_dims := Vector3i((WorldConfig.WORLD_SIZE / VoxelWorld.DUG_CELL).ceil())
+		if next == coarse_dims.x * coarse_dims.y * coarse_dims.z and mask_packed > 0:
+			var coarse := mask_bytes.decompress(next, FileAccess.COMPRESSION_ZSTD)
+			if coarse.size() == next:
+				out.append(coarse)
+		if w.get_length() - w.get_position() < 4 or w.get_32() != SURVEY_TAG:
+			return out
+	if w.get_length() - w.get_position() < 12:
+		return out
+	var original_m3 := w.get_double()
+	var byte_count := w.get_32()
+	if byte_count > 0 and byte_count == w.get_length() - w.get_position():
+		var mask_size := ceili(expected_size / 8.0)
+		var marks := w.get_buffer(byte_count).decompress(mask_size, FileAccess.COMPRESSION_ZSTD)
+		if marks.size() == mask_size:
+			survey["original_m3"] = original_m3
+			survey["excavated"] = marks
 	return out
 
 

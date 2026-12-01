@@ -62,6 +62,10 @@ func _run() -> void:
 	player.camera.rotation.x = -0.1
 	await _frames(30)
 	_save(out_dir + "/shot_deep.png")
+	main.survey_map.open()
+	await _frames(3)
+	_save(out_dir + "/shot_survey.png")
+	main.survey_map.close()
 
 	# 5: in a cave, with monsters
 	main.spawner.enabled = false

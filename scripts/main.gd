@@ -17,6 +17,7 @@ var env: Environment
 var sun: DirectionalLight3D
 var builder: BaseBuilder
 var inventory: InventoryMenu
+var survey_map: SurveyMap
 var pause_menu: PauseMenu
 var tank: DrillTank
 var hauler: HaulerBot
@@ -38,9 +39,11 @@ func _ready() -> void:
 	seed_value = int(state.get("seed", WorldConfig.SEED if WorldConfig.SEED != 0 else randi()))
 	var started := Time.get_ticks_msec()
 	var s := WorldConfig.WORLD_SIZE / WorldConfig.VOXEL_SIZE
-	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z)) if not state.is_empty() else []
+	var survey_data := {}
+	var saved_world := SaveGame.load_world(roundi(s.x) * roundi(s.y) * roundi(s.z), SaveGame.DIR, survey_data) if not state.is_empty() else []
 	if saved_world.size() >= 2:
-		world.generate(seed_value, saved_world[0], saved_world[1])
+		world.generate(seed_value, saved_world[0], saved_world[1],
+			survey_data.get("original_m3", -1.0), survey_data.get("excavated", PackedByteArray()))
 		if saved_world.size() == 3:
 			world.dug_mask = saved_world[2]
 	else:
@@ -112,6 +115,12 @@ func _ready() -> void:
 	hud.tank = tank
 	hud.board = board
 	add_child(hud)
+
+	survey_map = SurveyMap.new()
+	survey_map.name = "SurveyMap"
+	survey_map.world = world
+	survey_map.player = player
+	add_child(survey_map)
 
 	if not state.is_empty():
 		Game.from_save(state.get("game", {}))

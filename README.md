@@ -38,6 +38,7 @@ If your computer's graphics are old and the game won't start, go to
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
 | I or Tab | Inventory and crafting |
+| M | On foot, open or close the excavation survey |
 | E | Open the shop or the contract board (stand next to it), or open and close a door |
 | B | Build mode on or off |
 | F | Get in or out of the Drill Tank (stand next to it) |
@@ -73,6 +74,19 @@ Some of the bigger upgrades also need crafted materials (Iron Bars, Gold Bars, S
 The shop shows what's needed and how many you have.
 
 A **goal** at the top right always tells you what to do next, and pays a cash reward when done.
+
+### Excavation survey
+
+Press **M** on foot to inspect a vertical section through your position. Teal marks
+cuts made by your mining tool, veins removed with the Seam Splitter, and tunnels
+bored by the Drill Tank in either cargo mode. Dark spaces show sky, caves and earlier unrecorded passages. Move the
+slider to browse other sections, or choose **My slice** to return to your position.
+
+The survey counts the mineable solid volume still in the world. On a new planet
+it also shows the percentage cleared since generation. Worlds saved before the
+survey show remaining volume and start highlighting cuts with the next dig.
+
+[See the survey after digging a shaft](docs/excavation-map.png)
 
 ### Trees, logs and crafting
 
