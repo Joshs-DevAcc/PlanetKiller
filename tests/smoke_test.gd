@@ -6,6 +6,7 @@ extends SceneTree
 ## Exits with code 1 on failure.
 
 var _failures := 0
+const SurveyChecks := preload("res://tests/survey_checks.gd")
 
 
 func _initialize() -> void:
@@ -39,6 +40,7 @@ func _run() -> void:
 	for id in Blocks.DEFS.size():
 		if id != Blocks.AIR and not Blocks.is_item(id):
 			_check(counts.get(id, 0) > 0, "%s appears in the world (%d)" % [Blocks.block_name(id), counts.get(id, 0)])
+	SurveyChecks.check_initial(world, counts, _check)
 
 	# The terrain has collision: a physics ray straight down hits the base floor.
 	var from: Vector3 = world.base_position + Vector3(0.3, 3.0, 0.3)
@@ -373,6 +375,7 @@ func _run() -> void:
 	SaveGame.delete(dir)
 
 	await _check_ground_cover(world)
+	await SurveyChecks.run(main, game, _check)
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
 

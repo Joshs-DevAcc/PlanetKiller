@@ -10,6 +10,7 @@ The player should be able to point at a wall and say where they want to hit it. 
 - Flattened, wind-pruned crowns and grass break up the horizon. The grass attaches to intact upward-facing grass triangles and rebuilds along with the chunk. Cutting a patch away removes its blades. A weathered sky and a pale banded planet give the surface a landmark.
 - A wrapped pick, drills with visible cutters and a lowered idle blaster leave room to see the work. Mining brings up the excavation footprint. Impacts throw material-colored chips and completed cuts release dust.
 - The assay counter, weighbridge and caged work lamps share dark metal and ochre paint. Green marks the sell zone. Each cave creature has its own profile. F1 expands the controls.
+- On the survey map, teal marks recorded excavations against dark open space. Muted earth colors identify broad rock layers, and a separate marker locates the player on their section. Individual ore deposits stay visually identifiable in the mine itself. [Excavation survey](excavation-map.png)
 
 ## A cut to try next
 

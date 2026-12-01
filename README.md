@@ -36,6 +36,7 @@ If your computer's graphics are old and the game won't start, go to
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
 | I or Tab | Inventory and crafting |
+| M | Open the excavation survey on the vertical section through your position |
 | E | Open the shop (stand at the counter), or open and close a door |
 | B | Build mode on or off |
 | F1 | Show or collapse the controls |
@@ -66,6 +67,18 @@ Some of the bigger upgrades also need crafted materials (Iron Bars, Gold Bars, S
 The shop shows what's needed and how many you have.
 
 A **goal** at the top right always tells you what to do next, and pays a cash reward when done.
+
+### Excavation survey
+
+Press **M** after your first dig. Teal marks the ground you opened. Dark spaces show
+the sky, caves and passages that have no recorded excavation. Move the slice slider
+to look through the planet from front to back, or recenter on your position.
+
+The survey counts the mineable solid volume still in the world. On a new planet
+it also shows the percentage cleared since generation. Existing saves show
+remaining volume and start highlighting cuts with the first new dig.
+
+[See the survey after digging a shaft](docs/excavation-map.png)
 
 ### Trees, logs and crafting
 

@@ -4,6 +4,11 @@
 
 You start with a rusty pickaxe and a 40 m³ backpack. Deeper layers introduce better ore, caves and monsters. You can sell a load, keep materials for crafting, build a base, buy a drill and use a jetpack to get back up a shaft. Excavations survive a reload. The current world is an 80 × 96 × 80 m volume with a protected base and core. Reaching the core is a goal. Breaking it and winning are proposed additions.
 
+The first piece of the endgame survey is playable now. Press **M** to see a vertical
+slice of the current terrain, browse neighboring sections, and check the mineable
+volume remaining. Recorded cuts are highlighted. A new planet also tracks the
+percentage cleared from its starting volume.
+
 ## The opening 15 minutes
 
 These are targets for a first-time playtest. Time real players before setting prices or promising a campaign length.
