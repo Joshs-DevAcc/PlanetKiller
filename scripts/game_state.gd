@@ -39,7 +39,8 @@ var contract_offers := []
 var contracts_done := 0
 var _contract_rng := RandomNumberGenerator.new()
 ## Player settings (saved apart from the game in user://settings.cfg).
-var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false}
+var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false,
+	"compact_survey": true}
 const SETTINGS_FILE := "user://settings.cfg"
 ## Where the Mine Beacon is (Vector3.INF when none is placed).
 var beacon_position := Vector3.INF
@@ -64,6 +65,8 @@ var kills := 0
 var reach := 5.5
 ## True while a menu (like the shop) has the mouse.
 var ui_open := false
+## Selects the depth milestones and contract catalogue for the loaded terrain.
+var legacy_quarry := false
 
 
 func _ready() -> void:
@@ -472,7 +475,7 @@ func store_backpack() -> int:
 # --- Goals ----------------------------------------------------------------------------
 
 func current_goal() -> Dictionary:
-	return Goals.LIST[goal_index] if goal_index < Goals.LIST.size() else {}
+	return Goals.for_world(goal_index, legacy_quarry)
 
 
 func goal_progress(goal: Dictionary) -> int:
@@ -497,7 +500,7 @@ func _process(_delta: float) -> void:
 # --- Contracts ------------------------------------------------------------------------
 
 func refresh_offers() -> void:
-	contract_offers = Contracts.make_offers(stats["max_depth"], splitter_level > 0, _contract_rng)
+	contract_offers = Contracts.make_offers(stats["max_depth"], splitter_level > 0, _contract_rng, legacy_quarry)
 	contract_changed.emit()
 
 
@@ -672,6 +675,7 @@ func _int_keys_to_str(d: Dictionary) -> Dictionary:
 
 ## Back to a fresh start (used for "Start over").
 func reset() -> void:
+	legacy_quarry = false
 	from_save({})
 
 
@@ -691,6 +695,7 @@ func _setup_input() -> void:
 	_add_keys("beacon", [KEY_T])
 	_add_keys("inventory", [KEY_I, KEY_TAB])
 	_add_keys("survey_map", [KEY_M])
+	_add_keys("survey_compact", [KEY_N])
 	_add_keys("vehicle", [KEY_F])
 	_add_keys("spike", [KEY_G])
 	_add_keys("split", [KEY_V])
