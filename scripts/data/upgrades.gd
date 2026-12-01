@@ -92,6 +92,16 @@ const SPIKES := [
 	{"name": "Deep Listener",        "range": 32.0, "ore": true,  "cooldown": 4.0, "cost": 2500, "materials": {Blocks.GOLD_BAR: 2}},
 ]
 
+## The Hauler Bot: a little drone that follows you. When your backpack is full (or you
+## press H) it takes the load, flies home along the path you walked, sells it, and
+## comes back. capacity = how much it carries per trip, speed in m/s.
+const HAULERS := [
+	{"name": "No Hauler",        "capacity": 0,   "speed": 0.0,  "cost": 0},
+	{"name": "Hauler Bot",       "capacity": 60,  "speed": 6.0,  "cost": 800,  "materials": {Blocks.IRON_BAR: 3}},
+	{"name": "Hauler Bot Mk II", "capacity": 160, "speed": 9.0,  "cost": 3000, "materials": {Blocks.IRON_BAR: 6, Blocks.GOLD_BAR: 2}},
+	{"name": "Hauler Bot Mk III","capacity": 400, "speed": 14.0, "cost": 9000, "materials": {Blocks.GOLD_BAR: 6}},
+]
+
 ## The Drill Tank, a vehicle you drive (F to get in). Level 0 means you don't own one.
 ## bore = radius of the tunnel it cuts (m), power = drilling speed (like tool power),
 ## speed = driving speed (m/s), hopper = how much it carries, armor = share of monster

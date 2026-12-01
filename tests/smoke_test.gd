@@ -358,6 +358,35 @@ func _run() -> void:
 	_check(player.use_spike() != null, "pressing G drives the spike in")
 	_check(player.use_spike() == null, "it needs a few seconds before the next use")
 
+	# The hauler bot.
+	var hauler = main.hauler
+	_check(not hauler.visible, "no hauler bot before you buy one")
+	game.money = 10000
+	game.storage[Blocks.IRON_BAR] = 3
+	_check(game.buy("hauler") and hauler.visible, "buying the Hauler Bot makes it follow you")
+	var walk_from: Vector3 = world.base_position + Vector3(0, 1.0, 3.0)
+	for i in 20:
+		player.global_position = walk_from + Vector3(i * 1.0, 0, 0)
+		await process_frame
+	await _frames(90)
+	_check(hauler.global_position.distance_to(player.global_position) < 5.0, "it keeps up with you (%.1fm away)" % hauler.global_position.distance_to(player.global_position))
+	game.backpack = {Blocks.STONE: float(game.backpack_capacity()) * 0.6, Blocks.LOG: 2.0}
+	var haul_money: int = game.money
+	var taken: float = hauler.take_load()
+	_check(taken > 0.0 and hauler.state == 1, "pressing H hands it your load (%.0f)" % taken)
+	for i in 600:
+		await process_frame
+		if game.money > haul_money:
+			break
+	_check(game.money > haul_money, "it flies home and sells the load (+$%d)" % (game.money - haul_money))
+	_check(game.storage.get(Blocks.LOG, 0) >= 2, "kept items it hauls go into storage")
+	for i in 600:
+		await process_frame
+		if hauler.state == 0:
+			break
+	_check(hauler.state == 0 and hauler.global_position.distance_to(player.global_position) < 6.0, "then it comes back to you")
+	game.backpack = {}
+
 	# The drill tank.
 	var tank = main.tank
 	_check(not tank.visible, "there's no drill tank before you buy one")
@@ -432,6 +461,7 @@ func _run() -> void:
 	_check(builder.pieces.size() == pieces_saved and game.beacon_position != Vector3.INF, "loading rebuilds your base and beacon")
 	_check(game.storage.get(Blocks.PLANKS, 0) == 8 and game.jetpack_level == 1, "loading restores storage and the jetpack")
 	_check(game.tank_level == 1 and game.tank_position != Vector3.INF, "loading restores the drill tank and where it's parked")
+	_check(game.hauler_level == 1, "loading restores the hauler bot")
 
 	# Goals pay out in order.
 	game.goal_index = 0

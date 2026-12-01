@@ -12,6 +12,7 @@ const ROWS := [
 	{"kind": "jetpack", "title": "Jetpack", "stat": "jetpack"},
 	{"kind": "jet_recharge", "title": "Jetpack Recharge", "stat": "jet_recharge"},
 	{"kind": "spike", "title": "Gadget: Listening Spike (G)", "stat": "spike"},
+	{"kind": "hauler", "title": "Robot: Hauler Bot (H)", "stat": "hauler"},
 	{"kind": "tank", "title": "Vehicle: Drill Tank (F)", "stat": "tank"},
 	{"kind": "refinery", "title": "Base: Refinery", "stat": "refinery"},
 	{"kind": "medbay", "title": "Base: Med Bay", "stat": "medbay"},
@@ -199,7 +200,12 @@ func _build_ui() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 12)
-	box.add_child(grid)
+	# The list scrolls once it is taller than the screen allows (mouse wheel).
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, minf(500.0, get_viewport().get_visible_rect().size.y - 330.0))
+	box.add_child(scroll)
+	scroll.add_child(grid)
 	for row in ROWS:
 		var card := PanelContainer.new()
 		var card_style := StyleBoxFlat.new()
@@ -314,6 +320,8 @@ func _describe(kind: String, entry: Dictionary) -> String:
 			if entry["range"] <= 0.0:
 				return entry["name"]
 			return "%s  (%dm, finds caves%s)" % [entry["name"], entry["range"], " and ore" if entry["ore"] else ""]
+		"hauler":
+			return entry["name"] if entry["capacity"] <= 0 else "%s  (carries %d, %.0f m/s)" % [entry["name"], entry["capacity"], entry["speed"]]
 		"tank":
 			return entry["name"] if entry["bore"] <= 0.0 else "%s  (%.1fm bore, holds %d)" % [entry["name"], entry["bore"], entry["hopper"]]
 	return ""

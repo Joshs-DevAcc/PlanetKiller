@@ -18,6 +18,7 @@ var builder: BaseBuilder
 var inventory: InventoryMenu
 var pause_menu: PauseMenu
 var tank: DrillTank
+var hauler: HaulerBot
 var seed_value := 0
 var _autosave := AUTOSAVE_SECONDS
 
@@ -80,6 +81,13 @@ func _ready() -> void:
 	tank.garage = world.base_position + Vector3(6.0, 0.1, -5.0)
 	add_child(tank)
 
+	hauler = HaulerBot.new()
+	hauler.name = "HaulerBot"
+	hauler.player = player
+	hauler.world = world
+	hauler.home = pad.position
+	add_child(hauler)
+
 	inventory = InventoryMenu.new()
 	inventory.name = "Inventory"
 	inventory.player = player
@@ -101,6 +109,7 @@ func _ready() -> void:
 		Game.from_save(state.get("game", {}))
 		builder.from_save(state.get("pieces", []))
 		tank.sync_from_game()
+		hauler.sync_from_game()
 	shop.start_over_requested.connect(start_over)
 	Game.money_changed.connect(func(_m: int) -> void: _autosave = minf(_autosave, 2.0))
 

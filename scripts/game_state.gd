@@ -43,6 +43,9 @@ var building := false
 ## whether you're driving it, and whether "clear passage" mode throws spoil away.
 var tank_level := 0
 var spike_level := 0
+var hauler_level := 0
+## What the hauler bot is carrying (id -> float).
+var hauler_cargo := {}
 var tank_cargo := {}
 var tank_position := Vector3.INF
 var tank_yaw := 0.0
@@ -152,12 +155,20 @@ func add_tank_cargo(amounts: Dictionary) -> bool:
 ## Sells the tank's hopper the same way the sell pad sells your backpack
 ## (kept items go to storage). Returns the money earned.
 func sell_tank_cargo() -> int:
-	if tank_cargo.is_empty():
+	var earned := sell_load(tank_cargo)
+	tank_cargo = {}
+	return earned
+
+
+## Sells any load (id -> amount) like the sell pad: kept items go to storage.
+## Empties the dictionary. Returns the money earned.
+func sell_load(load: Dictionary) -> int:
+	if load.is_empty():
 		return 0
 	var carried := backpack
-	backpack = tank_cargo
+	backpack = load
 	var earned := sell_all()
-	tank_cargo = {}
+	load.clear()
 	backpack = carried
 	backpack_changed.emit()
 	return earned
@@ -225,6 +236,7 @@ func ladder(kind: String) -> Array:
 		"jet_recharge": return Upgrades.JET_RECHARGE
 		"tank": return Upgrades.TANKS
 		"spike": return Upgrades.SPIKES
+		"hauler": return Upgrades.HAULERS
 	return []
 
 
@@ -241,6 +253,7 @@ func level(kind: String) -> int:
 		"jet_recharge": return jet_recharge_level
 		"tank": return tank_level
 		"spike": return spike_level
+		"hauler": return hauler_level
 	return 0
 
 
@@ -270,6 +283,7 @@ func buy(kind: String) -> bool:
 		"jet_recharge": jet_recharge_level += 1
 		"tank": tank_level += 1
 		"spike": spike_level += 1
+		"hauler": hauler_level += 1
 		"armor":
 			armor_level += 1
 			health = max_health()
@@ -480,7 +494,8 @@ func to_save() -> Dictionary:
 		"money": money, "backpack": bp, "health": health, "kills": kills,
 		"tool_level": tool_level, "dig_level": dig_level, "backpack_level": backpack_level,
 		"weapon_level": weapon_level, "armor_level": armor_level,
-		"tank_level": tank_level, "spike_level": spike_level, "tank_cargo": _int_keys_to_str(tank_cargo), "tank_yaw": tank_yaw,
+		"tank_level": tank_level, "spike_level": spike_level,
+		"hauler_level": hauler_level, "hauler_cargo": _int_keys_to_str(hauler_cargo), "tank_cargo": _int_keys_to_str(tank_cargo), "tank_yaw": tank_yaw,
 		"tank_position": [tank_position.x, tank_position.y, tank_position.z] if tank_position != Vector3.INF else [],
 		"refinery_level": refinery_level, "medbay_level": medbay_level,
 		"jetpack_level": jetpack_level, "jet_recharge_level": jet_recharge_level,
@@ -504,6 +519,12 @@ func from_save(d: Dictionary) -> void:
 	jet_recharge_level = clampi(int(d.get("jet_recharge_level", 0)), 0, Upgrades.JET_RECHARGE.size() - 1)
 	tank_level = clampi(int(d.get("tank_level", 0)), 0, Upgrades.TANKS.size() - 1)
 	spike_level = clampi(int(d.get("spike_level", 0)), 0, Upgrades.SPIKES.size() - 1)
+	hauler_level = clampi(int(d.get("hauler_level", 0)), 0, Upgrades.HAULERS.size() - 1)
+	hauler_cargo.clear()
+	var hc: Dictionary = d.get("hauler_cargo", {})
+	for k in hc:
+		if int(k) < Blocks.DEFS.size():
+			hauler_cargo[int(k)] = float(hc[k])
 	tank_cargo.clear()
 	var tc: Dictionary = d.get("tank_cargo", {})
 	for k in tc:
@@ -574,6 +595,7 @@ func _setup_input() -> void:
 	_add_keys("inventory", [KEY_I, KEY_TAB])
 	_add_keys("vehicle", [KEY_F])
 	_add_keys("spike", [KEY_G])
+	_add_keys("haul", [KEY_H])
 	_add_keys("clear_mode", [KEY_C])
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
