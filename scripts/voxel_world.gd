@@ -19,6 +19,9 @@ const ISO := 128
 const DENSITY_SLOPE := 64.0
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const STONE_DETAIL := preload("res://art/cleaved_stone.png")
+const PlanetTerrain := preload("res://scripts/planet_terrain.gd")
+
+signal survey_chunk_changed(chunk: Vector3i, mesh: Mesh)
 
 ## Survey colors are shared with the map legend. Ore uses the color of its depth band.
 const SURVEY_AIR := Color("#14222b")
@@ -43,6 +46,8 @@ const EDGES := [
 
 ## Grid size in points.
 var size: Vector3i
+var legacy_quarry := false
+var _planet := PlanetTerrain.new()
 var voxel_size := WorldConfig.VOXEL_SIZE
 var density := PackedByteArray()
 var material := PackedByteArray()
@@ -115,8 +120,14 @@ func _init() -> void:
 func generate(seed_value: int, saved_density := PackedByteArray(), saved_material := PackedByteArray(),
 		saved_original_m3: float = -1.0, saved_excavated := PackedByteArray()) -> void:
 	var started := Time.get_ticks_msec()
-	var s := WorldConfig.WORLD_SIZE / voxel_size
+	var dimensions := WorldConfig.LEGACY_WORLD_SIZE if legacy_quarry else WorldConfig.WORLD_SIZE
+	var s := dimensions / voxel_size
 	size = Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
+	_planet.center = planet_center()
+	if not legacy_quarry:
+		_planet.configure(seed_value)
+	_material.set_shader_parameter("radial_surface", not legacy_quarry)
+	_material.set_shader_parameter("planet_center", planet_center())
 	_corner_offsets.clear()
 	for k in 8:
 		var o: Vector3i = CORNERS[k]
@@ -124,16 +135,21 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 	var n := size.x * size.y * size.z
 	var from_save := saved_density.size() == n and saved_material.size() == n
 	if from_save:
-		_generate_heights(_make_noises(seed_value))
 		density = saved_density
 		material = saved_material
-		_set_base_position()
-		_generate_decorations(seed_value, false) # just to know where the trees are
-	else:
+		if legacy_quarry:
+			_generate_heights(_make_noises(seed_value))
+	elif legacy_quarry:
 		_generate_terrain(seed_value)
-		_generate_decorations(seed_value)
-		_generate_base()
-		_seal_edges()
+	else:
+		_generate_globe()
+		_plant_ore_pockets(seed_value)
+	_set_base_position()
+	_generate_decorations(seed_value, not from_save)
+	if legacy_quarry:
+		if not from_save:
+			_generate_base()
+			_seal_edges()
 	_init_survey(from_save, saved_original_m3, saved_excavated)
 	last_generate_ms = Time.get_ticks_msec() - started
 	started = Time.get_ticks_msec()
@@ -144,6 +160,39 @@ func generate(seed_value: int, saved_density := PackedByteArray(), saved_materia
 ## World size in meters.
 func world_size() -> Vector3:
 	return Vector3(size) * voxel_size
+
+
+func planet_center() -> Vector3:
+	return world_size() * 0.5
+
+
+## Gravity is radial except on the north landing apron, where shops sit level.
+func up_at(pos: Vector3) -> Vector3:
+	if legacy_quarry:
+		return Vector3.UP
+	var delta := pos - planet_center()
+	if delta.length_squared() < 0.000001:
+		return Vector3.UP
+	var radial := delta.normalized()
+	var blend := (1.0 - smoothstep(8.0, 13.0, Vector2(delta.x, delta.z).length())) * smoothstep(WorldConfig.PLANET_RADIUS - 5.0, WorldConfig.PLANET_RADIUS - 2.0, delta.y)
+	blend *= 1.0 - smoothstep(WorldConfig.PLANET_RADIUS + 3.0, WorldConfig.PLANET_RADIUS + 7.0, delta.y)
+	return radial.lerp(Vector3.UP, blend).normalized()
+
+
+func depth_at(pos: Vector3) -> float:
+	if legacy_quarry:
+		return WorldConfig.LEGACY_SURFACE_Y - pos.y
+	return _planet.depth_at(pos)
+
+
+func _rock_at_depth(depth: float) -> int:
+	var magma := WorldConfig.MAGMA_DEPTH if legacy_quarry else WorldConfig.PLANET_MAGMA_DEPTH
+	var basalt := WorldConfig.BASALT_DEPTH if legacy_quarry else WorldConfig.PLANET_BASALT_DEPTH
+	if depth >= magma:
+		return Blocks.MAGMA_ROCK
+	if depth >= basalt:
+		return Blocks.BASALT
+	return Blocks.STONE
 
 
 func _init_survey(from_save: bool, saved_original_m3: float, saved_excavated: PackedByteArray) -> void:
@@ -182,17 +231,11 @@ func survey_slice(z_index: int) -> Image:
 	var image := Image.create(size.x, size.y, false, Image.FORMAT_RGB8)
 	var offset := clampi(z_index, 0, size.z - 1) * size.x * size.y
 	for y in size.y:
-		var depth := WorldConfig.SURFACE_Y - y * voxel_size
-		var rock := SURVEY_STONE
-		if depth >= WorldConfig.MAGMA_DEPTH:
-			rock = SURVEY_MAGMA
-		elif depth >= WorldConfig.BASALT_DEPTH:
-			rock = SURVEY_BASALT
 		var image_y := size.y - 1 - y
 		for x in size.x:
 			var i := offset + y * size.x + x
 			var id := material[i]
-			var color := rock
+			var color := SURVEY_STONE
 			if density[i] < ISO or id == Blocks.AIR:
 				color = SURVEY_EXCAVATED if (survey_excavated[i >> 3] & (1 << (i & 7))) != 0 else SURVEY_AIR
 			elif _hardness[id] < 0.0:
@@ -201,6 +244,14 @@ func survey_slice(z_index: int) -> Image:
 				color = SURVEY_VEGETATION
 			elif id == Blocks.DIRT:
 				color = SURVEY_SOIL
+			else:
+				var rock := id
+				if _is_ore[id] != 0:
+					rock = _rock_at_depth(depth_at(Vector3(x, y, clampi(z_index, 0, size.z - 1)) * voxel_size))
+				if rock == Blocks.BASALT:
+					color = SURVEY_BASALT
+				elif rock == Blocks.MAGMA_ROCK:
+					color = SURVEY_MAGMA
 			image.set_pixel(x, image_y, color)
 	return image
 
@@ -225,6 +276,8 @@ func is_air(world_pos: Vector3) -> bool:
 
 ## Ground height in meters of the generated terrain at (x, z) meters.
 func surface_height(x: float, z: float) -> float:
+	if not legacy_quarry:
+		return _planet.north_surface_height(x, z)
 	var gx := clampi(roundi(x / voxel_size), 0, size.x - 1)
 	var gz := clampi(roundi(z / voxel_size), 0, size.z - 1)
 	return _heights[gx + gz * size.x] * voxel_size
@@ -270,7 +323,9 @@ func fell_tree_near(pos: Vector3) -> Dictionary:
 			continue
 		tree["felled"] = true
 		var removed := {}
-		var start := a + ab * clampf((tree["ground"] + 0.25 - a.y) / ab.y, 0.0, 1.0)
+		var foot: Vector3 = tree.get("foot", Vector3(a.x, tree["ground"], a.z))
+		var up: Vector3 = tree.get("up", Vector3.UP)
+		var start := a + ab * clampf((foot + up * 0.25 - a).dot(up) / ab.dot(up), 0.0, 1.0)
 		var steps := ceili(start.distance_to(b) / 0.6)
 		for i in steps + 1:
 			_merge(removed, dig(start.lerp(b, float(i) / steps), 0.65))
@@ -384,7 +439,8 @@ func echo_scan(from: Vector3, radius_m: float, want_ore: bool) -> Dictionary:
 				var i := _index(gx, gy, gz)
 				var d := density[i]
 				if d < 40:
-					if dist < best_cave and pos.y < surface_height(pos.x, pos.z) - 3.0 and not is_dug(pos):
+					var cave_depth := surface_height(pos.x, pos.z) - pos.y if legacy_quarry else depth_at(pos)
+					if dist < best_cave and cave_depth > 3.0 and not is_dug(pos):
 						best_cave = dist
 						out["cave"] = pos
 				elif want_ore and d >= ISO and _is_ore[material[i]] == 1:
@@ -483,6 +539,21 @@ func _process(_delta: float) -> void:
 
 # --- Generation -------------------------------------------------------------------
 
+func _generate_globe() -> void:
+	_gen_results.resize(size.z)
+	var stride := 1 + WorldConfig.ORES.size() * 2
+	var table := _build_ore_table(WorldConfig.ORES, ceili(WorldConfig.PLANET_RADIUS + 3.0), 2)
+	var task := WorkerThreadPool.add_group_task(_generate_globe_slice.bind(table, stride), size.z, -1, true, "planet crust")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	_collect_slices()
+
+
+func _generate_globe_slice(z: int, table: PackedFloat32Array, stride: int) -> void:
+	var result := _planet.generate_slice(z, size, voxel_size, table, stride)
+	_mutex.lock()
+	_gen_results[z] = result
+	_mutex.unlock()
+
 func _generate_terrain(seed_value: int) -> void:
 	var noises := _make_noises(seed_value)
 	# Heights first (cheap), then fill each z slice of the grid on worker threads.
@@ -490,12 +561,16 @@ func _generate_terrain(seed_value: int) -> void:
 	var sz := size.z
 	_gen_results.clear()
 	_gen_results.resize(sz)
-	var ore_table := _build_ore_table()
+	var ore_table := _build_ore_table(WorldConfig.LEGACY_ORES, int(WorldConfig.LEGACY_SURFACE_Y))
 	var task := WorkerThreadPool.add_group_task(_generate_slice.bind(noises["veins"], noises["layers"], noises["tunnel_a"], noises["tunnel_b"], noises["caverns"], ore_table), sz, -1, true, "terrain")
 	WorkerThreadPool.wait_for_group_task_completion(task)
+	_collect_slices()
+
+
+func _collect_slices() -> void:
 	density = PackedByteArray()
 	material = PackedByteArray()
-	for z in sz:
+	for z in size.z:
 		density.append_array(_gen_results[z][0])
 		material.append_array(_gen_results[z][1])
 	_gen_results.clear()
@@ -510,17 +585,18 @@ func _generate_heights(noises: Dictionary) -> void:
 	for z in sz:
 		for x in sx:
 			var m := Vector2(x, z) * voxel_size
-			var h := WorldConfig.SURFACE_Y
+			var h := WorldConfig.LEGACY_SURFACE_Y
 			h += noises["hills"].get_noise_2d(m.x, m.y) * WorldConfig.HILL_HEIGHT
 			h += noises["bumps"].get_noise_2d(m.x, m.y) * WorldConfig.BUMP_HEIGHT
 			# Flatten the ground around the base.
 			var flat := clampf((Vector2(x, z).distance_to(center) - flat_r) / (10.0 / voxel_size), 0.0, 1.0)
-			h = lerpf(WorldConfig.SURFACE_Y, h, smoothstep(0.0, 1.0, flat))
+			h = lerpf(WorldConfig.LEGACY_SURFACE_Y, h, smoothstep(0.0, 1.0, flat))
 			_heights[x + z * sx] = clampf(h / voxel_size, 4.0, size.y - 24.0)
 
 
 func _set_base_position() -> void:
-	base_position = Vector3(size.x * 0.5, WorldConfig.SURFACE_Y / voxel_size, size.z * 0.5) * voxel_size
+	var north_y := WorldConfig.LEGACY_SURFACE_Y if legacy_quarry else planet_center().y + WorldConfig.PLANET_RADIUS
+	base_position = Vector3(planet_center().x, north_y, planet_center().z)
 
 
 func _make_noises(seed_value: int) -> Dictionary:
@@ -568,8 +644,8 @@ func _generate_slice(z: int, veins: FastNoiseLite, layers: FastNoiseLite, tunnel
 	mats.resize(sx * sy)
 	var vs := voxel_size
 	var core_top := WorldConfig.CORE_DEPTH / vs
-	var surface_g := WorldConfig.SURFACE_Y / vs
-	var ore_stride := 1 + WorldConfig.ORES.size() * 2
+	var surface_g := WorldConfig.LEGACY_SURFACE_Y / vs
+	var ore_stride := 1 + WorldConfig.LEGACY_ORES.size() * 2
 	var ore_rows := ore_table.size() / ore_stride
 	var cave_start := WorldConfig.CAVE_START_DEPTH
 	for x in sx:
@@ -605,7 +681,7 @@ func _generate_slice(z: int, veins: FastNoiseLite, layers: FastNoiseLite, tunnel
 					id = Blocks.MAGMA_ROCK
 				var di := clampi(int(depth), 0, ore_rows - 1)
 				if ore_table[di * ore_stride] > 0.0:
-					var t := clampf(depth / WorldConfig.SURFACE_Y, 0.0, 1.0)
+					var t := clampf(depth / WorldConfig.LEGACY_SURFACE_Y, 0.0, 1.0)
 					var threshold := lerpf(WorldConfig.ORE_THRESHOLD_TOP, WorldConfig.ORE_THRESHOLD_BOTTOM, t)
 					if veins.get_noise_3d(x * vs, y * vs, z * vs) > threshold:
 						id = _pick_ore(ore_table, di * ore_stride, x * vs, y * vs, z * vs)
@@ -617,7 +693,7 @@ func _generate_slice(z: int, veins: FastNoiseLite, layers: FastNoiseLite, tunnel
 				# Squash the tunnel noise vertically so tunnels run more sideways.
 				var tunnel := maxf(absf(tunnel_a.get_noise_3d(mx, my * 1.5, mz)), absf(tunnel_b.get_noise_3d(mx, my * 1.5, mz)))
 				var sdf := (tunnel - WorldConfig.TUNNEL_WIDTH) * 18.0
-				var t := clampf(depth / WorldConfig.SURFACE_Y, 0.0, 1.0)
+				var t := clampf(depth / WorldConfig.LEGACY_SURFACE_Y, 0.0, 1.0)
 				var cavern_threshold := lerpf(WorldConfig.CAVERN_THRESHOLD_TOP, WorldConfig.CAVERN_THRESHOLD_BOTTOM, t)
 				sdf = minf(sdf, (cavern_threshold - caverns.get_noise_3d(mx, my * 1.3, mz)) * 25.0)
 				# Keep a solid roof under the surface and a floor above the core.
@@ -635,16 +711,18 @@ func _generate_slice(z: int, veins: FastNoiseLite, layers: FastNoiseLite, tunnel
 ## For each meter of depth, the ores allowed there with cumulative weights.
 ## Packed as rows of [count, id, cumulative weight, id, cumulative weight, ...]
 ## so worker threads can read it safely.
-func _build_ore_table() -> PackedFloat32Array:
-	var stride := 1 + WorldConfig.ORES.size() * 2
+func _build_ore_table(bands: Array, max_depth: int, rows_per_meter := 1) -> PackedFloat32Array:
+	var stride := 1 + bands.size() * 2
 	var table := PackedFloat32Array()
-	for depth in int(WorldConfig.SURFACE_Y) + 1:
+	for bucket in max_depth * rows_per_meter + 1:
+		var depth := float(bucket) / rows_per_meter
+		var end_depth := depth + 0.5 if rows_per_meter == 2 else depth
 		var row := PackedFloat32Array()
 		row.resize(stride)
 		var total := 0.0
 		var n := 0
-		for ore in WorldConfig.ORES:
-			if depth >= ore["min_depth"] and depth <= ore["max_depth"]:
+		for ore in bands:
+			if depth >= ore["min_depth"] and end_depth <= ore["max_depth"]:
 				total += ore["weight"]
 				row[1 + n * 2] = ore["id"]
 				row[2 + n * 2] = total
@@ -666,42 +744,110 @@ func _pick_ore(table: PackedFloat32Array, row: int, x: float, y: float, z: float
 	return int(table[row + 1 + (n - 1) * 2])
 
 
+## Distribute guaranteed pockets through eligible bedrock. Their shape follows
+## one tangent to the shell and their ends remain within the mineral's depth band.
+func _plant_ore_pockets(seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value + 505
+	for band: Dictionary in WorldConfig.ORES:
+		var count: int = band["pockets"]
+		var radius: float = band["pocket_radius"]
+		var low: float = band["min_depth"]
+		var high: float = band["max_depth"]
+		var id: int = band["id"]
+		var placed := 0
+		for attempt in count * 30:
+			if placed >= count:
+				break
+			var dir := PlanetTerrain.random_direction(rng)
+			var center := planet_center() + dir * (_planet.radius_at(dir) - rng.randf_range(low + 0.4, high - 0.4))
+			var grid_center := Vector3i((center / voxel_size).round())
+			var host := get_material(grid_center)
+			if get_density(grid_center) < ISO or host not in [Blocks.STONE, Blocks.BASALT, Blocks.MAGMA_ROCK]:
+				continue
+			var extent := Vector3i.ONE * ceili(radius * 1.7 / voxel_size)
+			var tangent := _tangent_frame(dir).x
+			var painted := 0
+			for z in range(maxi(0, grid_center.z - extent.z), mini(size.z, grid_center.z + extent.z + 1)):
+				for y in range(maxi(0, grid_center.y - extent.y), mini(size.y, grid_center.y + extent.y + 1)):
+					for x in range(maxi(0, grid_center.x - extent.x), mini(size.x, grid_center.x + extent.x + 1)):
+						var p := Vector3(x, y, z) * voxel_size
+						var q := p - center
+						q -= tangent * q.dot(tangent) * 0.38
+						if q.length_squared() > radius * radius:
+							continue
+						var i := _index(x, y, z)
+						var depth := depth_at(p)
+						if density[i] >= ISO and depth >= low and depth <= high and material[i] in [Blocks.STONE, Blocks.BASALT, Blocks.MAGMA_ROCK]:
+							material[i] = id
+							painted += 1
+			if painted > 0:
+				placed += 1
+
+
+func _tangent_frame(up: Vector3) -> Basis:
+	var reference := Vector3.BACK if absf(up.z) < 0.9 else Vector3.RIGHT
+	var side := up.cross(reference).normalized()
+	return Basis(side, up, side.cross(up))
+
+
+func _decor_site(rng: RandomNumberGenerator, clearance: float, first_tree := false) -> Vector3:
+	if legacy_quarry:
+		var ws := world_size()
+		var x := rng.randf_range(4.0, ws.x - 4.0)
+		var z := rng.randf_range(4.0, ws.z - 4.0)
+		if Vector2(x - ws.x * 0.5, z - ws.z * 0.5).length() < WorldConfig.FLAT_RADIUS + clearance:
+			return Vector3.INF
+		return Vector3(x, surface_height(x, z), z)
+	var dir := PlanetTerrain.random_direction(rng)
+	if first_tree:
+		# Keep a source of timber within sight of the landing site on every seed.
+		dir = Vector3(-0.54, 0.79, -0.29).normalized()
+	if dir.y > 0.815:
+		return Vector3.INF
+	return planet_center() + dir * _planet.radius_at(dir)
+
+
 ## Boulders and trees. With place false, only fills in the trees list (for loaded saves).
 func _generate_decorations(seed_value: int, place := true) -> void:
 	trees.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + 7
-	var ws := world_size()
-	var center := Vector2(ws.x, ws.z) * 0.5
 	var lumpy := FastNoiseLite.new()
 	lumpy.seed = seed_value + 9
 	lumpy.frequency = 0.6
 
 	for i in WorldConfig.BOULDER_COUNT:
-		var x := rng.randf_range(4.0, ws.x - 4.0)
-		var z := rng.randf_range(4.0, ws.z - 4.0)
-		if Vector2(x, z).distance_to(center) < WorldConfig.FLAT_RADIUS + 2.0:
+		var foot := _decor_site(rng, 2.0)
+		if foot == Vector3.INF:
 			continue
 		var r := rng.randf_range(0.6, 1.6)
-		var c := Vector3(x, surface_height(x, z) + r * 0.2, z)
+		var frame := Basis.IDENTITY if legacy_quarry else _tangent_frame(up_at(foot))
+		var c := foot + frame.y * r * 0.2
 		if place: _add_shape(c - Vector3.ONE * (r + 1), c + Vector3.ONE * (r + 1), Blocks.STONE, func(p: Vector3) -> float:
-			var q := (p - c) * Vector3(1.0, 1.4, 1.0)
+			var q := ((p - c) * frame) * Vector3(1.0, 1.4, 1.0)
 			return r - q.length() + lumpy.get_noise_3dv(p) * 0.35)
 
 	for i in WorldConfig.TREE_COUNT:
-		var x := rng.randf_range(4.0, ws.x - 4.0)
-		var z := rng.randf_range(4.0, ws.z - 4.0)
-		if Vector2(x, z).distance_to(center) < WorldConfig.FLAT_RADIUS + 3.0:
+		var foot := _decor_site(rng, 3.0, i == 0)
+		if foot == Vector3.INF:
 			continue
-		var ground := surface_height(x, z)
-		var height := rng.randf_range(3.5, 6.0)
-		var top := Vector3(x + rng.randf_range(-0.4, 0.4), ground + height, z + rng.randf_range(-0.4, 0.4))
-		var base := Vector3(x, ground - 0.8, z)
-		var tree := {"base": base, "top": top, "ground": ground, "blobs": [], "felled": false}
+		var frame := Basis.IDENTITY if legacy_quarry else _tangent_frame(up_at(foot))
+		var height := rng.randf_range(3.5, 6.0 if legacy_quarry else 4.8)
+		var top := foot + frame * Vector3(rng.randf_range(-0.4, 0.4), height, rng.randf_range(-0.4, 0.4))
+		var base := foot - frame.y * 0.8
+		var tree := {"base": base, "top": top, "ground": foot.y, "foot": foot, "up": frame.y, "blobs": [], "felled": false}
+		if not place and not legacy_quarry:
+			tree["felled"] = true
+			for level: float in [0.65, 1.0, 1.35, 1.7]:
+				var sample := Vector3i(((foot + frame.y * level) / voxel_size).round())
+				if get_density(sample) >= ISO and get_material(sample) == Blocks.WOOD:
+					tree["felled"] = false
+					break
 		trees.append(tree)
 		# Trunk: a tapered capsule.
-		if place: _add_shape(Vector3(minf(base.x, top.x), base.y, minf(base.z, top.z)) - Vector3.ONE * 1.5,
-			Vector3(maxf(base.x, top.x), top.y, maxf(base.z, top.z)) + Vector3.ONE * 1.5, Blocks.WOOD,
+		if place: _add_shape(base.min(top) - Vector3.ONE * 1.5,
+			base.max(top) + Vector3.ONE * 1.5, Blocks.WOOD,
 			func(p: Vector3) -> float:
 				var ab := top - base
 				var t := clampf((p - base).dot(ab) / ab.length_squared(), 0.0, 1.0)
@@ -711,11 +857,11 @@ func _generate_decorations(seed_value: int, place := true) -> void:
 		var blobs := rng.randi_range(3, 5)
 		for b in blobs:
 			var off := Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.2, 1.2))
-			var bc := top + off
+			var bc := top + frame * off
 			var br := rng.randf_range(1.3, 2.0)
 			tree["blobs"].append([bc, br])
 			if place: _add_shape(bc - Vector3.ONE * (br + 1), bc + Vector3.ONE * (br + 1), Blocks.LEAVES, func(p: Vector3) -> float:
-				var q := p - bc
+				var q := (p - bc) * frame
 				# One side of each fan curls upward, leaving sky between boughs.
 				q.y = (q.y - 0.19 * q.x) * 2.25
 				q.z *= 1.12
@@ -743,7 +889,7 @@ func _add_shape(lo_m: Vector3, hi_m: Vector3, id: int, inside: Callable) -> void
 
 func _generate_base() -> void:
 	var c := Vector2(size.x, size.z) * 0.5
-	var h := WorldConfig.SURFACE_Y / voxel_size
+	var h := WorldConfig.LEGACY_SURFACE_Y / voxel_size
 	var r := WorldConfig.BASE_RADIUS / voxel_size
 	# A flat, unbreakable slab a couple of meters thick.
 	for z in range(int(c.y - r - 1), int(c.y + r + 2)):
@@ -874,10 +1020,11 @@ func _apply_finished() -> void:
 			continue # an even newer rebuild is on its way
 		entry["pending"] = false
 		_set_chunk_mesh(entry, data)
+		survey_chunk_changed.emit(c, (entry["mesh"] as MeshInstance3D).mesh)
 
 
 func _set_chunk_mesh(entry: Dictionary, data: Dictionary) -> void:
-	_ground_cover.update(entry, data, CHUNK * voxel_size)
+	_ground_cover.update(entry, data, CHUNK * voxel_size, legacy_quarry, planet_center())
 	var mi: MeshInstance3D = entry["mesh"]
 	var cs: CollisionShape3D = entry["shape"]
 	var indices: PackedInt32Array = data["indices"]
@@ -1026,7 +1173,7 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 							host_id = id
 						if id == Blocks.GRASS:
 							# Grass only stays on fairly flat ground; slopes show dirt.
-							host += dirt_color.lerp(grass_color, smoothstep(0.5, 0.75, normal.y)) * w
+							host += dirt_color.lerp(grass_color, smoothstep(0.5, 0.75, normal.dot(up_at(pos)))) * w
 						else:
 							host += colors_tbl[id] * w
 						host_w += w
@@ -1034,11 +1181,7 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 					host = host / host_w
 				else:
 					# A solid ore deposit still exposes its local bedrock between veins.
-					var depth := WorldConfig.SURFACE_Y - pos.y
-					if depth >= WorldConfig.MAGMA_DEPTH:
-						host_id = Blocks.MAGMA_ROCK
-					elif depth >= WorldConfig.BASALT_DEPTH:
-						host_id = Blocks.BASALT
+					host_id = _rock_at_depth(depth_at(pos))
 					host = colors_tbl[host_id]
 				host.a = 1.0
 				var amount := ore_w / total_w if total_w > 0.0 else 0.0
