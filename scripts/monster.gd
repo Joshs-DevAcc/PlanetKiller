@@ -15,6 +15,7 @@ var _flash := 0.0
 var _time := 0.0
 var _body_mat: StandardMaterial3D
 var _visual: Node3D
+var _wings: Array[Node3D] = []
 var _knockback := Vector3.ZERO
 var _dying := false
 
@@ -74,6 +75,10 @@ func _physics_process(delta: float) -> void:
 	# Breathing / bobbing.
 	_visual.scale = _visual.scale.lerp(Vector3.ONE * (1.0 + sin(_time * 4.0) * 0.05), minf(delta * 8.0, 1.0))
 	_visual.position.y = sin(_time * 2.5) * 0.08
+	if not _wings.is_empty():
+		var flap := 0.22 + sin(_time * 9.0) * 0.25
+		_wings[0].rotation.z = -flap
+		_wings[1].rotation.z = flap
 
 
 func take_damage(amount: float, from: Vector3) -> void:
@@ -127,7 +132,37 @@ func vanish() -> void:
 
 
 func _base_glow() -> float:
-	return 0.8 if kind["name"] == "Magma Crawler" else 0.0
+	return 0.38 if kind["name"] == "Magma Crawler" else 0.0
+
+
+func _shell(parent: Node3D, material: StandardMaterial3D, center: Vector3, radii: Vector3) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radius = 1.0
+	shape.height = 2.0
+	shape.radial_segments = 12
+	shape.rings = 6
+	shape.material = material
+	part.mesh = shape
+	part.scale = radii
+	part.position = center
+	parent.add_child(part)
+	return part
+
+
+func _spur(parent: Node3D, material: StandardMaterial3D, start: Vector3, end: Vector3, radius: float) -> void:
+	var part := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.bottom_radius = radius
+	cone.top_radius = 0.0
+	cone.height = start.distance_to(end)
+	cone.radial_segments = 6
+	cone.rings = 0
+	cone.material = material
+	part.mesh = cone
+	part.position = (start + end) * 0.5
+	part.quaternion = Quaternion(Vector3.UP, (end - start).normalized())
+	parent.add_child(part)
 
 
 func _build_visual(size: float) -> Node3D:
@@ -139,49 +174,53 @@ func _build_visual(size: float) -> Node3D:
 	_body_mat.emission = Color(1, 1, 1) if kind["name"] != "Magma Crawler" else Color(1.0, 0.35, 0.05)
 	_body_mat.emission_energy_multiplier = _base_glow()
 
-	var body := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = size
-	sphere.height = size * 1.7
-	sphere.material = _body_mat
-	body.mesh = sphere
-	root.add_child(body)
-
-	# Spikes along the back.
-	var spikes := 5 if kind["name"] != "Gloomling" else 3
-	for i in spikes:
-		var spike := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = size * 0.22
-		cone.height = size * 0.7
-		cone.radial_segments = 5
-		cone.material = _body_mat
-		spike.mesh = cone
-		var a := (float(i) / maxf(spikes - 1, 1) - 0.5) * 1.6
-		spike.position = Vector3(sin(a) * size * 0.6, size * 0.75, cos(a) * size * 0.3 + size * 0.2)
-		spike.rotation = Vector3(0.4, 0, -a * 0.8)
-		root.add_child(spike)
-
-	# Glowing eyes facing forward (-Z, the way look_at points).
+	# Model the animal in body-length units. Its root remains free to pulse on a bite.
+	var animal := Node3D.new()
+	animal.scale = Vector3.ONE * size
+	root.add_child(animal)
+	var carapace := StandardMaterial3D.new()
+	carapace.albedo_color = Color("#5d6060")
+	carapace.roughness = 0.68
 	var eye_mat := StandardMaterial3D.new()
 	eye_mat.albedo_color = kind["eye"]
 	eye_mat.emission_enabled = true
 	eye_mat.emission = kind["eye"]
-	eye_mat.emission_energy_multiplier = 4.0
+	eye_mat.emission_energy_multiplier = 1.8
+	_shell(animal, _body_mat, Vector3.ZERO, Vector3(0.58, 0.50, 0.85))
+	match kind["name"]:
+		"Gloomling":
+			carapace.albedo_color = Color("#64736d")
+			for side: float in [-1.0, 1.0]:
+				var wing := Node3D.new()
+				wing.position.x = side * 0.28
+				animal.add_child(wing)
+				_wings.append(wing)
+				var lobe := _shell(wing, carapace, Vector3(side * 0.37, 0.10, 0.13), Vector3(0.56, 0.075, 0.47))
+				lobe.rotation.y = -side * 0.45
+				_spur(wing, carapace, Vector3(side * 0.38, 0.11, 0.18), Vector3(side * 0.79, 0.03, 0.81), 0.19)
+				_spur(animal, eye_mat, Vector3(side * 0.23, 0.27, -0.55), Vector3(side * 0.58, 0.66, -0.68), 0.055)
+		"Rock Gnasher":
+			carapace.albedo_color = Color("#797267")
+			_shell(animal, carapace, Vector3(0, 0.20, 0.12), Vector3(0.83, 0.49, 0.76))
+			for side: float in [-1.0, 1.0]:
+				_shell(animal, carapace, Vector3(side * 0.62, -0.13, -0.38), Vector3(0.25, 0.24, 0.35))
+				_spur(animal, carapace, Vector3(side * 0.65, -0.15, -0.57), Vector3(side * 0.27, -0.06, -1.04), 0.21)
+			for i in 3:
+				var z := -0.35 + i * 0.38
+				_spur(animal, carapace, Vector3(0, 0.50, z), Vector3(0, 0.84 - i * 0.075, z + 0.17), 0.20)
+		"Magma Crawler":
+			carapace.albedo_color = Color("#433c3d")
+			for i in 3:
+				var z := -0.44 + i * 0.43
+				_shell(animal, carapace, Vector3(0, 0.10, z), Vector3(0.58 - i * 0.06, 0.45 - i * 0.04, 0.19))
+				for side: float in [-1.0, 1.0]:
+					_spur(animal, carapace, Vector3(side * 0.4, -0.07, z), Vector3(side * (0.94 - i * 0.08), -0.43, z + 0.23), 0.13)
 	for side in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		var em := SphereMesh.new()
-		em.radius = size * 0.16
-		em.height = size * 0.32
-		em.material = eye_mat
-		eye.mesh = em
-		eye.position = Vector3(side * size * 0.38, size * 0.2, -size * 0.85)
-		root.add_child(eye)
+		_shell(animal, eye_mat, Vector3(side * 0.26, 0.14, -0.72), Vector3(0.12, 0.085, 0.095))
 
 	var glow := OmniLight3D.new()
 	glow.light_color = kind["eye"]
-	glow.light_energy = 0.6
+	glow.light_energy = 0.32
 	glow.omni_range = 3.0
 	glow.position = Vector3(0, 0, -size)
 	root.add_child(glow)

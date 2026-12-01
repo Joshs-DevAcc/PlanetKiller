@@ -94,7 +94,7 @@ func _ready() -> void:
 
 	loading.queue_free()
 	if state.is_empty():
-		Game.show_toast("Dig, fill your backpack, sell on the green pad, then upgrade at the shop")
+		Game.show_toast("Mine a load, then walk onto the green weighbridge to sell it")
 	else:
 		Game.show_toast("Welcome back! Your save was loaded")
 
@@ -119,13 +119,8 @@ func _notification(what: int) -> void:
 
 
 func _setup_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.2, 0.42, 0.78)
-	sky_mat.sky_horizon_color = Color(0.68, 0.78, 0.9)
-	sky_mat.sky_curve = 0.12
-	sky_mat.ground_bottom_color = Color(0.22, 0.2, 0.17)
-	sky_mat.ground_horizon_color = Color(0.68, 0.78, 0.9)
-	sky_mat.sun_angle_max = 20.0
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/quarry_sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	env = Environment.new()
@@ -138,34 +133,35 @@ func _setup_environment() -> void:
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
 	# Screen-space effects. These only show in the default Forward+ renderer.
-	env.ssao_enabled = true
+	var forward_plus: bool = RenderingServer.get_rendering_device() != null and ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method") == "forward_plus"
+	env.ssao_enabled = forward_plus
 	env.ssao_radius = 1.5
-	env.ssao_intensity = 2.2
-	env.ssao_power = 1.6
-	env.ssil_enabled = true
+	env.ssao_intensity = 1.5
+	env.ssao_power = 1.3
+	env.ssil_enabled = forward_plus
 	env.ssil_intensity = 0.8
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.04
+	env.glow_intensity = 0.18
+	env.glow_bloom = 0.0
 	# Distance haze that takes on the sky's color.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.66, 0.76, 0.9)
+	env.fog_light_color = Color(0.78, 0.76, 0.69)
 	env.fog_density = 0.006
 	env.fog_sky_affect = 0.0
 	env.fog_sun_scatter = 0.15
 	env.fog_aerial_perspective = 0.5
 	# A touch more color and contrast.
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.03
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, -30, 0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.25
+	sun.rotation_degrees = Vector3(-32, -52, 0)
+	sun.light_color = Color(1.0, 0.89, 0.72)
+	sun.light_energy = 1.12
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
 	sun.shadow_normal_bias = 1.2
@@ -202,9 +198,9 @@ func _process(delta: float) -> void:
 		save_now()
 	var depth := WorldConfig.SURFACE_Y - player.camera.global_position.y
 	var u := clampf((depth - 3.0) / 12.0, 0.0, 1.0)
-	env.ambient_light_energy = lerpf(0.55, 0.05, u)
-	env.fog_light_color = Color(0.66, 0.76, 0.9).lerp(Color(0.03, 0.03, 0.045), u)
-	env.fog_density = lerpf(0.006, 0.035, u)
+	env.ambient_light_energy = lerpf(0.55, 0.09, u)
+	env.fog_light_color = Color(0.78, 0.76, 0.69).lerp(Color(0.095, 0.13, 0.17), u)
+	env.fog_density = lerpf(0.006, 0.024, u)
 	env.fog_aerial_perspective = lerpf(0.5, 0.0, u)
 	player.lamp.light_energy = lerpf(0.45, 1.2, u)
 	player.lamp.spot_range = lerpf(18.0, 24.0, u)

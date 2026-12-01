@@ -157,6 +157,34 @@ func _run() -> void:
 	main.shop.open()
 	await _frames(10)
 	_save(out_dir + "/shot_shop.png")
+	main.shop.close()
+
+	# A shallow worked face, made with the same dig and building APIs as play.
+	# Shoot from the ramp so the turf, soil and newly exposed stone share a frame.
+	g.weapon_level = 0
+	g.upgraded.emit("weapon")
+	var bank := Vector3(20.0, world.surface_height(20.0, 25.0), 25.0)
+	for step in 9:
+		var ramp := bank + Vector3(sin(step * 0.55) * 0.7, 0.8 - 0.78 * step, 9.0 - 1.5 * step)
+		world.dig(ramp, 3.2)
+		if step < 7:
+			world.dig(ramp + Vector3(-2.2, 1.3, 0), 3.1)
+			# Remove the overburden on the sunny side of the bench.
+			for rise in range(2, 9, 2):
+				world.dig(ramp + Vector3(-1.9, rise, 0), 3.4)
+	for step in 4:
+		world.dig(bank + Vector3(0.2 * step, -5.8, -3.0 - 1.5 * step), 2.5)
+	await _settle(world)
+	await physics_frame
+	var lamp_ray := PhysicsRayQueryParameters3D.create(bank + Vector3(-1.0, -4.5, -1.0), bank + Vector3(-1.0, -12.0, -1.0), 1)
+	var floor_hit: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(lamp_ray)
+	if not floor_hit.is_empty():
+		b.place("lamp", floor_hit["position"], 0.0)
+	player.global_position = bank + Vector3(-2.6, -2.2, 3.4)
+	player.rotation.y = -0.42
+	player.camera.rotation.x = 0.075
+	await _frames(190)
+	_save(out_dir + "/shot_quarry.png")
 	quit()
 
 

@@ -182,9 +182,13 @@ func _run() -> void:
 	game.health = game.max_health()
 	player.global_position = world.base_position + Vector3(0, 14.0, 3.0)
 	player.velocity = Vector3.ZERO
+	var left_floor := false
 	for i in 180:
 		await physics_frame
-		if player.is_on_floor():
+		# On the first tick the body can still report its pre-teleport contact.
+		if not player.is_on_floor():
+			left_floor = true
+		elif left_floor:
 			break
 	await _frames(2)
 	_check(game.health < game.max_health(), "falling 14m hurts (%.0f / %d)" % [game.health, game.max_health()])
@@ -368,8 +372,44 @@ func _run() -> void:
 	_check(game.goal_index >= 1 and game.money >= m0 + Goals.LIST[0]["reward"], "finishing a goal pays its reward")
 	SaveGame.delete(dir)
 
+	await _check_ground_cover(world)
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
+
+
+## Exercise a real surface chunk after all gameplay checks, away from the base.
+func _check_ground_cover(world: VoxelWorld) -> void:
+	var chosen := Vector3i(-1, -1, -1)
+	var entry: Dictionary = {}
+	for c: Vector3i in world._chunks:
+		if c.x != 2 or c.z != 2:
+			continue
+		var candidate: Dictionary = world._chunks[c]
+		var tufts: MultiMeshInstance3D = candidate.get("tufts")
+		if tufts != null and tufts.multimesh != null and tufts.multimesh.instance_count > 0:
+			chosen = c
+			entry = candidate
+			break
+	_check(not entry.is_empty(), "an intact grass patch has rendered clumps")
+	if entry.is_empty():
+		return
+	var batch: MultiMeshInstance3D = entry["tufts"]
+	var original := batch.multimesh
+	var middle := chosen * VoxelWorld.CHUNK + Vector3i.ONE * (VoxelWorld.CHUNK / 2)
+	world._rebuild_region(middle, middle)
+	while world.is_busy():
+		await process_frame
+	var rebuilt := batch.multimesh
+	_check(rebuilt != null and rebuilt != original and rebuilt.instance_count == original.instance_count
+			and rebuilt.buffer == original.buffer, "remeshing unchanged ground reproduces its grass")
+	# A sphere extending beyond the selected chunk removes every possible anchor.
+	var radius := VoxelWorld.CHUNK * world.voxel_size * 1.12
+	world.dig(Vector3(middle) * world.voxel_size, radius)
+	while world.is_busy():
+		await process_frame
+	var oats: MultiMeshInstance3D = entry.get("oats")
+	_check(batch.multimesh == null and (oats == null or oats.multimesh == null),
+			"excavating the patch removes both blades and seed heads")
 
 
 ## Height in meters of the topmost surface in a column (x, z in meters), from the density data.

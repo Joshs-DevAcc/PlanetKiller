@@ -72,78 +72,85 @@ func _process(_delta: float) -> void:
 # --- 3D counter -------------------------------------------------------------------
 
 func _build_counter() -> void:
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.55, 0.38, 0.22)
-	var trim := StandardMaterial3D.new()
-	trim.albedo_color = Color(0.95, 0.7, 0.2)
-	trim.emission_enabled = true
-	trim.emission = Color(0.95, 0.7, 0.2)
-	trim.emission_energy_multiplier = 0.6
+	var steel := _paint("384845", 0.41)
+	var enamel := _paint("c88444", 0.22)
+	var rubber := _paint("233031", 0.05)
+	var bare_metal := _paint("9ea79a", 0.58)
+	var lamp_glass := _paint("ffd595", 0.05)
+	lamp_glass.emission_enabled = true
+	lamp_glass.emission = Color("ffc784")
+	lamp_glass.emission_energy_multiplier = 0.85
 
+	# A weather hood shelters the bench and its sample press. Both posts stand
+	# inside the footprint of the original counter collider.
 	var body := StaticBody3D.new()
 	add_child(body)
-	var counter := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(2.4, 1.1, 0.9)
-	box.material = wood
-	counter.mesh = box
-	counter.position = Vector3(0, 0.55, 0)
-	body.add_child(counter)
-	var col := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = box.size
-	col.shape = shape
-	col.position = counter.position
-	body.add_child(col)
+	var collider := CollisionShape3D.new()
+	var cabinet_shape := BoxShape3D.new()
+	cabinet_shape.size = Vector3(2.4, 1.1, 0.9)
+	collider.shape = cabinet_shape
+	collider.position.y = 0.55
+	body.add_child(collider)
 
-	var top := MeshInstance3D.new()
-	var top_mesh := BoxMesh.new()
-	top_mesh.size = Vector3(2.6, 0.08, 1.05)
-	top_mesh.material = trim
-	top.mesh = top_mesh
-	top.position = Vector3(0, 1.14, 0)
-	add_child(top)
+	_panel(Vector3(0, 0.10, 0), Vector3(2.22, 0.20, 0.80), rubber)
+	_panel(Vector3(0, 0.62, -0.02), Vector3(2.38, 0.84, 0.84), steel)
+	_panel(Vector3(0, 1.065, 0), Vector3(2.54, 0.09, 0.99), bare_metal)
+	_panel(Vector3(-0.30, 0.62, 0.415), Vector3(1.60, 0.62, 0.04), enamel)
+	for i in 4:
+		_panel(Vector3(0.85, 0.41 + 0.12 * i, 0.42), Vector3(0.41, 0.043, 0.045), rubber)
+	_panel(Vector3(-0.91, 0.67, 0.45), Vector3(0.05, 0.20, 0.055), rubber)
 
-	# Posts holding up the sign.
-	for i in 2:
-		var post := MeshInstance3D.new()
-		var post_mesh := BoxMesh.new()
-		post_mesh.size = Vector3(0.12, 2.4, 0.12)
-		post_mesh.material = wood
-		post.mesh = post_mesh
-		post.position = Vector3(-1.1 + i * 2.2, 1.2, -0.35)
-		add_child(post)
-	var sign_board := MeshInstance3D.new()
-	var sign_mesh := BoxMesh.new()
-	sign_mesh.size = Vector3(2.6, 0.5, 0.08)
-	sign_mesh.material = trim
-	sign_board.mesh = sign_mesh
-	sign_board.position = Vector3(0, 2.4, -0.35)
-	add_child(sign_board)
+	for x: float in [-1.07, 1.07]:
+		_panel(Vector3(x, 1.69, -0.34), Vector3(0.09, 1.26, 0.11), bare_metal)
+	var hood := _panel(Vector3(0, 2.39, -0.02), Vector3(2.78, 0.10, 1.12), steel)
+	hood.rotation.x = deg_to_rad(-5.0)
+	_panel(Vector3(0, 2.30, 0.52), Vector3(2.80, 0.33, 0.08), enamel)
+	_panel(Vector3(0, 2.13, 0.44), Vector3(2.38, 0.035, 0.10), lamp_glass)
 
-	var label := Label3D.new()
-	label.text = "SHOP"
-	label.font_size = 64
-	label.pixel_size = 0.006
-	label.outline_size = 12
-	label.position = Vector3(0, 2.4, -0.3)
-	add_child(label)
+	var sign := Label3D.new()
+	sign.text = "ASSAY  /  UPGRADES"
+	sign.font_size = 80
+	sign.pixel_size = 0.0029
+	sign.outline_size = 0
+	sign.modulate = Color("19282a")
+	sign.position = Vector3(0, 2.305, 0.569)
+	add_child(sign)
 
-	var hint := Label3D.new()
-	hint.text = "press E"
-	hint.font_size = 40
-	hint.pixel_size = 0.005
-	hint.outline_size = 10
-	hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	hint.position = Vector3(0, 1.6, 0.3)
-	add_child(hint)
+	# Silhouette of a small sample press, with the anvil directly beneath its ram.
+	_panel(Vector3(-0.71, 1.15, 0.02), Vector3(0.55, 0.08, 0.41), rubber)
+	_panel(Vector3(-0.88, 1.42, -0.13), Vector3(0.13, 0.56, 0.13), bare_metal)
+	_panel(Vector3(-0.70, 1.71, -0.10), Vector3(0.52, 0.15, 0.24), enamel)
+	_panel(Vector3(-0.53, 1.56, -0.09), Vector3(0.10, 0.17, 0.10), bare_metal)
+	var tray := _panel(Vector3(0.59, 1.17, 0.08), Vector3(0.68, 0.13, 0.35), rubber)
+	tray.rotation.x = deg_to_rad(12.0)
+	var scale_readout := _panel(Vector3(0.59, 1.245, 0.075), Vector3(0.45, 0.012, 0.16), lamp_glass)
+	scale_readout.rotation.x = tray.rotation.x
 
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.8, 0.45)
-	light.omni_range = 5.0
-	light.light_energy = 1.0
-	light.position = Vector3(0, 2.0, 0.8)
-	add_child(light)
+	var work_light := OmniLight3D.new()
+	work_light.light_color = Color("ffcc87")
+	work_light.omni_range = 3.4
+	work_light.light_energy = 0.65
+	work_light.position = Vector3(0, 2.03, 0.32)
+	add_child(work_light)
+
+
+func _paint(hex: String, metal: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(hex)
+	material.metallic = metal
+	material.roughness = 0.72
+	return material
+
+
+func _panel(at: Vector3, dimensions: Vector3, material: Material) -> MeshInstance3D:
+	var panel_mesh := BoxMesh.new()
+	panel_mesh.size = dimensions
+	panel_mesh.material = material
+	var panel := MeshInstance3D.new()
+	panel.mesh = panel_mesh
+	panel.position = at
+	add_child(panel)
+	return panel
 
 
 # --- Menu -------------------------------------------------------------------------

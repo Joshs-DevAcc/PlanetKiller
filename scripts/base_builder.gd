@@ -519,8 +519,18 @@ func _make_piece(def: Dictionary, ghost := false) -> Node3D:
 			bulb_mat.albedo_color = def["color"]
 			bulb_mat.emission_enabled = true
 			bulb_mat.emission = def["color"]
-			bulb_mat.emission_energy_multiplier = 3.0
+			bulb_mat.emission_energy_multiplier = 0.85 if id == "lamp" else 3.0
 			_add_box(root, Vector3(size.x, size.x, size.x), Vector3(0, size.y, 0), Vector3(0, PI / 4, 0), bulb_mat, false)
+			if id == "lamp":
+				var rim := StandardMaterial3D.new()
+				rim.albedo_color = Color("#866548")
+				rim.metallic = 0.45
+				rim.roughness = 0.62
+				_add_box(root, Vector3(0.38, 0.13, 0.38), Vector3.UP * 0.065, Vector3.ZERO, post, false)
+				_add_box(root, Vector3(0.44, 0.07, 0.44), Vector3.UP * (size.y + 0.18), Vector3.ZERO, rim, false)
+				_add_box(root, Vector3(0.37, 0.07, 0.37), Vector3.UP * (size.y - 0.17), Vector3.ZERO, post, false)
+				for corner: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+					_add_box(root, Vector3(0.027, 0.30, 0.027), Vector3(corner.x * 0.145, size.y, corner.y * 0.145), Vector3.ZERO, post, false)
 			if not ghost:
 				var light := OmniLight3D.new()
 				light.light_color = def["color"]

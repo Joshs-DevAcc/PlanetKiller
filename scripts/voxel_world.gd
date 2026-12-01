@@ -18,6 +18,7 @@ const ISO := 128
 ## How quickly density ramps from air to solid across a surface, per grid step.
 const DENSITY_SLOPE := 64.0
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
+const STONE_DETAIL := preload("res://art/cleaved_stone.png")
 
 const CORNERS: Array[Vector3i] = [
 	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(1, 1, 0),
@@ -45,6 +46,7 @@ var last_build_ms := 0
 
 var _chunk_counts: Vector3i
 var _chunks := {} # Vector3i -> {"mesh": MeshInstance3D, "shape": CollisionShape3D, "version": int}
+var _ground_cover := preload("res://scripts/ground_cover.gd").new()
 var _material: ShaderMaterial
 var _heights := PackedFloat32Array() # grid units, per (x, z) column
 # Worker threads read these, so they are packed arrays (plain Arrays are not
@@ -78,6 +80,7 @@ func _init() -> void:
 		_is_ore[ore["id"]] = 1
 	_material = ShaderMaterial.new()
 	_material.shader = TERRAIN_SHADER
+	_material.set_shader_parameter("cleaved_stone", STONE_DETAIL)
 
 
 # --- Public API -------------------------------------------------------------------
@@ -473,7 +476,8 @@ func _generate_decorations(seed_value: int, place := true) -> void:
 				var ab := top - base
 				var t := clampf((p - base).dot(ab) / ab.length_squared(), 0.0, 1.0)
 				return lerpf(0.45, 0.22, t) - p.distance_to(base + ab * t))
-		# Canopy: a few overlapping, lumpy blobs.
+		# Wind-pruned shelves of foliage. All shelves fit inside the original
+		# felling bounds, which are also reconstructed from the seed on load.
 		var blobs := rng.randi_range(3, 5)
 		for b in blobs:
 			var off := Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.2, 1.2))
@@ -481,7 +485,11 @@ func _generate_decorations(seed_value: int, place := true) -> void:
 			var br := rng.randf_range(1.3, 2.0)
 			tree["blobs"].append([bc, br])
 			if place: _add_shape(bc - Vector3.ONE * (br + 1), bc + Vector3.ONE * (br + 1), Blocks.LEAVES, func(p: Vector3) -> float:
-				return br - p.distance_to(bc) + lumpy.get_noise_3dv(p) * 0.5)
+				var q := p - bc
+				# One side of each fan curls upward, leaving sky between boughs.
+				q.y = (q.y - 0.19 * q.x) * 2.25
+				q.z *= 1.12
+				return br - q.length() + lumpy.get_noise_3dv(p * 1.7) * 0.32)
 
 
 ## Adds solid material where inside(p) > 0 (p and the result in meters),
@@ -637,6 +645,7 @@ func _apply_finished() -> void:
 
 
 func _set_chunk_mesh(entry: Dictionary, data: Dictionary) -> void:
+	_ground_cover.update(entry, data, CHUNK * voxel_size)
 	var mi: MeshInstance3D = entry["mesh"]
 	var cs: CollisionShape3D = entry["shape"]
 	var indices: PackedInt32Array = data["indices"]
@@ -650,6 +659,7 @@ func _set_chunk_mesh(entry: Dictionary, data: Dictionary) -> void:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = data["normals"]
 	arrays[Mesh.ARRAY_COLOR] = data["colors"]
+	arrays[Mesh.ARRAY_TEX_UV] = data["material_ids"]
 	arrays[Mesh.ARRAY_CUSTOM0] = data["ore"]
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
@@ -708,6 +718,8 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	# Integer material IDs are decoded at the vertex, before interpolation.
+	var material_ids := PackedVector2Array()
 	var ore := PackedFloat32Array()
 	var indices := PackedInt32Array()
 	var co := _corner_offsets
@@ -725,7 +737,6 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 	m.resize(8)
 	var grass_color := colors_tbl[Blocks.GRASS]
 	var dirt_color := colors_tbl[Blocks.DIRT]
-	var stone_color := colors_tbl[Blocks.STONE]
 
 	# Pass 1: one vertex per cell the surface passes through.
 	for z in range(cz0, cz1):
@@ -756,10 +767,12 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 					(d[4] + d[5] + d[6] + d[7]) - (d[0] + d[1] + d[2] + d[3]))
 				var normal := -grad.normalized() if grad.length_squared() > 0.0 else Vector3.UP
 
-				# Blend the rock colors of the solid corners; ores are tracked separately
-				# so the shader can draw them as flecks in the rock.
+				# Keep the dominant host and ore IDs alongside their blended colors.
+				# The shader can then distinguish bark from soil and veins from crystals.
 				var host := Color(0, 0, 0)
 				var host_w := 0.0
+				var host_best := 0
+				var host_id := Blocks.STONE
 				var ore_w := 0.0
 				var ore_best := 0
 				var ore_id := 0
@@ -776,13 +789,25 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 							ore_best = d[k]
 							ore_id = id
 					else:
+						if d[k] > host_best and id != Blocks.AIR:
+							host_best = d[k]
+							host_id = id
 						if id == Blocks.GRASS:
 							# Grass only stays on fairly flat ground; slopes show dirt.
 							host += dirt_color.lerp(grass_color, smoothstep(0.5, 0.75, normal.y)) * w
 						else:
 							host += colors_tbl[id] * w
 						host_w += w
-				host = host / host_w if host_w > 0.0 else stone_color
+				if host_w > 0.0:
+					host = host / host_w
+				else:
+					# A solid ore deposit still exposes its local bedrock between veins.
+					var depth := WorldConfig.SURFACE_Y - pos.y
+					if depth >= WorldConfig.MAGMA_DEPTH:
+						host_id = Blocks.MAGMA_ROCK
+					elif depth >= WorldConfig.BASALT_DEPTH:
+						host_id = Blocks.BASALT
+					host = colors_tbl[host_id]
 				host.a = 1.0
 				var amount := ore_w / total_w if total_w > 0.0 else 0.0
 				var oc := colors_tbl[ore_id] if ore_id != 0 else Color.BLACK
@@ -791,6 +816,7 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 				verts.append(pos)
 				normals.append(normal)
 				colors.append(host)
+				material_ids.append(Vector2(host_id, ore_id))
 				ore.append(oc.r * amount)
 				ore.append(oc.g * amount)
 				ore.append(oc.b * amount)
@@ -838,7 +864,8 @@ func _mesh_chunk(c: Vector3i, dens: PackedByteArray, mats: PackedByteArray) -> D
 					for t in tri:
 						faces.append(verts[t])
 
-	return {"verts": verts, "normals": normals, "colors": colors, "ore": ore, "indices": indices, "faces": faces}
+	return {"verts": verts, "normals": normals, "colors": colors, "material_ids": material_ids,
+		"ore": ore, "indices": indices, "faces": faces}
 
 
 # --- Helpers ----------------------------------------------------------------------

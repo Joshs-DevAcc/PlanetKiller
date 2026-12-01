@@ -1,16 +1,18 @@
 # Planet Killer
 
-An incremental voxel mining game. You start on the surface with a pickaxe and a
-backpack. Every block can be mined, deeper layers pay more, and the long-term goal
-is to strip the whole planet down to its core.
+An incremental voxel mining game. Start with a pickaxe and a backpack, follow ore seams
+into the rock, and sell what you dig to build a better-equipped quarry. The long-term
+goal is to strip the planet down to its core.
 
-![The base, with the shop and sell pad](docs/screenshot.png)
+![The surface base with its assay counter and weighbridge](docs/art-pass/shot_base.png)
+
+[Art direction and gameplay screenshots](docs/ART_DIRECTION.md) · [Campaign ideas and the first physics encounter](docs/GAMEPLAY_ROADMAP.md)
 
 | Building a house | Inventory and crafting |
 | --- | --- |
-| ![Build mode, with a small house](docs/screenshot_build.png) | ![The inventory screen](docs/screenshot_inventory.png) |
+| ![Build mode, with a small house](docs/art-pass/shot_build.png) | ![The inventory screen](docs/art-pass/shot_inventory.png) |
 | **Monsters in the caves** | **The shop** |
-| ![Monsters in a cave](docs/screenshot_cave.png) | ![The shop menu](docs/screenshot_shop.png) |
+| ![Monsters in a cave](docs/art-pass/shot_cave.png) | ![The shop menu](docs/art-pass/shot_shop.png) |
 
 ## Play it
 
@@ -36,16 +38,17 @@ If your computer's graphics are old and the game won't start, go to
 | I or Tab | Inventory and crafting |
 | E | Open the shop (stand at the counter), or open and close a door |
 | B | Build mode on or off |
+| F1 | Show or collapse the controls |
 | T | Teleport to your Mine Beacon |
 | R | Teleport back to base |
 | Esc | Pause menu: settings (volume, mouse speed, field of view, fullscreen), save, quit |
 
 ### The loop
 
-Dig to fill your backpack (40 blocks to start). The glowing bubble shows how big a chunk
-your next dig takes out. Harder materials need more hits before the chunk comes out.
-When your backpack is full, go back to the green **SELL** pad at the base (press R to
-teleport there) and step on it to sell everything. Then spend your money at the **SHOP**:
+Dig to fill your backpack (40 m³ to start). A dashed footprint shows where your next dig
+will cut. Harder materials take more hits. Press **R** to return to base and step onto
+the green-edged **weighbridge**. It moves items marked **Keep** into base storage and
+sells the rest. Spend your earnings at the **assay counter**.
 
 | Upgrade | Levels |
 | --- | --- |
@@ -130,7 +133,8 @@ a cash reward. Your health shows at the top left. It comes back slowly when you 
 and quickly at the base. Long falls hurt too. If you're knocked out you wake up at the base,
 but you lose what's in your backpack.
 
-Ores show up as colored flecks in the rock. "Block" below means one cubic meter.
+Look for coal bands, metallic seams and colored crystal pockets in exposed rock.
+One “block” in the table is one cubic meter.
 
 | Layer | Found | Value per block |
 | --- | --- | --- |
@@ -170,7 +174,8 @@ Most numbers live in two files, so you can change them without touching game cod
   cubes. It is split into 16×16×16 chunks. Chunks are built on background threads, at startup and
   after every dig, so digging doesn't stutter.
 - `scripts/monster.gd` is one creature and `scripts/monster_spawner.gd` decides when and where they appear.
-- `shaders/terrain.gdshader` gives the terrain its rock and soil detail and draws ores as flecks.
+- `shaders/terrain.gdshader` draws rock layers, soil, metal seams and crystal inclusions from the terrain mesh's material IDs.
+- `scripts/ground_cover.gd` places grass on intact turf and updates it when a dig removes the supporting surface.
 - `scripts/player.gd` is the first-person miner: movement, the tool models, swing and drill
   animations, camera bob and shake, and digging.
 - `scripts/base_builder.gd` is build mode and the pieces, `scripts/save_game.gd` saving and loading.

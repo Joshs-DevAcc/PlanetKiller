@@ -7,6 +7,7 @@ var shop: Shop
 var builder: BaseBuilder
 var _build_label: RichTextLabel
 var _help: Label
+var _show_controls := false
 
 var _money: Label
 var _bag: Label
@@ -46,47 +47,61 @@ void fragment() {
 	_hurt_overlay.material = vignette
 	root.add_child(_hurt_overlay)
 
-	_money = _label(root, 28, Color(0.55, 1.0, 0.6))
-	_money.position = Vector2(20, 14)
-	_bag = _label(root, 18)
-	_bag.position = Vector2(20, 56)
-	_depth = _label(root, 18)
-	_depth.position = Vector2(20, 82)
-	_tool = _label(root, 16, Color(1, 1, 1, 0.85))
-	_tool.position = Vector2(20, 108)
+	var gauge := _instrument_panel(root)
+	gauge.position = Vector2(16, 16)
+	gauge.size = Vector2(224, 110)
+	_money = _label(gauge, 23, Color("#d8e9c6"))
+	_money.position = Vector2(12, 5)
+	_depth = _label(gauge, 15, Color("#e6ca96"))
+	_depth.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_depth.position = Vector2(116, 12)
+	_depth.size.x = 96
+	_bag = _label(gauge, 16)
+	_bag.position = Vector2(12, 39)
+	_tool = _label(root, 15, Color("#e6ddcb"))
+	_tool.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_tool.position += Vector2(20, -54)
 
 	_health_bar = ProgressBar.new()
 	_health_bar.show_percentage = false
-	_health_bar.position = Vector2(20, 140)
-	_health_bar.size = Vector2(240, 18)
+	_health_bar.position = Vector2(12, 70)
+	_health_bar.size = Vector2(200, 17)
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0, 0, 0, 0.5)
 	bg.set_corner_radius_all(4)
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.85, 0.2, 0.25)
+	fill.bg_color = Color("#985047")
 	fill.set_corner_radius_all(4)
 	_health_bar.add_theme_stylebox_override("background", bg)
 	_health_bar.add_theme_stylebox_override("fill", fill)
-	root.add_child(_health_bar)
-	_health_label = _label(root, 14)
-	_health_label.position = Vector2(26, 139)
+	gauge.add_child(_health_bar)
+	_health_label = _label(gauge, 13)
+	_health_label.position = Vector2(17, 69)
 
 	_fuel_bar = ProgressBar.new()
 	_fuel_bar.show_percentage = false
-	_fuel_bar.position = Vector2(20, 164)
-	_fuel_bar.size = Vector2(240, 8)
+	_fuel_bar.position = Vector2(12, 94)
+	_fuel_bar.size = Vector2(200, 6)
 	var fuel_fill := StyleBoxFlat.new()
 	fuel_fill.bg_color = Color(1.0, 0.6, 0.15)
 	fuel_fill.set_corner_radius_all(3)
 	_fuel_bar.add_theme_stylebox_override("background", bg)
 	_fuel_bar.add_theme_stylebox_override("fill", fuel_fill)
-	root.add_child(_fuel_bar)
+	gauge.add_child(_fuel_bar)
 
-	_goal = _label(root, 17, Color(1.0, 0.92, 0.6))
-	_goal.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	var orders := _instrument_panel(root)
+	orders.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	orders.offset_left = -282
+	orders.offset_right = -16
+	orders.offset_top = 16
+	orders.offset_bottom = 88
+	_goal = _label(orders, 15, Color("#f5dfb2"))
+	_goal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_goal.offset_left = 10
+	_goal.offset_right = -10
+	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_goal.custom_minimum_size = Vector2(520, 0)
-	_goal.position += Vector2(-540, 16)
+	_goal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	Game.player_hurt.connect(func(amount: float) -> void: _hurt = clampf(_hurt + amount / 25.0, 0.4, 1.0))
 
 	_prompt = _label(root, 22, Color(1.0, 0.85, 0.4))
@@ -95,11 +110,20 @@ void fragment() {
 	_prompt.custom_minimum_size = Vector2(400, 0)
 	_prompt.position += Vector2(-200, 90)
 
-	var crosshair := _label(root, 26)
-	crosshair.text = "+"
-	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var reticle := Panel.new()
+	var dot := StyleBoxFlat.new()
+	dot.bg_color = Color("#fff4d9")
+	dot.border_color = Color("#393c3a")
+	dot.set_border_width_all(1)
+	dot.set_corner_radius_all(3)
+	reticle.add_theme_stylebox_override("panel", dot)
+	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(reticle)
+	reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	reticle.offset_left = -3
+	reticle.offset_top = -3
+	reticle.offset_right = 3
+	reticle.offset_bottom = 3
 
 	_target = _label(root, 18)
 	_target.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -115,16 +139,16 @@ void fragment() {
 	_progress.max_value = 1.0
 	root.add_child(_progress)
 
-	_toast = _label(root, 22, Color(1.0, 0.9, 0.4))
-	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_toast = _label(root, 17, Color("#ffe6aa"))
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.custom_minimum_size = Vector2(700, 0)
-	_toast.position += Vector2(-350, 20)
+	_toast.position += Vector2(-350, -146)
 
 	_help = _label(root, 14, Color(1, 1, 1, 0.7))
-	_help.text = "WASD move   Space jump   Shift sprint   Left click mine   Right click shoot   Space in air: jetpack   I inventory   E shop/door   B build   T beacon   R base   Esc menu"
 	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_help.position += Vector2(20, -34)
+	_help.position += Vector2(20, -31)
+	_help.text = "F1   Controls"
 
 	_build_label = RichTextLabel.new()
 	_build_label.bbcode_enabled = true
@@ -142,11 +166,20 @@ void fragment() {
 	Game.toast.connect(_on_toast)
 
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_F1 and event.pressed and not event.echo and not Game.ui_open:
+		_show_controls = not _show_controls
+		_help.text = "WASD move    Shift sprint    Space jump / jetpack    LMB mine    RMB shoot\nI inventory    E interact    B build    T beacon    R base    Esc menu    F1 hide" if _show_controls else "F1   Controls"
+		_help.offset_top = -52 if _show_controls else -31
+		_tool.offset_top = -76 if _show_controls else -54
+		get_viewport().set_input_as_handled()
+
+
 func _process(delta: float) -> void:
 	_money.text = "$%d" % Game.money
 	var bag_text := "Backpack %d / %d" % [Game.backpack_count(), Game.backpack_capacity()]
 	if Game.backpack_count() > 0:
-		bag_text += "   (worth $%d)" % Game.backpack_value()
+		bag_text += "   $%d" % Game.backpack_value()
 	if Game.is_backpack_full():
 		bag_text += "   FULL"
 	_bag.text = bag_text
@@ -154,6 +187,7 @@ func _process(delta: float) -> void:
 	_tool.text = "%s   Dig size %.1f   %s" % [Game.tool()["name"], Game.dig_radius(), Game.weapon()["name"]]
 	_build_label.visible = Game.building and builder != null
 	_help.visible = not _build_label.visible
+	_tool.visible = not _build_label.visible
 	if _build_label.visible:
 		var parts := []
 		for i in Buildables.PIECES.size():
@@ -179,7 +213,7 @@ func _process(delta: float) -> void:
 		_goal.text = "All goals done. Now strip the planet bare!"
 	else:
 		var prog := Game.goal_progress(goal)
-		_goal.text = "Goal: %s\n%s / %s   reward $%d" % [goal["text"], _short(mini(prog, goal["target"])), _short(goal["target"]), goal["reward"]]
+		_goal.text = "%s\n%s / %s    +$%d" % [goal["text"], _short(mini(prog, goal["target"])), _short(goal["target"]), goal["reward"]]
 	_health_bar.max_value = Game.max_health()
 	_health_bar.value = Game.health
 	_health_label.text = "Health %d / %d" % [ceili(Game.health), Game.max_health()]
@@ -220,12 +254,25 @@ func _on_toast(text: String) -> void:
 	_toast_time = 3.0
 
 
+func _instrument_panel(parent: Control) -> Panel:
+	var panel := Panel.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.055, 0.083, 0.09, 0.80)
+	style.border_width_top = 2
+	style.border_color = Color("#b89863")
+	style.set_corner_radius_all(3)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(panel)
+	return panel
+
+
 func _label(parent: Control, font_size: int, color := Color.WHITE) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_constant_override("outline_size", 3)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l

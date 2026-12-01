@@ -28,6 +28,11 @@ var mine_progress := 0.0
 var camera: Camera3D
 var _pitch := 0.0
 var _dig_preview: MeshInstance3D
+var _preview_material: ShaderMaterial
+var _chip_emitters: Array[CPUParticles3D] = []
+var _dust_emitters: Array[CPUParticles3D] = []
+var _next_chip := 0
+var _next_dust := 0
 var _tool: Node3D
 var _drill_bit: Node3D
 var _swing_phase := 0.0
@@ -41,6 +46,9 @@ var lamp: SpotLight3D
 var _gun: Node3D
 var _gun_cooldown := 0.0
 var _recoil := 0.0
+var _gun_raise := 0.0
+var _gun_ready_time := 0.0
+var _haft_grain: NoiseTexture2D
 var _muzzle_light: OmniLight3D
 var _since_hurt := 99.0
 var _fall_speed := 0.0
@@ -75,6 +83,14 @@ func _ready() -> void:
 	lamp.light_cull_mask = 1 # don't light the tool (layer 2)
 	lamp.shadow_enabled = true
 	camera.add_child(lamp)
+	# A little reflected light keeps the metal facets readable underground.
+	var tool_fill := OmniLight3D.new()
+	tool_fill.position = Vector3(-0.25, 0.4, -0.1)
+	tool_fill.light_color = Color("#eee3d1")
+	tool_fill.light_energy = 0.28
+	tool_fill.omni_range = 2.0
+	tool_fill.light_cull_mask = 2
+	camera.add_child(tool_fill)
 
 	_dig_preview = _make_dig_preview()
 	_dig_preview.top_level = true
@@ -83,9 +99,12 @@ func _ready() -> void:
 	_build_tool()
 	_build_gun()
 	_build_jet_flame()
-	Game.upgraded.connect(func(_kind: String) -> void:
-		_build_tool()
-		_build_gun())
+	_build_impact_effects()
+	Game.upgraded.connect(func(kind: String) -> void:
+		if kind == "tool":
+			_build_tool()
+		if kind == "weapon":
+			_build_gun())
 	Game.player_hurt.connect(func(_amount: float) -> void:
 		_since_hurt = 0.0
 		_shake = maxf(_shake, 0.15))
@@ -261,14 +280,16 @@ func _process(delta: float) -> void:
 	if _gun:
 		_gun.visible = not Game.building
 	var wants_to_mine := Input.is_action_pressed("mine") and active
+	_preview_material.set_shader_parameter("mining", 1.0 if wants_to_mine else 0.0)
 	_animate(delta, wants_to_mine)
 
 	_gun_cooldown = maxf(_gun_cooldown - delta, 0.0)
 	if Input.is_action_pressed("attack") and active and _gun_cooldown <= 0.0:
 		shoot()
 	_recoil = maxf(_recoil - delta * 6.0, 0.0)
-	_gun.position = Vector3(-0.3, -0.3, -0.55 + _recoil * 0.08)
-	_gun.rotation.x = _recoil * 0.25
+	_gun_ready_time = maxf(_gun_ready_time - delta, 0.0)
+	_gun_raise = move_toward(_gun_raise, 1.0 if _gun_ready_time > 0.0 else 0.0, delta * 4.0)
+	_pose_gun()
 	_muzzle_light.light_energy = _recoil * 3.0
 
 	# Healing: slowly after a while, quickly at the base.
@@ -285,6 +306,9 @@ func shoot() -> Monster:
 	_gun_cooldown = 1.0 / w["shots_per_second"]
 	Sfx.play("shoot", -8.0)
 	_recoil = 1.0
+	_gun_ready_time = 0.72
+	_gun_raise = maxf(_gun_raise, 0.65)
+	_pose_gun()
 	var from := camera.global_position
 	var dir := -camera.global_basis.z
 	var query := PhysicsRayQueryParameters3D.create(from, from + dir * w["range"])
@@ -300,7 +324,7 @@ func shoot() -> Monster:
 			hit_monster = result["collider"]
 			hit_monster.take_damage(w["damage"], global_position)
 		else:
-			_spawn_debris(end, Color(1, 0.9, 0.6), 4, 1.5)
+			_spawn_debris(end, result["normal"], Color("#b8aa92"), false)
 	_spawn_tracer(_muzzle_light.global_position, end, w["color"])
 	return hit_monster
 
@@ -355,7 +379,7 @@ func hit() -> void:
 	var hardness := Blocks.hardness(id)
 	if hardness < 0.0:
 		_toast_once("%s can't be mined" % Blocks.block_name(id))
-		_spawn_debris(target["pos"], Color(0.8, 0.8, 0.8), 4, 1.5)
+		_spawn_debris(target["pos"], target["normal"], Color("#868784"), false)
 		return
 	if Blocks.is_collectable(id) and Game.is_backpack_full():
 		_toast_once("Backpack full! Sell at the green pad (press R to go back)")
@@ -368,7 +392,7 @@ func hit() -> void:
 	var tool := Game.tool()
 	mine_progress += Upgrades.MINING_RATE * tool["power"] / (maxf(hardness, 0.05) * tool["hits_per_second"])
 	_shake = maxf(_shake, 0.05 if tool["kind"] == "pickaxe" else 0.025)
-	_spawn_debris(target["pos"], Blocks.color(id), 5, 2.0)
+	_spawn_debris(target["pos"], target["normal"], Blocks.color(id), mine_progress >= 1.0)
 	if tool["kind"] == "pickaxe":
 		Sfx.play("hit", -6.0)
 	if mine_progress >= 1.0:
@@ -380,7 +404,6 @@ func hit() -> void:
 		if removed.get(Blocks.LOG, 0.0) > 0.0:
 			_fell_tree(center)
 		_shake = 0.12
-		_spawn_debris(center, Blocks.color(id), 18 + int(Game.dig_radius() * 6), 4.5)
 
 
 ## Chopping into a trunk brings the whole tree down: all its logs go in the backpack.
@@ -427,10 +450,13 @@ func _spawn_falling_tree(tree: Dictionary) -> void:
 		var s := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
 		sphere.radius = blob[1]
-		sphere.height = blob[1] * 2.0
+		sphere.height = blob[1] * 0.9
+		sphere.radial_segments = 13
+		sphere.rings = 5
 		sphere.material = leaf_mat
 		s.mesh = sphere
 		s.position = pivot.to_local(blob[0])
+		s.rotation.z = 0.12 * sin(s.position.x * 2.5)
 		pivot.add_child(s)
 	var tween := pivot.create_tween()
 	tween.tween_property(pivot, "rotation:x", pivot.rotation.x - PI / 2, 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
@@ -463,10 +489,14 @@ func _update_target() -> void:
 		var id := world.material_at(pos - normal * 0.3)
 		# Ignore things that aren't terrain, like the shop counter.
 		target = {"hit": true, "pos": pos, "normal": normal, "id": id} if id != Blocks.AIR else {"hit": false}
-	_dig_preview.visible = target["hit"] and not Game.building
+	_dig_preview.visible = target["hit"] and not Game.building and not Game.ui_open
 	if target["hit"]:
 		_dig_preview.global_position = dig_center()
 		_dig_preview.scale = Vector3.ONE * Game.dig_radius()
+		var normal: Vector3 = target["normal"]
+		var contact: Vector3 = target["pos"] - _dig_preview.global_position
+		_preview_material.set_shader_parameter("surface_normal", normal)
+		_preview_material.set_shader_parameter("surface_offset", contact.dot(normal) / Game.dig_radius())
 
 
 func _toast_once(text: String) -> void:
@@ -518,7 +548,7 @@ func _animate(delta: float, wants_to_mine: bool) -> void:
 	camera.h_offset = randf_range(-1, 1) * _shake * 0.3
 	camera.v_offset = randf_range(-1, 1) * _shake * 0.3
 
-	var rest := Vector3(0.36, -0.34, -0.55)
+	var rest := Vector3(0.435, -0.39, -0.66)
 	var sway := Vector3(cos(_bob_time) * 0.012, sin(_bob_time * 2.0) * 0.015, 0) * bob
 	if is_drill:
 		var active := wants_to_mine
@@ -544,33 +574,88 @@ func _swing_angle(p: float) -> float:
 	return lerpf(STRUCK, 0.0, ease((p - IMPACT_PHASE) / (1.0 - IMPACT_PHASE), 0.6))
 
 
-func _spawn_debris(at: Vector3, color: Color, amount: int, speed: float) -> void:
-	var p := CPUParticles3D.new()
-	var cube := BoxMesh.new()
-	cube.size = Vector3(0.12, 0.12, 0.12)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	cube.material = mat
-	p.mesh = cube
-	p.amount = maxi(amount, 1)
-	p.one_shot = true
-	p.explosiveness = 1.0
-	p.lifetime = 0.8
-	p.direction = Vector3.UP
-	p.spread = 70.0
-	p.initial_velocity_min = speed * 0.5
-	p.initial_velocity_max = speed
-	p.angular_velocity_min = -360
-	p.angular_velocity_max = 360
-	p.gravity = Vector3(0, -14, 0)
-	p.scale_amount_min = 0.6
-	p.scale_amount_max = 1.4
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.3
-	get_parent().add_child(p)
-	p.global_position = at
-	p.emitting = true
-	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
+func _build_impact_effects() -> void:
+	# Emitters and meshes are reused even while drilling and shooting together.
+	var shale := PrismMesh.new()
+	shale.size = Vector3(0.12, 0.036, 0.078)
+	shale.left_to_right = 0.26
+	var shard_material := _mat(Color.WHITE, 0.06, 0.82)
+	shard_material.vertex_color_use_as_albedo = true
+	shale.material = shard_material
+	for i in 9:
+		var chips := _impact_emitter(shale, 0.48)
+		chips.gravity = Vector3.DOWN * 12.0
+		chips.spread = 52.0
+		chips.angle_max = 360.0
+		chips.angular_velocity_min = -300.0
+		chips.angular_velocity_max = 300.0
+		chips.particle_flag_rotate_y = true
+		_chip_emitters.append(chips)
+
+	var falloff := Gradient.new()
+	falloff.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.0)])
+	var texture := GradientTexture2D.new()
+	texture.width = 32
+	texture.height = 32
+	texture.gradient = falloff
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	var haze := _mat(Color.WHITE)
+	haze.albedo_texture = texture
+	haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	haze.vertex_color_use_as_albedo = true
+	haze.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	haze.billboard_keep_scale = true
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.6, 0.6)
+	puff.material = haze
+	var fade := Gradient.new()
+	fade.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.0)])
+	for i in 3:
+		var dust := _impact_emitter(puff, 0.34)
+		dust.amount = 5
+		dust.spread = 55.0
+		dust.gravity = Vector3.UP * 0.35
+		dust.initial_velocity_min = 0.45
+		dust.initial_velocity_max = 1.6
+		dust.color_ramp = fade
+		_dust_emitters.append(dust)
+
+
+func _impact_emitter(mesh: Mesh, lifetime: float) -> CPUParticles3D:
+	var particles := CPUParticles3D.new()
+	particles.emitting = false
+	particles.one_shot = true
+	particles.explosiveness = 1.0
+	particles.local_coords = false
+	particles.top_level = true
+	particles.mesh = mesh
+	particles.lifetime = lifetime
+	particles.scale_amount_min = 0.5
+	particles.scale_amount_max = 1.3
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(particles)
+	return particles
+
+
+func _spawn_debris(at: Vector3, normal: Vector3, tint: Color, breakthrough: bool) -> void:
+	var chips := _chip_emitters[_next_chip]
+	_next_chip = (_next_chip + 1) % _chip_emitters.size()
+	chips.global_position = at + normal * 0.06
+	chips.direction = normal
+	chips.color = tint
+	chips.amount = 13 if breakthrough else 4
+	chips.initial_velocity_min = 1.4 if breakthrough else 0.9
+	chips.initial_velocity_max = 4.0 if breakthrough else 2.5
+	chips.restart()
+	if breakthrough:
+		var dust := _dust_emitters[_next_dust]
+		_next_dust = (_next_dust + 1) % _dust_emitters.size()
+		dust.global_position = chips.global_position
+		dust.direction = normal
+		dust.color = Color(tint.lightened(0.22), 0.35)
+		dust.restart()
 
 
 # --- Models -----------------------------------------------------------------------
@@ -606,22 +691,53 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshIns
 	return mi
 
 
+## A tapered sleeve between two points, for ferrules, grips and turned housings.
+func _sleeve(parent: Node3D, start: Vector3, end: Vector3, r0: float, r1: float, mat: Material, sides := 14) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = r0
+	mesh.top_radius = r1
+	mesh.height = start.distance_to(end)
+	mesh.radial_segments = sides
+	mesh.rings = 0
+	mesh.material = mat
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = (start + end) * 0.5
+	instance.quaternion = Quaternion(Vector3.UP, (end - start).normalized())
+	parent.add_child(instance)
+	return instance
+
+
+func _pose_gun() -> void:
+	var low := Vector3(-0.52, -0.50, -0.57)
+	var raised := Vector3(-0.31, -0.32, -0.55)
+	_gun.position = low.lerp(raised, _gun_raise) + Vector3.BACK * _recoil * 0.046
+	_gun.rotation = Vector3(-0.20, -0.12, -0.16).lerp(Vector3(0.04, -0.05, 0), _gun_raise)
+	_gun.rotation.x += _recoil * 0.12
+
+
 func _build_gun() -> void:
 	if _gun:
 		_gun.queue_free()
 	var w := Game.weapon()
 	_gun = Node3D.new()
-	var body := _mat(w["color"] * 0.7, 0.2, 0.5)
-	var dark := _mat(Color(0.12, 0.12, 0.14), 0.3, 0.5)
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = w["color"]
-	glow.emission_enabled = true
-	glow.emission = w["color"]
-	glow.emission_energy_multiplier = 1.0
-	_box(_gun, Vector3(0.09, 0.1, 0.32), Vector3(0, 0, 0), body)
-	_box(_gun, Vector3(0.05, 0.05, 0.22), Vector3(0, 0.02, -0.25), dark)
-	_box(_gun, Vector3(0.06, 0.13, 0.07), Vector3(0, -0.1, 0.08), dark)
-	_box(_gun, Vector3(0.095, 0.02, 0.2), Vector3(0, 0.06, -0.02), glow)
+	var casing := _mat(Color("#596764"), 0.35, 0.53)
+	var dark := _mat(Color("#323d3e"), 0.42, 0.55)
+	var steel := _mat(Color("#92948b"), 0.64, 0.41)
+	var grip := _mat(Color("#42382e"), 0.0, 0.86)
+	var indicator := _mat(w["color"])
+	indicator.emission_enabled = true
+	indicator.emission = w["color"]
+	indicator.emission_energy_multiplier = 0.5
+	_sleeve(_gun, Vector3(0, 0, 0.12), Vector3(0, 0.01, -0.13), 0.07, 0.062, casing, 10)
+	_sleeve(_gun, Vector3(0, 0, 0.135), Vector3(0, 0, 0.115), 0.052, 0.071, dark, 10)
+	_sleeve(_gun, Vector3(0, 0, 0.14), Vector3(0, 0, 0.132), 0.025, 0.030, steel, 8)
+	_sleeve(_gun, Vector3(0, 0.01, -0.13), Vector3(0, 0.02, -0.34), 0.054, 0.035, dark)
+	_sleeve(_gun, Vector3(0, 0.02, -0.33), Vector3(0, 0.02, -0.38), 0.043, 0.039, steel)
+	_sleeve(_gun, Vector3(0, 0.02, -0.379), Vector3(0, 0.02, -0.384), 0.026, 0.026, dark)
+	_sleeve(_gun, Vector3(0, -0.16, 0.11), Vector3(0, -0.03, 0.055), 0.044, 0.041, grip, 10)
+	_box(_gun, Vector3(0.036, 0.012, 0.12), Vector3(0, 0.065, -0.022), dark)
+	_box(_gun, Vector3(0.012, 0.006, 0.067), Vector3(0, 0.072, -0.022), indicator)
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.light_color = w["color"]
 	_muzzle_light.omni_range = 4.0
@@ -630,6 +746,7 @@ func _build_gun() -> void:
 	_gun.add_child(_muzzle_light)
 	_gun.scale = Vector3.ONE * 0.75
 	camera.add_child(_gun)
+	_pose_gun()
 	for child in _gun.find_children("*", "MeshInstance3D", true, false):
 		var mi := child as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -638,42 +755,116 @@ func _build_gun() -> void:
 
 func _make_pickaxe(head_color: Color) -> Node3D:
 	var root := Node3D.new()
-	var wood := _mat(Color(0.5, 0.33, 0.18), 0.0, 0.8)
-	var metal := _mat(head_color * 0.8, 0.0, 0.45)
-	_box(root, Vector3(0.05, 0.55, 0.05), Vector3(0, 0.1, 0), wood)
-	_box(root, Vector3(0.34, 0.05, 0.05), Vector3(0, 0.37, 0), metal)
-	_box(root, Vector3(0.09, 0.08, 0.08), Vector3(0, 0.37, 0), metal)
-	for side in [-1.0, 1.0]:
-		var tip := MeshInstance3D.new()
-		var pm := PrismMesh.new()
-		pm.size = Vector3(0.05, 0.1, 0.05)
-		pm.material = metal
-		tip.mesh = pm
-		tip.position = Vector3(side * 0.21, 0.35, 0)
-		tip.rotation.z = -side * deg_to_rad(110)
-		root.add_child(tip)
+	var wood := _mat(Color.WHITE, 0.0, 0.78)
+	if _haft_grain == null:
+		var grain := FastNoiseLite.new()
+		grain.frequency = 0.14
+		grain.fractal_octaves = 2
+		var stain := Gradient.new()
+		stain.colors = PackedColorArray([Color("#765039"), Color("#bd8e61")])
+		_haft_grain = NoiseTexture2D.new()
+		_haft_grain.width = 96
+		_haft_grain.height = 96
+		_haft_grain.noise = grain
+		_haft_grain.color_ramp = stain
+		_haft_grain.seamless = true
+	wood.albedo_texture = _haft_grain
+	wood.uv1_scale = Vector3(2.0, 0.22, 1.0)
+	var ochre := _mat(Color("#c18a39"), 0.16, 0.58)
+	var leather := _mat(Color("#453b32"), 0.0, 0.88)
+	var collar := _mat(Color("#535856"), 0.55, 0.50)
+	var pin := _mat(Color("#ac9068"), 0.55, 0.39)
+	_sleeve(root, Vector3(0.01, -0.23, 0.01), Vector3(0, 0.399, 0), 0.029, 0.03, wood)
+	for i in 7:
+		var y := -0.209 + 0.025 * i
+		_sleeve(root, Vector3(0.009, y, 0.008), Vector3(0.009, y + 0.024, 0.008), 0.033, 0.035, leather)
+	_sleeve(root, Vector3(0, 0.244, 0), Vector3(0, 0.267, 0), 0.03, 0.03, ochre)
+	_sleeve(root, Vector3(0, 0.28, 0), Vector3(0, 0.358, 0), 0.032, 0.039, collar, 10)
+	_sleeve(root, Vector3(0, 0.30, 0.028), Vector3(0, 0.30, 0.036), 0.008, 0.008, pin, 8)
+	_make_pick_head(root, head_color)
 	return root
+
+
+## Cross-sections of a forged head, ordered from the hooked point to the flat chisel.
+## Each stores X, center height, half height and half width (in meters).
+func _make_pick_head(root: Node3D, head_color: Color) -> void:
+	var profile: Array[Vector4] = [
+		Vector4(-0.247, 0.288, 0.001, 0.001), Vector4(-0.192, 0.328, 0.009, 0.012),
+		Vector4(-0.119, 0.358, 0.016, 0.018), Vector4(-0.049, 0.370, 0.022, 0.025),
+		Vector4(-0.031, 0.371, 0.031, 0.035), Vector4(0.036, 0.369, 0.030, 0.035),
+		Vector4(0.071, 0.368, 0.018, 0.023), Vector4(0.154, 0.355, 0.014, 0.034),
+		Vector4(0.184, 0.343, 0.002, 0.04)]
+	var bevel := PackedVector2Array([Vector2(0.7, 1), Vector2(-0.5, 1), Vector2(-1, 0.47),
+		Vector2(-1, -0.47), Vector2(-0.5, -1), Vector2(0.7, -1), Vector2(1, -0.56), Vector2(1, 0.56)])
+	var steel := head_color.lerp(Color("#414a4c"), 0.54)
+	var bright := head_color.lerp(Color("#c8cdc5"), 0.55)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var metal := _mat(Color.WHITE, 0.62, 0.47)
+	metal.vertex_color_use_as_albedo = true
+	surface.set_material(metal)
+	for i in profile.size() - 1:
+		for side in bevel.size():
+			var next := (side + 1) % bevel.size()
+			var a := _head_vertex(profile[i], bevel[side])
+			var b := _head_vertex(profile[i + 1], bevel[side])
+			var c := _head_vertex(profile[i + 1], bevel[next])
+			var d := _head_vertex(profile[i], bevel[next])
+			# The ground chisel and the worn ridges catch lighter than the oxidized flats.
+			var worn := 0.35 if side == 1 or side == 5 or side == 7 else 0.04
+			if i == 0 or i == profile.size() - 2:
+				worn += 0.48
+			var tint := steel.lerp(bright, worn).srgb_to_linear()
+			var normal := (c - a).cross(b - a).normalized()
+			for vertex: Vector3 in [a, b, c, a, c, d]:
+				surface.set_color(tint)
+				surface.set_normal(normal)
+				surface.add_vertex(vertex)
+	for end_index: int in [0, profile.size() - 1]:
+		var section := profile[end_index]
+		var center := Vector3(section.x, section.y, 0.0)
+		var outward := Vector3.LEFT if end_index == 0 else Vector3.RIGHT
+		for side in bevel.size():
+			var first := _head_vertex(section, bevel[side])
+			var second := _head_vertex(section, bevel[(side + 1) % bevel.size()])
+			var face := [center, first, second] if end_index == 0 else [center, second, first]
+			for vertex: Vector3 in face:
+				surface.set_color(bright.srgb_to_linear())
+				surface.set_normal(outward)
+				surface.add_vertex(vertex)
+	var head := MeshInstance3D.new()
+	head.mesh = surface.commit()
+	root.add_child(head)
+
+
+func _head_vertex(section: Vector4, bevel: Vector2) -> Vector3:
+	return Vector3(section.x, section.y + bevel.x * section.z, bevel.y * section.w)
 
 
 func _make_drill(body_color: Color) -> Node3D:
 	var root := Node3D.new()
-	var body := _mat(body_color, 0.2, 0.5)
-	var dark := _mat(Color(0.15, 0.15, 0.17), 0.3, 0.6)
-	_box(root, Vector3(0.12, 0.26, 0.14), Vector3(0, 0.0, 0), body)
-	_box(root, Vector3(0.06, 0.08, 0.16), Vector3(0, -0.12, 0.04), dark) # grip
+	var body := _mat(body_color.lerp(Color("#9d7243"), 0.60), 0.28, 0.54)
+	var dark := _mat(Color("#343f40"), 0.48, 0.58)
+	var steel := _mat(Color("#a4a59a"), 0.68, 0.39)
+	_sleeve(root, Vector3(0, -0.13, 0), Vector3(0, 0.12, 0), 0.094, 0.08, body, 12)
+	_sleeve(root, Vector3(0, -0.17, 0), Vector3(0, -0.125, 0), 0.073, 0.097, dark)
+	_sleeve(root, Vector3(0, 0.12, 0), Vector3(0, 0.20, 0), 0.084, 0.052, dark)
+	_sleeve(root, Vector3(0, 0.17, 0), Vector3(0, 0.20, 0), 0.065, 0.057, steel)
+	_sleeve(root, Vector3(0, -0.08, 0.16), Vector3(0, -0.05, 0.065), 0.045, 0.040, dark, 10)
+	for i in 4:
+		var y := -0.06 + 0.035 * i
+		_sleeve(root, Vector3(0, y, 0), Vector3(0, y + 0.009, 0), 0.092 - i * 0.0015, 0.092 - i * 0.0015, dark, 12)
 	_drill_bit = Node3D.new()
-	_drill_bit.position = Vector3(0, 0.2, 0)
+	_drill_bit.position = Vector3(0, 0.20, 0)
 	root.add_child(_drill_bit)
-	var bit := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.06
-	cone.height = 0.24
-	cone.radial_segments = 6
-	cone.material = _mat(Color(0.6, 0.62, 0.66), 0.2, 0.4)
-	bit.mesh = cone
-	bit.position = Vector3(0, 0.08, 0)
-	_drill_bit.add_child(bit)
+	_sleeve(_drill_bit, Vector3.ZERO, Vector3(0, 0.23, 0), 0.04, 0.007, dark, 8)
+	# Overlapping skewed cutters wind around the bit; the rotation reads in silhouette.
+	for i in 7:
+		var angle := 1.8 * i
+		var radius := 0.025 * (1.0 - i / 8.0)
+		var center := Vector3(cos(angle) * radius, 0.022 + i * 0.029, sin(angle) * radius)
+		var cutter := _box(_drill_bit, Vector3(radius * 2.2, 0.026, radius * 2.1), center, steel)
+		cutter.rotation = Vector3(0.35, -angle, -0.36)
 	return root
 
 
@@ -684,9 +875,9 @@ func _make_dig_preview() -> MeshInstance3D:
 	sphere.height = 2.0
 	sphere.radial_segments = 24
 	sphere.rings = 12
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/dig_preview.gdshader")
-	sphere.material = mat
+	_preview_material = ShaderMaterial.new()
+	_preview_material.shader = preload("res://shaders/dig_preview.gdshader")
+	sphere.material = _preview_material
 	mi.mesh = sphere
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi

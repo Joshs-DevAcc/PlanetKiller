@@ -1,0 +1,36 @@
+# Planet Killer art direction
+
+The player should be able to point at a wall and say where they want to hit it. At a distance, the shape of the cut and the color of the rock carry that information. Up close, a coal bed, an iron fissure and a pocket of gems each have their own shape. Keep the most reflective material inside real ore-bearing areas so the picture gives trustworthy mining advice.
+
+[Illustrated art target](quarry-art-target.png) · [Playable surface](art-pass/shot_base.png) · [Excavation in the game](art-pass/shot_quarry.png) · [Deep rock](art-pass/shot_deep.png)
+
+## What you can see in the game
+
+- The mesh passes the host and ore IDs to the terrain shader. Rock beds, veins and the stone texture use world coordinates. Digging opens another section of the same geological pattern. The texture projects from three directions so it covers vertical walls and ceilings. The existing grid spacing and ore yields still control mining.
+- Flattened, wind-pruned crowns and grass break up the horizon. The grass attaches to intact upward-facing grass triangles and rebuilds along with the chunk. Cutting a patch away removes its blades. A weathered sky and a pale banded planet give the surface a landmark.
+- A wrapped pick, drills with visible cutters and a lowered idle blaster leave room to see the work. Mining brings up the excavation footprint. Impacts throw material-colored chips and completed cuts release dust.
+- The assay counter, weighbridge and caged work lamps share dark metal and ochre paint. Green marks the sell zone. Each cave creature has its own profile. F1 expands the controls.
+
+## A cut to try next
+
+The concept illustrates a possible destination. The playable build still uses round excavation brushes. After testing the first shelf encounter, try a shallow chisel cut on one pick tier. Compare a wall opened with three such strikes against three round bites. Let the returned material volume from the actual terrain edit determine the payout.
+
+[First physics encounter and campaign roadmap](GAMEPLAY_ROADMAP.md)
+
+## Image generation
+
+The concept and the cleaved stone texture were created with the built-in ImageGen tool. Only the stone texture is loaded by the game.
+
+<details>
+<summary>Concept prompt</summary>
+
+Use case: stylized-concept. A single landscape first-person gameplay art-direction mockup for an original indie mining game called Planet Killer. Eye height in a freshly worked open quarry 3 metres below a lush and windswept alien moon's surface; foreground at right is a clearly visible humble iron pickaxe with worn ochre handle held by a gloved hand. The crosshair is aiming near a branching seam of native coppery-gold iron ore in warm grey layered stone at close middle distance, a recent pale matte chipped strike scar, a few angular chips caught falling. The rock wall fills half the frame. Across the opposite half there is a genuinely walkable descending path to a cool shadowy cave, a hand-built little wooden ladder and warm work lamp for scale. Above the cut, a low rim with sparse asymmetrical wind-bent pines, rust-ochre subsoil, distant washed-blue sky. Sculpted, eroded ledges and beautifully art-directed broad planes of sediment, bold silhouettes, locally smooth geometry and matte hand-painted materials that feel achievable in a small 3D Godot game. Warm afternoon side light against cool skylight and a focused warm lamp. Medium level of detail; readable at thumbnail scale, inviting enough to spend hours digging. A restrained pale aiming dot only. No writing, captions, numbers, panels, collage, grids, cubes, blocks, neon outlines, glossy pebbled noise, faceted low-poly mosaics or movie-poster composition. The game should look tactile and playable.
+
+</details>
+
+<details>
+<summary>Stone material prompt</summary>
+
+Use case: stylized-concept. Asset type: a production texture for tiling on the rock walls of a first person quarry mining game. Create ONE square, seamless edge-to-edge tileable orthographic albedo texture sample of naturally cleaved grey sedimentary stone. Entire frame is rock material evenly lit from all directions. The reference area is about 1.8 metres across. Interlocking irregular finger- to hand-sized flaked faces, discontinuous short hairline dark fissures, fine matte granular chalk in the cleavage, unevenly split rock layers running mostly horizontally, art-directed simplified detail that feels hand-sculpted and tactile. Middle neutral gray palette with mild warm/cool gray mottling. Medium-low contrast, preserve some readable edges. No loose gravel objects, outlines, engraved grid, cube faces, boulders, giant cracks, pictorial composition, shiny spots, sun shadows, directional light gradient, moss, foliage, gems, metals, tools, text, sample labels or borders. All four edges must wrap naturally to their opposite side. Full bleed material only, no other content.
+
+</details>

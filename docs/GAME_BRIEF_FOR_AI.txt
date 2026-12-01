@@ -5,6 +5,8 @@ Paste this whole file into another AI assistant so it understands the game as it
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
 roadmap. Last updated: 2026-12-01.
+For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
+Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
 
 1. THE VISION
@@ -53,19 +55,19 @@ Core pillars the creator (Joshua) asked for:
   Sea level / surface reference SURFACE_Y = 80 m. Rolling hills (+/- 6 m).
 - Layers by depth below the surface: grass (0.6 m), dirt (to 3 m), stone (to 21 m),
   basalt (21 to 48 m), magma rock (48 m down), and an unbreakable core at the bottom.
-- Ores appear as colored flecks inside rock, each in a depth band:
+- Ores appear as coal beds, metallic veins and faceted gem pockets, each in a depth band:
   coal 2-30 m, iron 8 m+, gold 18 m+, sapphire 27 m+, ruby 34 m+, emerald 44 m+,
   diamond 54 m+, starstone 66 m+.
 - Caves start about 7 m down: winding tunnels (two ridged noise fields) and caverns that
   get bigger with depth.
-- Surface: about 70 trees (trunk + leafy canopy blobs) and 40 boulders. A flat stone base
-  area (radius 10 m) in the middle of the map holds the shop counter and the sell pad.
+- Surface: wind-pruned trees, boulders and grass tufts that disappear when excavated.
+  A flat stone area in the middle of the map holds the assay counter and sell weighbridge.
 - Lighting gets darker with depth; the player has a headlamp that brightens deeper down.
 
 3.2 Mining
 - Hold left click to swing. Each hit adds progress based on tool power and material
   hardness; when progress reaches 1.0 a sphere ("dig size" radius) is removed from the
-  world. A glowing bubble previews the chunk.
+  world. A dashed footprint shows the dig radius while mining.
   Formula: progress per hit = MINING_RATE(1.3) * power / (hardness * hits_per_second).
 - Dug material goes into the backpack, measured in cubic meters ("blocks"), as floats.
 - Chopping into a tree trunk fells the WHOLE tree: trunk and leaves are removed, the logs
@@ -76,7 +78,7 @@ Core pillars the creator (Joshua) asked for:
 - Block values ($ per block): Grass/Leaves 0 (not collected), Dirt 1, Log 2, Stone 4,
   Basalt 6, Coal 8, Magma Rock 10, Iron 15, Gold 30, Sapphire 60, Ruby 100, Emerald 160,
   Diamond 300, Starstone 600. Crafted: Planks 1, Stone Brick 10, Iron Bar 40, Gold Bar 75.
-- Selling: step on the green sell pad at base. Everything not marked "Keep" is sold;
+- Selling: step on the green weighbridge at base. Everything not marked "Keep" is sold;
   kept items (logs by default) move to base storage instead.
 - The Refinery base upgrade multiplies all sell prices (+15%, +35%, +60%).
 
@@ -207,8 +209,9 @@ Game logic:
 - scripts/sfx.gd (autoload "Sfx"): procedural sounds. Sfx.play(name), play_loop/stop_loop.
 - scripts/main.gd (Main): builds the scene, environment and lighting, loading screen,
   autosave, start over.
-- shaders/terrain.gdshader: terrain look (vertex color = host rock, CUSTOM0 = ore color and
-  amount drawn as flecks, plus triplanar-style detail). shaders/dig_preview.gdshader: bubble.
+- shaders/terrain.gdshader uses the host and ore IDs, ore coverage, and a world-space
+  stone texture to draw geology. shaders/dig_preview.gdshader draws the excavation footprint.
+- scripts/ground_cover.gd rebuilds visual grass with each surface chunk.
 - tests/smoke_test.gd, tests/screenshot.gd.
 
 Physics layers: 1 = terrain and solid build pieces, 8 = monster hitboxes (layer value 8),
