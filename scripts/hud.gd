@@ -5,6 +5,7 @@ extends CanvasLayer
 var player: Player
 var shop: Shop
 var builder: BaseBuilder
+var tank: DrillTank
 var _build_label: RichTextLabel
 var _help: Label
 var _show_controls := false
@@ -185,10 +186,16 @@ func _process(delta: float) -> void:
 	_bag.text = bag_text
 
 	_tool.text = "%s   Dig size %.1f   %s" % [Game.tool()["name"], Game.dig_radius(), Game.weapon()["name"]]
-	_build_label.visible = Game.building and builder != null
+	_build_label.visible = (Game.building and builder != null) or Game.driving
 	_help.visible = not _build_label.visible
 	_tool.visible = not _build_label.visible
-	if _build_label.visible:
+	if Game.driving:
+		var t := Game.tank()
+		var full: bool = Game.tank_cargo_amount() >= t["hopper"] - 0.01
+		var hopper := "Hopper %d / %d   $%d" % [floori(Game.tank_cargo_amount()), t["hopper"], Game.tank_cargo_value()]
+		_build_label.text = "[center][color=#ffd060]%s[/color]   [color=%s]%s%s[/color]   %s" % [t["name"], "#ff7a6a" if full else "#dddddd", hopper, "  FULL" if full else "", "[color=#ff9a4a]CLEAR PASSAGE: spoil is thrown away[/color]" if Game.tank_discard else "[color=#999999]C clear passage[/color]"] \
+			+ "\n[color=#bbbbbb]W/S drive   A/D turn   Mouse aim drill   Hold left click drill   Drive onto the sell pad to sell   R garage   F get out[/color][/center]"
+	elif _build_label.visible:
 		var parts := []
 		for i in Buildables.PIECES.size():
 			var p: Dictionary = Buildables.PIECES[i]
@@ -220,6 +227,8 @@ func _process(delta: float) -> void:
 	_hurt = maxf(_hurt - delta * 1.5, 0.0)
 	(_hurt_overlay.material as ShaderMaterial).set_shader_parameter("strength", _hurt)
 	_prompt.text = "Press E to shop" if shop and shop.is_player_near() and not shop.is_open() else ""
+	if tank and tank.is_player_near():
+		_prompt.text = "Press F to drive the %s" % Game.tank()["name"]
 
 	if player:
 		var feet_y := floori(player.global_position.y - 0.85 + 0.2)

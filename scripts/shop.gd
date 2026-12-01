@@ -11,6 +11,8 @@ const ROWS := [
 	{"kind": "armor", "title": "Armor", "stat": "armor"},
 	{"kind": "jetpack", "title": "Jetpack", "stat": "jetpack"},
 	{"kind": "jet_recharge", "title": "Jetpack Recharge", "stat": "jet_recharge"},
+	{"kind": "spike", "title": "Gadget: Listening Spike (G)", "stat": "spike"},
+	{"kind": "tank", "title": "Vehicle: Drill Tank (F)", "stat": "tank"},
 	{"kind": "refinery", "title": "Base: Refinery", "stat": "refinery"},
 	{"kind": "medbay", "title": "Base: Med Bay", "stat": "medbay"},
 ]
@@ -308,6 +310,12 @@ func _describe(kind: String, entry: Dictionary) -> String:
 			return entry["name"] if entry["fuel"] <= 0.0 else "%s  (%.1fs of fuel)" % [entry["name"], entry["fuel"]]
 		"jet_recharge":
 			return "%s  (%.2f fuel/s)" % [entry["name"], entry["recharge"]]
+		"spike":
+			if entry["range"] <= 0.0:
+				return entry["name"]
+			return "%s  (%dm, finds caves%s)" % [entry["name"], entry["range"], " and ore" if entry["ore"] else ""]
+		"tank":
+			return entry["name"] if entry["bore"] <= 0.0 else "%s  (%.1fm bore, holds %d)" % [entry["name"], entry["bore"], entry["hopper"]]
 	return ""
 
 

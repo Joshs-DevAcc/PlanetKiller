@@ -34,6 +34,8 @@ func _ready() -> void:
 	_streams["craft"] = _mix(_noise_burst(0.05, 3000.0, 0.4), _tone(0.15, 660.0, 0.35, 18.0))
 	_streams["door"] = _sweep_noise(0.25, 300.0, 700.0, 0.35)
 	_streams["deny"] = _tone(0.15, 150.0, 0.4, 8.0)
+	_streams["engine"] = _engine(0.5)
+	_streams["ping"] = _mix(_tone(0.9, 1760.0, 0.35, 4.0), _tone(0.9, 2637.0, 0.2, 5.0))
 	_streams["teleport"] = _tone(0.4, 300.0, 0.4, 4.0, 1600.0)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
@@ -160,6 +162,19 @@ func _jet(length: float) -> AudioStreamWAV:
 		lp += (_rng.randf_range(-1, 1) - lp) * 0.25
 		var t := float(i) / RATE
 		out[i] = lp * 0.9 + sin(t * TAU * 60.0) * 0.08
+	return _wav(out, true)
+
+
+func _engine(length: float) -> AudioStreamWAV:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (_rng.randf_range(-1, 1) - lp) * 0.05
+		var chug := 0.5 + 0.5 * signf(sin(t * TAU * 16.0))
+		out[i] = (sin(t * TAU * 48.0) * 0.35 + sin(t * TAU * 96.0) * 0.12) * (0.6 + 0.4 * chug) + lp * 0.5
 	return _wav(out, true)
 
 

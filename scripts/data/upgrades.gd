@@ -82,6 +82,27 @@ const JET_RECHARGE := [
 	{"name": "Fusion Cell",    "recharge": 1.0,  "cost": 3500, "materials": {Blocks.GOLD_BAR: 2}},
 ]
 
+## The listening spike (press G while aiming at rock). Drives a spike into the wall and
+## listens: it points at the nearest natural cave within range, and from Mk II also the
+## richest ore nearby. cooldown = seconds between uses.
+const SPIKES := [
+	{"name": "No Listening Spike",   "range": 0.0,  "ore": false, "cooldown": 0.0, "cost": 0},
+	{"name": "Listening Spike",      "range": 18.0, "ore": false, "cooldown": 8.0, "cost": 120},
+	{"name": "Listening Spike Mk II","range": 24.0, "ore": true,  "cooldown": 6.0, "cost": 700,  "materials": {Blocks.IRON_BAR: 2}},
+	{"name": "Deep Listener",        "range": 32.0, "ore": true,  "cooldown": 4.0, "cost": 2500, "materials": {Blocks.GOLD_BAR: 2}},
+]
+
+## The Drill Tank, a vehicle you drive (F to get in). Level 0 means you don't own one.
+## bore = radius of the tunnel it cuts (m), power = drilling speed (like tool power),
+## speed = driving speed (m/s), hopper = how much it carries, armor = share of monster
+## damage it soaks up while you're inside.
+const TANKS := [
+	{"name": "No Drill Tank",    "bore": 0.0, "power": 0.0,  "speed": 0.0, "hopper": 0,    "armor": 0.0,  "cost": 0},
+	{"name": "Drill Tank Mk I",  "bore": 1.8, "power": 3.0,  "speed": 5.0, "hopper": 200,  "armor": 0.6,  "cost": 1500,  "materials": {Blocks.IRON_BAR: 6}},
+	{"name": "Drill Tank Mk II", "bore": 2.4, "power": 5.0,  "speed": 6.5, "hopper": 450,  "armor": 0.75, "cost": 5000,  "materials": {Blocks.IRON_BAR: 10, Blocks.GOLD_BAR: 4}},
+	{"name": "Drill Tank Mk III","bore": 3.0, "power": 8.0,  "speed": 8.0, "hopper": 1000, "armor": 0.9,  "cost": 15000, "materials": {Blocks.GOLD_BAR: 10, Blocks.STONE_BRICK: 20}},
+]
+
 ## How much mining progress one second of hitting gives, before power and hardness.
 ## A dig completes at 1.0. progress per hit = MINING_RATE * power / (hardness * hits_per_second)
 const MINING_RATE := 1.3

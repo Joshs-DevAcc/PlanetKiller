@@ -47,7 +47,7 @@ func select(index: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if Game.ui_open:
+	if Game.ui_open or Game.driving:
 		return
 	if event.is_action_pressed("build_mode"):
 		set_building(not Game.building)

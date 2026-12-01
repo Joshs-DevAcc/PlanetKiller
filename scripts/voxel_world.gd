@@ -49,6 +49,10 @@ var _chunks := {} # Vector3i -> {"mesh": MeshInstance3D, "shape": CollisionShape
 var _ground_cover := preload("res://scripts/ground_cover.gd").new()
 var _material: ShaderMaterial
 var _heights := PackedFloat32Array() # grid units, per (x, z) column
+## One byte per 2x2x2 m cell: 1 where the player has dug. Lets the listening spike
+## tell natural caves from your own tunnels. Saved with the terrain.
+var dug_mask := PackedByteArray()
+const DUG_CELL := 2.0
 # Worker threads read these, so they are packed arrays (plain Arrays are not
 # safe to share between threads).
 var _block_colors := PackedColorArray()
@@ -232,7 +236,72 @@ func dig(center_m: Vector3, radius_m: float) -> Dictionary:
 					removed[id] = removed.get(id, 0.0) + (old - target) / 255.0 * cell_volume
 	if changed:
 		_rebuild_region(lo, hi)
+		_mark_dug(center_m, radius_m)
 	return removed
+
+
+func _dug_dims() -> Vector3i:
+	var ws := world_size()
+	return Vector3i(ceili(ws.x / DUG_CELL), ceili(ws.y / DUG_CELL), ceili(ws.z / DUG_CELL))
+
+
+func _mark_dug(center_m: Vector3, radius_m: float) -> void:
+	var dims := _dug_dims()
+	if dug_mask.size() != dims.x * dims.y * dims.z:
+		dug_mask.resize(dims.x * dims.y * dims.z)
+		dug_mask.fill(0)
+	var lo := ((center_m - Vector3.ONE * radius_m) / DUG_CELL).floor()
+	var hi := ((center_m + Vector3.ONE * radius_m) / DUG_CELL).floor()
+	for z in range(maxi(int(lo.z), 0), mini(int(hi.z), dims.z - 1) + 1):
+		for y in range(maxi(int(lo.y), 0), mini(int(hi.y), dims.y - 1) + 1):
+			for x in range(maxi(int(lo.x), 0), mini(int(hi.x), dims.x - 1) + 1):
+				dug_mask[x + y * dims.x + z * dims.x * dims.y] = 1
+
+
+func is_dug(pos_m: Vector3) -> bool:
+	var dims := _dug_dims()
+	if dug_mask.size() != dims.x * dims.y * dims.z:
+		return false
+	var c := Vector3i((pos_m / DUG_CELL).floor())
+	if c.x < 0 or c.y < 0 or c.z < 0 or c.x >= dims.x or c.y >= dims.y or c.z >= dims.z:
+		return false
+	return dug_mask[c.x + c.y * dims.x + c.z * dims.x * dims.y] == 1
+
+
+## The listening spike: listens from a point for the nearest natural cave (open space
+## you haven't dug) and, if want_ore, the most valuable ore nearby (value over distance).
+## Samples every meter inside radius_m. Returns {"cave": Vector3 or INF, "ore": Vector3
+## or INF, "ore_id": int}.
+func echo_scan(from: Vector3, radius_m: float, want_ore: bool) -> Dictionary:
+	var out := {"cave": Vector3.INF, "ore": Vector3.INF, "ore_id": Blocks.AIR}
+	var best_cave := INF
+	var best_ore := 0.0
+	var step := 2 # grid points = 1 m
+	var c := Vector3i((from / voxel_size).round())
+	var rg := int(radius_m / voxel_size)
+	for gz in range(c.z - rg, c.z + rg + 1, step):
+		for gy in range(c.y - rg, c.y + rg + 1, step):
+			for gx in range(c.x - rg, c.x + rg + 1, step):
+				var p := Vector3i(gx, gy, gz)
+				if not _in_grid(p):
+					continue
+				var pos := Vector3(p) * voxel_size
+				var dist := pos.distance_to(from)
+				if dist > radius_m or dist < 3.0:
+					continue
+				var i := _index(gx, gy, gz)
+				var d := density[i]
+				if d < 40:
+					if dist < best_cave and pos.y < surface_height(pos.x, pos.z) - 3.0 and not is_dug(pos):
+						best_cave = dist
+						out["cave"] = pos
+				elif want_ore and d >= ISO and _is_ore[material[i]] == 1:
+					var score := Blocks.value(material[i]) / (1.0 + dist * 0.2)
+					if score > best_ore:
+						best_ore = score
+						out["ore"] = pos
+						out["ore_id"] = material[i]
+	return out
 
 
 ## True while some chunks are still being rebuilt in the background.

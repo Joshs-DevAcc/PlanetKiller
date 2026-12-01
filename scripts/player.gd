@@ -57,6 +57,24 @@ var jetting := false
 var _jet_armed := false
 var _jet_flame: CPUParticles3D
 var _step_time := 0.0
+## True while sitting in the drill tank (the tank moves us and has the camera).
+var driving := false
+var _spike_cooldown := 0.0
+var last_spike: ListeningSpike
+
+
+## Climb into or out of the drill tank: hides the miner and turns off its collision.
+func set_driving(on: bool) -> void:
+	driving = on
+	visible = not on
+	collision_layer = 0 if on else 1
+	collision_mask = 0 if on else 1
+	velocity = Vector3.ZERO
+	mine_progress = 0.0
+	if _dig_preview:
+		_dig_preview.visible = false
+	if not on:
+		camera.current = true
 
 
 func _ready() -> void:
@@ -123,7 +141,7 @@ func respawn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if Game.ui_open:
+	if Game.ui_open or driving:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens: float = MOUSE_SENSITIVITY * Game.settings["mouse_sensitivity"]
@@ -133,6 +151,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("spike") and not Game.building:
+		use_spike()
 	elif event.is_action_pressed("recall"):
 		respawn()
 		Sfx.play("teleport", -6.0)
@@ -159,6 +179,8 @@ func _check_ladder() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if driving:
+		return
 	on_ladder = _check_ladder()
 	if on_ladder:
 		# Climb with W (or Space), go down with S, hang on otherwise.
@@ -271,7 +293,12 @@ func _build_jet_flame() -> void:
 
 
 func _process(delta: float) -> void:
+	if driving:
+		_dig_preview.visible = false
+		target = {"hit": false}
+		return
 	_toast_cooldown = maxf(_toast_cooldown - delta, 0.0)
+	_spike_cooldown = maxf(_spike_cooldown - delta, 0.0)
 	_update_target()
 	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not Game.ui_open and not Game.building
 	# Put the tools away while building.
@@ -298,6 +325,24 @@ func _process(delta: float) -> void:
 		Game.heal_player(Game.base_heal_rate() * delta)
 	elif _since_hurt > REGEN_DELAY:
 		Game.heal_player(Game.regen_rate() * delta)
+
+
+## Hammers a listening spike into the rock you're aiming at. Returns it, or null.
+func use_spike() -> ListeningSpike:
+	if Game.spike_level <= 0:
+		_toast_once("You need a Listening Spike from the shop")
+		return null
+	if _spike_cooldown > 0.0:
+		_toast_once("The spike is still ringing (%.0fs)" % ceilf(_spike_cooldown))
+		return null
+	if not target["hit"]:
+		_toast_once("Aim at rock to drive the spike in")
+		return null
+	_spike_cooldown = Upgrades.SPIKES[Game.spike_level]["cooldown"]
+	if is_instance_valid(last_spike):
+		last_spike.queue_free()
+	last_spike = ListeningSpike.use(world, target["pos"], target["normal"])
+	return last_spike
 
 
 ## Fires the weapon once. Returns the monster hit, if any. Public so tests can drive it.

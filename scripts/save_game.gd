@@ -43,6 +43,11 @@ static func save(world: VoxelWorld, builder: BaseBuilder, seed_value: int, dir :
 		w.store_32(arr.size())
 		w.store_32(packed.size())
 		w.store_buffer(packed)
+	# Optional extra block (added later): which cells you dug, for the listening spike.
+	var mask := world.dug_mask.compress(FileAccess.COMPRESSION_ZSTD)
+	w.store_32(world.dug_mask.size())
+	w.store_32(mask.size())
+	w.store_buffer(mask)
 	w.close()
 	return true
 
@@ -56,7 +61,8 @@ static func load_state(dir := DIR) -> Dictionary:
 	return data if data is Dictionary else {}
 
 
-## The saved terrain as [density, material], or [] if missing or out of date.
+## The saved terrain as [density, material] (plus the dug mask when the save has one),
+## or [] if missing or out of date.
 static func load_world(expected_size: int, dir := DIR) -> Array:
 	var w := FileAccess.open(dir + WORLD_FILE, FileAccess.READ)
 	if w == null or w.get_32() != VERSION:
@@ -71,6 +77,11 @@ static func load_world(expected_size: int, dir := DIR) -> Array:
 		if arr.size() != raw_size:
 			return []
 		out.append(arr)
+	if w.get_position() + 8 <= w.get_length():
+		var mask_size := w.get_32()
+		var mask_packed := w.get_32()
+		if mask_size > 0 and w.get_position() + mask_packed <= w.get_length():
+			out.append(w.get_buffer(mask_packed).decompress(mask_size, FileAccess.COMPRESSION_ZSTD))
 	return out
 
 

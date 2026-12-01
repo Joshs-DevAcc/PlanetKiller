@@ -39,6 +39,15 @@ const SETTINGS_FILE := "user://settings.cfg"
 var beacon_position := Vector3.INF
 ## True while build mode is on (mining and shooting are off).
 var building := false
+## Drill tank: level (0 = none), its hopper (id -> float), where it is parked,
+## whether you're driving it, and whether "clear passage" mode throws spoil away.
+var tank_level := 0
+var spike_level := 0
+var tank_cargo := {}
+var tank_position := Vector3.INF
+var tank_yaw := 0.0
+var driving := false
+var tank_discard := false
 var health := 100.0
 var kills := 0
 ## How far away you can mine, in blocks.
@@ -106,6 +115,54 @@ func base_heal_rate() -> float:
 	return Upgrades.MED_BAY[medbay_level]["base_heal"]
 
 
+func tank() -> Dictionary:
+	return Upgrades.TANKS[tank_level]
+
+
+func tank_cargo_amount() -> float:
+	var total := 0.0
+	for id in tank_cargo:
+		total += tank_cargo[id]
+	return total
+
+
+func tank_cargo_value() -> int:
+	var total := 0.0
+	for id in tank_cargo:
+		if not keep.get(id, false):
+			total += tank_cargo[id] * Blocks.value(id)
+	return floori(total * sell_multiplier())
+
+
+## Adds drilled material to the tank's hopper. Returns false when it's full.
+func add_tank_cargo(amounts: Dictionary) -> bool:
+	var cap: float = tank()["hopper"]
+	for id in amounts:
+		if not Blocks.is_collectable(id) or amounts[id] <= 0.0:
+			continue
+		var room := cap - tank_cargo_amount()
+		if room <= 0.0:
+			return false
+		tank_cargo[id] = tank_cargo.get(id, 0.0) + minf(amounts[id], room)
+		if id == Blocks.LOG:
+			stats["logs"] += amounts[id]
+	return tank_cargo_amount() < cap - 0.01
+
+
+## Sells the tank's hopper the same way the sell pad sells your backpack
+## (kept items go to storage). Returns the money earned.
+func sell_tank_cargo() -> int:
+	if tank_cargo.is_empty():
+		return 0
+	var carried := backpack
+	backpack = tank_cargo
+	var earned := sell_all()
+	tank_cargo = {}
+	backpack = carried
+	backpack_changed.emit()
+	return earned
+
+
 func jetpack() -> Dictionary:
 	return Upgrades.JETPACK[jetpack_level]
 
@@ -129,6 +186,8 @@ func max_health() -> float:
 func damage_player(amount: float) -> void:
 	if health <= 0.0:
 		return
+	if driving:
+		amount *= 1.0 - tank()["armor"]
 	health = maxf(health - amount, 0.0)
 	player_hurt.emit(amount)
 	health_changed.emit(health, max_health())
@@ -164,6 +223,8 @@ func ladder(kind: String) -> Array:
 		"medbay": return Upgrades.MED_BAY
 		"jetpack": return Upgrades.JETPACK
 		"jet_recharge": return Upgrades.JET_RECHARGE
+		"tank": return Upgrades.TANKS
+		"spike": return Upgrades.SPIKES
 	return []
 
 
@@ -178,6 +239,8 @@ func level(kind: String) -> int:
 		"medbay": return medbay_level
 		"jetpack": return jetpack_level
 		"jet_recharge": return jet_recharge_level
+		"tank": return tank_level
+		"spike": return spike_level
 	return 0
 
 
@@ -205,6 +268,8 @@ func buy(kind: String) -> bool:
 			jetpack_level += 1
 			jet_fuel = jetpack()["fuel"]
 		"jet_recharge": jet_recharge_level += 1
+		"tank": tank_level += 1
+		"spike": spike_level += 1
 		"armor":
 			armor_level += 1
 			health = max_health()
@@ -415,6 +480,8 @@ func to_save() -> Dictionary:
 		"money": money, "backpack": bp, "health": health, "kills": kills,
 		"tool_level": tool_level, "dig_level": dig_level, "backpack_level": backpack_level,
 		"weapon_level": weapon_level, "armor_level": armor_level,
+		"tank_level": tank_level, "spike_level": spike_level, "tank_cargo": _int_keys_to_str(tank_cargo), "tank_yaw": tank_yaw,
+		"tank_position": [tank_position.x, tank_position.y, tank_position.z] if tank_position != Vector3.INF else [],
 		"refinery_level": refinery_level, "medbay_level": medbay_level,
 		"jetpack_level": jetpack_level, "jet_recharge_level": jet_recharge_level,
 		"storage": _int_keys_to_str(storage), "keep": _int_keys_to_str(keep),
@@ -435,6 +502,18 @@ func from_save(d: Dictionary) -> void:
 	medbay_level = clampi(int(d.get("medbay_level", 0)), 0, Upgrades.MED_BAY.size() - 1)
 	jetpack_level = clampi(int(d.get("jetpack_level", 0)), 0, Upgrades.JETPACK.size() - 1)
 	jet_recharge_level = clampi(int(d.get("jet_recharge_level", 0)), 0, Upgrades.JET_RECHARGE.size() - 1)
+	tank_level = clampi(int(d.get("tank_level", 0)), 0, Upgrades.TANKS.size() - 1)
+	spike_level = clampi(int(d.get("spike_level", 0)), 0, Upgrades.SPIKES.size() - 1)
+	tank_cargo.clear()
+	var tc: Dictionary = d.get("tank_cargo", {})
+	for k in tc:
+		if int(k) < Blocks.DEFS.size():
+			tank_cargo[int(k)] = float(tc[k])
+	var tp: Array = d.get("tank_position", [])
+	tank_position = Vector3(tp[0], tp[1], tp[2]) if tp.size() == 3 else Vector3.INF
+	tank_yaw = float(d.get("tank_yaw", 0.0))
+	driving = false
+	tank_discard = false
 	jet_fuel = jetpack()["fuel"]
 	storage.clear()
 	var st: Dictionary = d.get("storage", {})
@@ -493,6 +572,9 @@ func _setup_input() -> void:
 	_add_keys("rotate", [KEY_Q])
 	_add_keys("beacon", [KEY_T])
 	_add_keys("inventory", [KEY_I, KEY_TAB])
+	_add_keys("vehicle", [KEY_F])
+	_add_keys("spike", [KEY_G])
+	_add_keys("clear_mode", [KEY_C])
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
 		var right := InputEventMouseButton.new()
