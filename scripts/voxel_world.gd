@@ -832,7 +832,9 @@ func _build_all_chunks() -> void:
 func _rebuild_region(lo: Vector3i, hi: Vector3i) -> void:
 	var c_lo := (lo - Vector3i.ONE).clamp(Vector3i.ZERO, size) / CHUNK
 	var c_hi := (hi + Vector3i.ONE).clamp(Vector3i.ZERO, size) / CHUNK
-	var dens := density
+	# A second tool can cut the same terrain while these jobs are still reading.
+	# Share one snapshot between all chunks in this rebuild. Material IDs stay fixed.
+	var dens := density.duplicate()
 	var mats := material
 	for cz in range(c_lo.z, c_hi.z + 1):
 		for cy in range(c_lo.y, c_hi.y + 1):
