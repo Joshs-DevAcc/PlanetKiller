@@ -61,6 +61,8 @@ var _step_time := 0.0
 var driving := false
 var _spike_cooldown := 0.0
 var last_spike: ListeningSpike
+var _split_cooldown := 0.0
+var _cave_check := 0.0
 
 
 ## Climb into or out of the drill tank: hides the miner and turns off its collision.
@@ -153,6 +155,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("spike") and not Game.building:
 		use_spike()
+	elif event.is_action_pressed("split") and not Game.building:
+		use_splitter()
 	elif event.is_action_pressed("recall"):
 		respawn()
 		Sfx.play("teleport", -6.0)
@@ -224,6 +228,11 @@ func _physics_process(delta: float) -> void:
 	var depth := int(WorldConfig.SURFACE_Y - (global_position.y - 0.85))
 	if depth > Game.stats["max_depth"]:
 		Game.stats["max_depth"] = depth
+	_cave_check -= delta
+	if _cave_check <= 0.0 and Game.contract.get("kind", "") == "cave":
+		_cave_check = 0.5
+		if in_natural_cave():
+			Game.contract_event("cave", 0, depth)
 	# Footsteps.
 	if is_on_floor() and Vector2(velocity.x, velocity.z).length() > 1.0:
 		_step_time -= delta * (1.5 if Input.is_action_pressed("sprint") else 1.0)
@@ -299,6 +308,7 @@ func _process(delta: float) -> void:
 		return
 	_toast_cooldown = maxf(_toast_cooldown - delta, 0.0)
 	_spike_cooldown = maxf(_spike_cooldown - delta, 0.0)
+	_split_cooldown = maxf(_split_cooldown - delta, 0.0)
 	_update_target()
 	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not Game.ui_open and not Game.building
 	# Put the tools away while building.
@@ -346,6 +356,50 @@ func use_spike() -> ListeningSpike:
 
 
 ## Fires the weapon once. Returns the monster hit, if any. Public so tests can drive it.
+## True when you're standing in open space underground that you didn't dig yourself.
+func in_natural_cave() -> bool:
+	var p := global_position
+	return p.y < world.surface_height(p.x, p.z) - 4.0 and world.is_air(p) and not world.is_dug(p)
+
+
+## Strikes the seam splitter into the ore you're aiming at: peels out a run of the
+## connected vein into your backpack. Returns how much ore it took (0 if nothing).
+func use_splitter() -> float:
+	if Game.splitter_level <= 0:
+		_toast_once("You need a Seam Splitter from the shop")
+		return 0.0
+	if _split_cooldown > 0.0:
+		_toast_once("The splitter is resetting (%.0fs)" % ceilf(_split_cooldown))
+		return 0.0
+	if not target["hit"]:
+		_toast_once("Aim at an ore seam to split it")
+		return 0.0
+	var room := Game.backpack_capacity() - Game.backpack_amount()
+	if room < 0.1:
+		_toast_once("Your backpack is full")
+		Sfx.play("deny")
+		return 0.0
+	var stats: Dictionary = Upgrades.SPLITTERS[Game.splitter_level]
+	var result := world.split_seam(target["pos"] - target["normal"] * 0.2, stats["cells"], room)
+	var cells: Array[Vector3] = result["cells"]
+	if cells.is_empty():
+		_toast_once("No ore seam there. Aim right at the ore")
+		Sfx.play("deny")
+		return 0.0
+	_split_cooldown = stats["cooldown"]
+	var id: int = result["id"]
+	var removed: Dictionary = result["removed"]
+	Game.add_materials(removed)
+	# Debris bursts along the run, from your strike back into the rock.
+	var step := maxi(cells.size() / 6, 1)
+	for i in range(0, cells.size(), step):
+		_spawn_debris(cells[i], target["normal"], Blocks.color(id), i == 0)
+	Sfx.play("split")
+	Game.contract_event("split", id, float(removed[id]))
+	Game.show_toast("Split %.1f blocks of %s from the seam" % [removed[id], Blocks.block_name(id)])
+	return float(removed[id])
+
+
 func shoot() -> Monster:
 	var w := Game.weapon()
 	_gun_cooldown = 1.0 / w["shots_per_second"]

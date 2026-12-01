@@ -10,6 +10,7 @@ signal player_hurt(amount: float)
 signal player_died
 signal storage_changed
 signal goal_completed(index: int)
+signal contract_changed
 
 var money := 0
 ## Material id -> amount (floats, since digging removes partial blocks).
@@ -32,6 +33,11 @@ var keep := {Blocks.LOG: true}
 ## Lifetime stats, for goals.
 var stats := {"earned": 0, "logs": 0, "crafted": 0, "built": 0, "max_depth": 0, "iron_bars": 0}
 var goal_index := 0
+## The contract you've taken (empty when none), the board's offers, and how many you've done.
+var contract := {}
+var contract_offers := []
+var contracts_done := 0
+var _contract_rng := RandomNumberGenerator.new()
 ## Player settings (saved apart from the game in user://settings.cfg).
 var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false}
 const SETTINGS_FILE := "user://settings.cfg"
@@ -43,6 +49,7 @@ var building := false
 ## whether you're driving it, and whether "clear passage" mode throws spoil away.
 var tank_level := 0
 var spike_level := 0
+var splitter_level := 0
 var hauler_level := 0
 ## What the hauler bot is carrying (id -> float).
 var hauler_cargo := {}
@@ -62,6 +69,8 @@ var ui_open := false
 func _ready() -> void:
 	_setup_input()
 	load_settings()
+	_contract_rng.randomize()
+	refresh_offers()
 
 
 func load_settings() -> void:
@@ -236,6 +245,7 @@ func ladder(kind: String) -> Array:
 		"jet_recharge": return Upgrades.JET_RECHARGE
 		"tank": return Upgrades.TANKS
 		"spike": return Upgrades.SPIKES
+		"splitter": return Upgrades.SPLITTERS
 		"hauler": return Upgrades.HAULERS
 	return []
 
@@ -253,6 +263,7 @@ func level(kind: String) -> int:
 		"jet_recharge": return jet_recharge_level
 		"tank": return tank_level
 		"spike": return spike_level
+		"splitter": return splitter_level
 		"hauler": return hauler_level
 	return 0
 
@@ -283,6 +294,7 @@ func buy(kind: String) -> bool:
 		"jet_recharge": jet_recharge_level += 1
 		"tank": tank_level += 1
 		"spike": spike_level += 1
+		"splitter": splitter_level += 1
 		"hauler": hauler_level += 1
 		"armor":
 			armor_level += 1
@@ -352,6 +364,8 @@ func sell_all() -> int:
 			backpack_changed.emit()
 			toast.emit("Stored %d kept items" % stored)
 		return 0
+	for id in backpack:
+		contract_event("sell", id, backpack[id])
 	backpack.clear()
 	add_earnings(earned)
 	Sfx.play("sell")
@@ -480,6 +494,77 @@ func _process(_delta: float) -> void:
 		goal_completed.emit(goal_index - 1)
 
 
+# --- Contracts ------------------------------------------------------------------------
+
+func refresh_offers() -> void:
+	contract_offers = Contracts.make_offers(stats["max_depth"], splitter_level > 0, _contract_rng)
+	contract_changed.emit()
+
+
+func accept_contract(index: int) -> bool:
+	if not contract.is_empty() or index < 0 or index >= contract_offers.size():
+		return false
+	contract = contract_offers[index]
+	contract_offers.remove_at(index)
+	contract_changed.emit()
+	toast.emit("Contract taken: %s" % contract["text"])
+	return true
+
+
+func abandon_contract() -> void:
+	if contract.is_empty():
+		return
+	contract = {}
+	refresh_offers()
+
+
+## Something happened that a contract might count. kind is "sell", "kill", "cave" or
+## "split" (see Contracts); id is the material (or depth for caves).
+func contract_event(kind: String, id: int, amount: float) -> void:
+	if contract.is_empty() or contract["kind"] != kind:
+		return
+	match kind:
+		"sell":
+			if id != contract["id"]:
+				return
+			contract["progress"] += amount
+		"kill":
+			contract["progress"] += amount
+		"cave":
+			if amount >= contract["id"]:
+				contract["progress"] = 1.0
+		"split":
+			if id != contract["id"]:
+				return
+			contract["progress"] = maxf(contract["progress"], amount)
+	contract_changed.emit()
+	if contract["progress"] >= contract["target"] - 0.01:
+		_finish_contract()
+
+
+## Hands materials over for a "deliver" contract (from storage, then the backpack).
+func turn_in_contract() -> bool:
+	if contract.is_empty() or contract["kind"] != "deliver":
+		return false
+	var need := {contract["id"]: int(contract["target"])}
+	if not has_materials(need):
+		return false
+	take_materials(need)
+	contract["progress"] = contract["target"]
+	_finish_contract()
+	return true
+
+
+func _finish_contract() -> void:
+	var done := contract
+	contract = {}
+	contracts_done += 1
+	add_money(done["reward"])
+	toast.emit("Contract done: %s  (+$%d)" % [done["text"], done["reward"]])
+	goal_completed.emit(-1)
+	refresh_offers()
+
+
 func show_toast(text: String) -> void:
 	toast.emit(text)
 
@@ -494,13 +579,14 @@ func to_save() -> Dictionary:
 		"money": money, "backpack": bp, "health": health, "kills": kills,
 		"tool_level": tool_level, "dig_level": dig_level, "backpack_level": backpack_level,
 		"weapon_level": weapon_level, "armor_level": armor_level,
-		"tank_level": tank_level, "spike_level": spike_level,
+		"tank_level": tank_level, "spike_level": spike_level, "splitter_level": splitter_level,
 		"hauler_level": hauler_level, "hauler_cargo": _int_keys_to_str(hauler_cargo), "tank_cargo": _int_keys_to_str(tank_cargo), "tank_yaw": tank_yaw,
 		"tank_position": [tank_position.x, tank_position.y, tank_position.z] if tank_position != Vector3.INF else [],
 		"refinery_level": refinery_level, "medbay_level": medbay_level,
 		"jetpack_level": jetpack_level, "jet_recharge_level": jet_recharge_level,
 		"storage": _int_keys_to_str(storage), "keep": _int_keys_to_str(keep),
 		"stats": stats, "goal_index": goal_index,
+		"contract": contract, "contract_offers": contract_offers, "contracts_done": contracts_done,
 		"beacon": [beacon_position.x, beacon_position.y, beacon_position.z] if beacon_position != Vector3.INF else [],
 	}
 
@@ -520,6 +606,14 @@ func from_save(d: Dictionary) -> void:
 	tank_level = clampi(int(d.get("tank_level", 0)), 0, Upgrades.TANKS.size() - 1)
 	spike_level = clampi(int(d.get("spike_level", 0)), 0, Upgrades.SPIKES.size() - 1)
 	hauler_level = clampi(int(d.get("hauler_level", 0)), 0, Upgrades.HAULERS.size() - 1)
+	splitter_level = clampi(int(d.get("splitter_level", 0)), 0, Upgrades.SPLITTERS.size() - 1)
+	contract = Contracts.from_save(d.get("contract", {}))
+	contracts_done = int(d.get("contracts_done", 0))
+	contract_offers = []
+	for o in d.get("contract_offers", []):
+		var c := Contracts.from_save(o)
+		if not c.is_empty():
+			contract_offers.append(c)
 	hauler_cargo.clear()
 	var hc: Dictionary = d.get("hauler_cargo", {})
 	for k in hc:
@@ -564,6 +658,9 @@ func from_save(d: Dictionary) -> void:
 	backpack_changed.emit()
 	health_changed.emit(health, max_health())
 	storage_changed.emit()
+	if contract_offers.is_empty():
+		refresh_offers()
+	contract_changed.emit()
 
 
 func _int_keys_to_str(d: Dictionary) -> Dictionary:
@@ -595,6 +692,7 @@ func _setup_input() -> void:
 	_add_keys("inventory", [KEY_I, KEY_TAB])
 	_add_keys("vehicle", [KEY_F])
 	_add_keys("spike", [KEY_G])
+	_add_keys("split", [KEY_V])
 	_add_keys("haul", [KEY_H])
 	_add_keys("clear_mode", [KEY_C])
 	if not InputMap.has_action("attack"):

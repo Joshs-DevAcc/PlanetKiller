@@ -95,6 +95,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 func _die() -> void:
 	_dying = true
 	Game.kills += 1
+	Game.contract_event("kill", 0, 1.0)
 	Game.add_money(kind["reward"])
 	Sfx.play("monster_die", -4.0)
 	Game.show_toast("%s defeated  +$%d" % [kind["name"], kind["reward"]])

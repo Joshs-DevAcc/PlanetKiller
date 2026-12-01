@@ -14,7 +14,7 @@ goal is to strip the planet down to its core.
 | **Monsters in the caves** | **The shop** |
 | ![Monsters in a cave](docs/art-pass/shot_cave.png) | ![The shop menu](docs/art-pass/shot_shop.png) |
 | **The Drill Tank boring into a hill** | |
-| ![The Drill Tank](docs/screenshot_tank.png) | |
+| ![The Drill Tank](docs/screenshot_tank.png) | ![The contract board](docs/screenshot_contracts.png) |
 
 ## Play it
 
@@ -38,10 +38,11 @@ If your computer's graphics are old and the game won't start, go to
 | Hold left click | Swing your tool. Each dig scoops a round chunk out of the ground |
 | Hold right click | Shoot your blaster |
 | I or Tab | Inventory and crafting |
-| E | Open the shop (stand at the counter), or open and close a door |
+| E | Open the shop or the contract board (stand next to it), or open and close a door |
 | B | Build mode on or off |
 | F | Get in or out of the Drill Tank (stand next to it) |
 | G | Hammer a Listening Spike into the rock you're aiming at |
+| V | Strike the Seam Splitter into the ore you're aiming at |
 | H | Send your backpack home with the Hauler Bot |
 | C | In the Drill Tank: clear passage mode (throw spoil away) |
 | F1 | Show or collapse the controls |
@@ -145,6 +146,13 @@ These come from the shop, and the bigger ones need crafted bars.
 - **Listening Spike (G).** Aim at rock and press G. The spike listens and shows a glowing marker, visible
   through the rock, on the nearest natural cave. From Mk II it also marks the richest ore nearby. Your own
   tunnels don't echo.
+- **Seam Splitter (V).** Aim at ore and press V. One strike follows the vein into the rock and peels out
+  a run of connected ore of that kind, straight into your backpack (8 blocks with Mk I, up to 65 with the
+  Vein Ripper). It never takes more than your backpack has room for.
+
+**Contracts.** The board at the base (press E next to it) offers three side jobs: sell some of an ore,
+deliver crafted items, explore a natural cave at a certain depth, defeat monsters, or split a big run of
+ore in one strike. Take one at a time; the HUD shows your progress under the goal, and it pays when done.
 
 ### Underground
 
@@ -233,5 +241,6 @@ godot --headless --path . -s res://tests/smoke_test.gd
 5. **Crafting and gear:** logs, planks, bricks, bars, jetpack, inventory, goals, sounds, settings. Done (first pass).
 6. **Vehicles:** Drill Tank done (first pass). A ship for carving big chunks is next.
 7. **Automation:** Hauler Bot done (first pass). Factories that refine spoil are next.
+8. **Act I tools:** Listening Spike, Seam Splitter and contracts done (first pass).
 
 There is also a plain-text brief for other AI assistants in `docs/GAME_BRIEF_FOR_AI.txt`.

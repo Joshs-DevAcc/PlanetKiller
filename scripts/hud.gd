@@ -6,6 +6,7 @@ var player: Player
 var shop: Shop
 var builder: BaseBuilder
 var tank: DrillTank
+var board: ContractBoard
 var _build_label: RichTextLabel
 var _help: Label
 var _show_controls := false
@@ -15,6 +16,8 @@ var _bag: Label
 var _depth: Label
 var _tool: Label
 var _prompt: Label
+var _contract_panel: Panel
+var _contract: Label
 var _target: Label
 var _progress: ProgressBar
 var _toast: Label
@@ -103,6 +106,19 @@ void fragment() {
 	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_goal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_contract_panel = _instrument_panel(root)
+	_contract_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_contract_panel.offset_left = -282
+	_contract_panel.offset_right = -16
+	_contract_panel.offset_top = 96
+	_contract_panel.offset_bottom = 152
+	_contract = _label(_contract_panel, 14, Color("#bfe8c4"))
+	_contract.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_contract.offset_left = 10
+	_contract.offset_right = -10
+	_contract.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_contract.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_contract.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	Game.player_hurt.connect(func(amount: float) -> void: _hurt = clampf(_hurt + amount / 25.0, 0.4, 1.0))
 
 	_prompt = _label(root, 22, Color(1.0, 0.85, 0.4))
@@ -221,12 +237,17 @@ func _process(delta: float) -> void:
 	else:
 		var prog := Game.goal_progress(goal)
 		_goal.text = "%s\n%s / %s    +$%d" % [goal["text"], _short(mini(prog, goal["target"])), _short(goal["target"]), goal["reward"]]
+	_contract_panel.visible = not Game.contract.is_empty()
+	if _contract_panel.visible:
+		_contract.text = "Contract: %s\n%s    +$%d" % [Game.contract["text"], ContractBoard.progress_text(Game.contract), Game.contract["reward"]]
 	_health_bar.max_value = Game.max_health()
 	_health_bar.value = Game.health
 	_health_label.text = "Health %d / %d" % [ceili(Game.health), Game.max_health()]
 	_hurt = maxf(_hurt - delta * 1.5, 0.0)
 	(_hurt_overlay.material as ShaderMaterial).set_shader_parameter("strength", _hurt)
 	_prompt.text = "Press E to shop" if shop and shop.is_player_near() and not shop.is_open() else ""
+	if board and board.is_player_near() and not Game.ui_open:
+		_prompt.text = "Press E for contracts"
 	if tank and tank.is_player_near():
 		_prompt.text = "Press F to drive the %s" % Game.tank()["name"]
 
