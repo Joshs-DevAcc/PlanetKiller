@@ -45,6 +45,14 @@ var _travel_body := -1
 var _path := PackedVector3Array()
 var _look_pending := Vector2.ZERO
 var _primary_held := false
+# Camera feel: shake trauma, head bob, landing dip and vehicle lean.
+var _trauma := 0.0
+var _bob_phase := 0.0
+var _land_dip := 0.0
+var _roll := 0.0
+var _turn := 0.0
+var _last_velocity := Vector3.ZERO
+var _was_grounded := true
 
 func _ready() -> void:
 	name = "SurveyPilot"
@@ -443,6 +451,7 @@ func _axes() -> Vector2:
 func _apply_mouse() -> void:
 	var motion := _look_pending
 	_look_pending = Vector2.ZERO
+	_turn = lerpf(_turn, clampf(motion.x*.02,-1.0,1.0), .35)
 	if mode == "hovercraft":
 		_pitch = clampf(_pitch-motion.y*LOOK_SPEED,-1.05,.45)
 		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)).orthonormalized()
@@ -489,7 +498,11 @@ func _physics_process(delta: float) -> void:
 		_cooldown = _stat("hover_cycle",.82) if mode == "hovercraft" else maxf(.07,_stat("cooldown",.44))
 		primary_pressed.emit()
 	_update_camera(delta)
-	_rig.animate(delta,velocity.length(),mode == "foot" and is_on_floor(),_engine,_hover_speed*delta)
+	_update_lean(delta)
+	var charge := 0.0
+	if _primary_held and mode == "foot":
+		charge = 1.0 - clampf(_cooldown/maxf(.07,_stat("cooldown",.44)),0.0,1.0)
+	_rig.animate(delta,velocity.length(),mode == "foot" and is_on_floor(),_engine,_hover_speed*delta,charge)
 	_sound.power(_engine,mode)
 
 func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
@@ -520,7 +533,14 @@ func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
 		fuel = minf(100.0,fuel+100.0*delta*_stat("jet_recharge",.85)/_stat("jet_capacity",6.5))
 	_jump_held = space
 	velocity = tangent+up*lift+gravity*delta
+	var falling := velocity.dot(up)
 	move_and_slide()
+	var landed := is_on_floor()
+	if landed and not _was_grounded and falling < -3.2:
+		# Soft knees: a short dip and a little shake sell the weight of the suit.
+		_land_dip = clampf(-falling*.018,.04,.22)
+		add_shake(clampf(-falling*.025,.05,.35))
+	_was_grounded = landed
 
 func _confine_suit(up: Vector3) -> void:
 	# Suit jets and the surface vehicle work inside a body's operating envelope.
@@ -596,7 +616,29 @@ func _flight(delta: float, axes: Vector2, gravity: Vector3) -> void:
 	_engine = clampf(control.length()*(1.0 if boost else .76),0.0,1.0)
 	move_and_slide()
 
+## Adds camera shake. 0.1 is a pick tap, 0.5 a charge going off nearby.
+func add_shake(amount: float) -> void:
+	_trauma = clampf(_trauma + amount, 0.0, 1.0)
+
+func _update_lean(delta: float) -> void:
+	# Vehicle hulls lean into acceleration and turns. Only the mesh moves; physics stays upright.
+	var accel := (velocity-_last_velocity)/maxf(delta,.001)
+	_last_velocity = velocity
+	var local := basis.inverse()*accel
+	if mode == "hovercraft":
+		_rig.lean = Vector2(clampf(local.z*.022,-.16,.16), clampf(-local.x*.03-_turn*.22,-.26,.26))
+	elif mode == "shuttle":
+		var strafe := float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)) if active and not transfer_active() else 0.0
+		_rig.lean = Vector2(clampf(local.z*.006,-.12,.12), clampf(-strafe*.30-_turn*.35,-.5,.5))
+	else:
+		_rig.lean = Vector2.ZERO
+
 func _update_camera(delta: float) -> void:
+	_trauma = maxf(0.0,_trauma-delta*1.6)
+	var shake := _trauma*_trauma
+	var t := Time.get_ticks_msec()*.001
+	camera.h_offset = shake*.09*sin(t*47.0)*cos(t*13.0)
+	camera.v_offset = shake*.09*sin(t*53.0+1.3)
 	var target_fov := 76.0
 	if mode == "shuttle":
 		target_fov += minf(velocity.length()*.16,12.0)
@@ -611,6 +653,18 @@ func _update_camera(delta: float) -> void:
 		if not hit.is_empty():
 			wanted = to_local(Vector3(hit.position))+(pivot-full).normalized()*.2
 		camera.position = camera.position.lerp(wanted,1.0-exp(-delta*14.0))
+		camera.rotation.z = shake*.03*sin(t*31.0)
+	else:
+		# Walking bob and a strafe roll, both small enough to stay comfortable.
+		var ground_speed := velocity.slide(up_direction).length() if is_on_floor() else 0.0
+		_bob_phase += delta*ground_speed*1.9
+		var amplitude := minf(ground_speed*.006,.045)
+		_land_dip = move_toward(_land_dip,0.0,delta*.9)
+		var dip := sin(minf(_land_dip/.22,1.0)*PI*.5)*_land_dip
+		camera.position = Vector3(cos(_bob_phase)*amplitude*.5, .59+absf(sin(_bob_phase))*amplitude-dip, 0)
+		var strafe := velocity.dot(basis.x)
+		_roll = lerpf(_roll,-clampf(strafe*.0045,-.025,.025),1.0-exp(-delta*8.0))
+		camera.rotation.z = _roll + shake*.035*sin(t*31.0)
 
 func _ray(a: Vector3, b: Vector3) -> Dictionary:
 	if not is_inside_tree():
@@ -629,9 +683,10 @@ func target_hit(reach: float = 7.0) -> Dictionary:
 		return {}
 	return hit
 
-func play_strike() -> void:
-	_rig.swing()
+func play_strike(heavy := false) -> void:
+	_rig.swing(heavy)
 	_sound.strike()
+	add_shake(.55 if heavy else (.16 if mode == "hovercraft" else .12))
 
 func serialize() -> Dictionary:
 	var p := global_position

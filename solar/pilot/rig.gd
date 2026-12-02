@@ -18,8 +18,14 @@ var glass: StandardMaterial3D
 var turquoise: StandardMaterial3D
 var warm: StandardMaterial3D
 var exhaust_material := ShaderMaterial.new()
-var impact := 0.0
+var swing_time := 10.0
+var swing_heavy := false
 var walking_phase := 0.0
+var lean := Vector2.ZERO ## pitch (x) and roll (y) the vehicle hull should lean towards
+var _lean_now := Vector3.ZERO
+var _hover_time := 0.0
+var _charge := 0.0
+var wash: CPUParticles3D
 var equipment := "pick"
 
 func build(camera: Camera3D) -> void:
@@ -181,9 +187,54 @@ func _make_hovercraft() -> void:
 		_box(hovercraft,Vector3(side*.32,.01,1.27),Vector3(.17,.045,.052),warm)
 		var fin := _shell(hovercraft,Vector3(side*.48,.14,.88),[Vector3(.045,.08,-.22),Vector3(.05,.27,.30),Vector3(.045,.17,.41)],enamel)
 		fin.rotation.z = -side*.33
+	_make_wash()
 	_box(hovercraft,Vector3(0,.12,1.12),Vector3(.64,.10,.26),graphite)
 	for strip in 4:
 		_box(hovercraft,Vector3(-.22+.145*strip,.18,1.12),Vector3(.045,.03,.25),steel)
+
+func _make_wash() -> void:
+	# Fan wash kicks a skirt of grit off the ground while the Skimrunner moves.
+	wash = CPUParticles3D.new()
+	wash.name = "FanWash"
+	wash.amount = 36
+	wash.lifetime = .9
+	wash.local_coords = false
+	wash.emitting = false
+	wash.position = Vector3(0,-1.25,.5)
+	wash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	wash.emission_box_extents = Vector3(.9,.05,1.0)
+	wash.direction = Vector3(0,1,.6)
+	wash.spread = 55.0
+	wash.gravity = Vector3(0,-1.5,0)
+	wash.initial_velocity_min = .6
+	wash.initial_velocity_max = 2.2
+	wash.damping_min = 1.0
+	wash.damping_max = 2.0
+	wash.scale_amount_min = .5
+	wash.scale_amount_max = 1.2
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(.85,.66,.52,.5))
+	ramp.set_color(1,Color(.85,.66,.52,0))
+	wash.color_ramp = ramp
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.35,.35)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	var dot := GradientTexture2D.new()
+	var falloff := Gradient.new()
+	falloff.set_color(0,Color.WHITE)
+	falloff.set_color(1,Color(1,1,1,0))
+	dot.gradient = falloff
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(.5,.5)
+	dot.fill_to = Vector2(.5,0)
+	mat.albedo_texture = dot
+	quad.material = mat
+	wash.mesh = quad
+	hovercraft.add_child(wash)
 
 func _make_suit_thrusters(camera: Camera3D) -> void:
 	suit_thrusters = Node3D.new()
@@ -227,6 +278,8 @@ func set_mode(value: String) -> void:
 	tool.visible = value == "foot"
 	hovercraft.visible = value == "hovercraft"
 	shuttle.visible = value == "shuttle"
+	if wash:
+		wash.emitting = false
 	suit_thrusters.visible = false
 
 func equip(value: String) -> void:
@@ -234,24 +287,62 @@ func equip(value: String) -> void:
 	drill.visible = "drill" in value
 	pick.visible = not drill.visible
 
-func swing() -> void:
-	impact = 1.0
+func swing(heavy := false) -> void:
+	swing_time = 0.0
+	swing_heavy = heavy
 
-func animate(delta: float, speed: float, grounded: bool, engine: float, hovercraft_distance: float) -> void:
-	impact = maxf(0.0, impact - delta * 3.7)
+# Rest, raised and struck poses for the hand tool, as (position, rotation) pairs.
+const REST_POS := Vector3(.30,-.24,-.49)
+const REST_ROT := Vector3(-.12,.13,-.07)
+const RAISED_POS := Vector3(.34,-.13,-.40)
+const RAISED_ROT := Vector3(.52,.26,-.20)
+const STRUCK_POS := Vector3(.25,-.30,-.66)
+const STRUCK_ROT := Vector3(-.98,-.10,.12)
+const STRIKE_TIME := .065
+const RECOVER_TIME := .30
+
+## charge (0..1) raises the tool while the mine button is held between strikes.
+func animate(delta: float, speed: float, grounded: bool, engine: float, hovercraft_distance: float, charge := 0.0) -> void:
+	swing_time += delta
 	walking_phase += delta * minf(speed, 8.0) * (1.65 if grounded else 0.16)
+	_charge = lerpf(_charge, charge, 1.0 - exp(-delta*9.0))
 	if tool.visible:
 		suit_thrusters.visible = engine > .01
-		var bob := minf(speed*.002, .015) if grounded else 0.0
-		var swing_arc := sin(impact * PI)
-		tool.position = Vector3(.30+cos(walking_phase)*bob, -.24+sin(walking_phase*2.0)*bob+.078*swing_arc, -.49-.14*swing_arc)
-		tool.rotation = Vector3(-.12-.72*swing_arc,.13-.24*swing_arc,-.07+.16*swing_arc)
+		var bob := minf(speed*.0026, .02) if grounded else 0.0
+		# Idle sway keeps the hand alive when the pilot stands still.
+		var breathe := sin(Time.get_ticks_msec()*.0017)*.004
+		var pos := REST_POS.lerp(RAISED_POS, _charge*.55)
+		var rot := REST_ROT.lerp(RAISED_ROT, _charge*.55)
+		if swing_time < STRIKE_TIME:
+			# A quick, eased slam from wherever the hand is.
+			var k := ease(swing_time/STRIKE_TIME, .35)
+			pos = pos.lerp(STRUCK_POS, k)
+			rot = rot.lerp(STRUCK_ROT*(1.15 if swing_heavy else 1.0), k)
+		elif swing_time < STRIKE_TIME + RECOVER_TIME:
+			# The recoil settles back with a small overshoot.
+			var k := (swing_time-STRIKE_TIME)/RECOVER_TIME
+			var settle := 1.0 - (1.0-k)*(1.0-k)*(1.0+2.2*k)
+			pos = STRUCK_POS.lerp(pos, settle)
+			rot = (STRUCK_ROT*(1.15 if swing_heavy else 1.0)).lerp(rot, settle)
+		tool.position = pos + Vector3(cos(walking_phase)*bob, sin(walking_phase*2.0)*bob + breathe, 0)
+		tool.rotation = rot + Vector3(0, 0, sin(walking_phase)*bob*1.6)
 		if drill.visible:
-			drill_bit.rotate_z(delta*(14.0 if impact > 0.0 else 1.0))
+			var spinning := swing_time < STRIKE_TIME + RECOVER_TIME or _charge > .2
+			drill_bit.rotate_z(delta*(26.0 if spinning else 1.2))
 	if hovercraft.visible:
 		for rotor in impellers:
-			rotor.rotate_y(delta*16.0 + hovercraft_distance*1.5)
+			rotor.rotate_y(delta*(16.0 + 30.0*engine) + hovercraft_distance*1.5)
+		_hover_time += delta
+		var target := Vector3(lean.x, 0, lean.y)
+		_lean_now = _lean_now.lerp(target, 1.0 - exp(-delta*6.0))
+		hovercraft.rotation = Vector3(_lean_now.x, 0, _lean_now.z)
+		# Lift fans never hold perfectly still; the hull floats on its cushion.
+		hovercraft.position.y = sin(_hover_time*2.3)*.035 + sin(_hover_time*3.7)*.012
+		wash.emitting = engine > .4
 	if shuttle.visible:
+		var target := Vector3(lean.x, 0, lean.y)
+		_lean_now = _lean_now.lerp(target, 1.0 - exp(-delta*4.0))
+		shuttle.rotation = Vector3(_lean_now.x, 0, _lean_now.z)
 		for plume in exhaust:
 			plume.visible = engine > .035
-			plume.scale.y = .26 + .74*engine
+			plume.scale.y = .26 + .74*engine*(1.0 + .08*sin(Time.get_ticks_msec()*.05))
