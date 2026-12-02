@@ -27,6 +27,7 @@ var survey_on := true
 var started := false
 var has_save := false
 var recovered_backup := false
+var station_introduction := false
 var chart_from_title := false
 var overview := false
 var menu_origin := "play"
@@ -84,6 +85,7 @@ func _ready() -> void:
 	ui.configure(economy, world)
 	ui.command.connect(_command)
 	if not saved.is_empty():
+		station_introduction = int(saved.get("version",1)) == 1
 		_load_state(saved)
 		has_save = true
 	_remember_routes()
@@ -110,6 +112,9 @@ func _resume() -> void:
 		_home()
 	else:
 		_play()
+		if station_introduction:
+			_notice("Your station is in orbit. Board the shuttle with F, then choose Fly home in the star chart.")
+	station_introduction = false
 	_save()
 
 func _home() -> void:
@@ -169,6 +174,12 @@ func _draw_chart() -> void:
 	_update_orbit()
 
 func _update_orbit() -> void:
+	if ui.screen == "title":
+		orbit.fov = 65.0
+		orbit.global_position = station.to_global(Vector3(16.0 + sin(yaw)*5.0,10.5,32.0))
+		orbit.look_at(station.global_position,station.deck_up())
+		orbit.look_at(station.global_position - orbit.global_basis.x*6.5,station.deck_up())
+		return
 	if ui.screen == "chart" and overview:
 		var view := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
 		var bounds := Rect2()
@@ -187,7 +198,7 @@ func _update_orbit() -> void:
 		orbit.global_transform = Transform3D(view, focus + view.z*distance)
 		ui.plot_labels(orbit)
 		return
-	orbit.fov = 62 if ui.screen == "title" else 46
+	orbit.fov = 46
 	var focus: Vector3 = world.center_of(selected)
 	var rad: float = world.radius_of(selected)
 	var eye := Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))

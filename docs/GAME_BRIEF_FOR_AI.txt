@@ -11,26 +11,38 @@ Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_
 
 SOLAR FRONTIER — DEFAULT EXPEDITION
 -----------------------------------
-The root project now boots solar/frontier.tscn. Choose Begin expedition to land on
-Vesper, or Original quarry to load the earlier game described below. The two games
-use separate saves. Solar Frontier has three mineable volumes in a single 3D space:
-Vesper (22 m radius, pink quartz and copper), Rime (17 m, cobalt and crystal), and
-Cinder (19 m, gold and deep solar prism). Their fields add together. Excavation
-reduces a world's gravity and the mass can be fully reclaimed.
+The root project boots solar/frontier.tscn. New expeditions start at a walkable orbital
+station. The launch console sends you to Vesper. Build station floors, walls, doors
+and windows in the two workshop bays. The shuttle can return to the berth manually
+or via the star chart. The station uses deck gravity and independent construction
+ownership. Planet breakup retires planetary structures and preserves the home base.
 
-solar/world generates terrain, ore geodes, collision meshes, the sky, and debris.
-solar/pilot implements radial walking, jet thrust and fuel, the crawler and the
-shuttle. solar/economy is the catalog, inventory, research and contract ledger.
-Eight ores support ten fabrication recipes, 28 research upgrades and eleven contracts.
-Press 7 to deploy a fabricated field bore. It drills actual terrain until full,
-obstructed or near the core. Collect its hopper with right click. Active bores,
-hopper loads and extraction depth persist alongside the world and inventory.
-solar/frontier.gd connects the title, orbital chart, kit placement and persistent
-expedition. Open Tab for the workbench, M for the chart, and F for the shuttle.
-The shipped campaign ends when the pilot claims the atlas, exposes the three
-cores and confirms each world's breakup from the shuttle. A finished voyage
-can be archived from the title to generate new geology. See GAMEPLAY_ROADMAP.md
-for the expedition's next proposed milestones. The smoke suite exercises both games.
+One seed generates Vesper, Rime, Cinder, Verdance and Aurelia. New expeditions vary
+their orbital coordinates, radii, craters, ore seams and geodes. The starting planet
+has a radius of 15–18 metres. Vesper opens immediately. Each following landing permit
+requires 50% of its predecessor's originally solid terrain to be excavated. The
+ledger uses actual density loss from all tools and machines. Both assisted travel and
+manual flight enforce permits. New saves carry a layout version, seed and inherited
+permits. V1 saves retain the previous generator coordinates/sizes, terrain bytes and
+previously visited worlds. Title → New expedition archives the active slot before
+generating a new system.
+
+The surface Skimrunner replaces the rover. At level 3 the pilot can fabricate it
+from materials available on Vesper or spend 800 credits. Its five terrain probes
+regulate clearance. Starting speed is 4.1 m/s and the cutter radius is 1.05 m. Eight
+hovercraft research nodes cover lift, acceleration, speed, cutting, reach and spoil
+handling. An old rover and its motion upgrades migrate on load. Only the shuttle
+leaves the planetary surface for interplanetary travel.
+
+solar/station owns the deck, collision and terminals. solar/pilot owns locomotion
+and docking. solar/world owns the five density fields, permit rule and procedural
+system. solar/economy owns 34 upgrades, 10 recipes, eight ores and 11 contracts.
+solar/ui/skill_map.gd lays out the connected research graph from catalog prerequisites.
+solar/console.gd handles menus and inspectors. solar/frontier.gd integrates the
+campaign, survey, building and save recovery. The atlas needs all five worlds and
+a prism. Confirming all five exposed-core breakups completes the campaign. The original
+quarry and its own saves remain accessible from the title. See GAMEPLAY_ROADMAP.md
+for the next playtest questions. The root smoke suite exercises both games.
 
 ORIGINAL QUARRY
 ===============

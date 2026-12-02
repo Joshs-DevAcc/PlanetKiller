@@ -1,23 +1,27 @@
 # Planet Killer
 
-**Solar Frontier** opens on the Vesper system. Start on a copper-colored planet with a survey pick, a fuel-limited jetpack and a shuttle. Fly to an ice world or a ringed volcanic body, cut tunnels that survive the return flight, and turn the proceeds into tools, research and an outpost. The endgame lets you evacuate and fracture each planet you have surveyed and cored.
+**Solar Frontier** begins aboard your orbital station, with Vesper in the observation window. Five destructible worlds share the system. Each new expedition generates its own routes, planet sizes, terrain and mineral deposits. The station stays in orbit as you reclaim the planets beneath it.
 
-![Solar Frontier in flight above Cinder](docs/solar/solar-flight.png)
+![The station deployment console overlooking Vesper](docs/solar/station-home.png)
 
 ### Your first expedition
 
-1. Choose **Begin expedition**. Hold the left mouse button over nearby rock to dig. Right-click a rock face to assay it. Open **Tab → Contracts** to claim the first sample payout.
-2. Use **Tab** to fabricate a better pick, sell ore or research an upgrade. Carry construction kits, select a piece with **3–6**, and click a deck edge to snap pieces together. Right-click a door to open it.
-3. Hold **Space** for jet thrust. Fuel returns on solid ground. **V** deploys a purchased or crafted rover. **F** deploys the shuttle under open sky. Steer manually or press **M**, select a world and plot an approach. Press **F** to land.
-4. Visit and sample all three worlds, recover a solar prism and claim the system atlas contract. Dig to within four metres of each core. In the shuttle, open its survey to confirm breakup. The survey shows exactly which terrain disappears. Finishing all three unlocks a fresh expedition with new geology.
+1. Choose **Begin at orbital station**. **Deploy to Vesper** lands you beside mineable rock. **Build on station** equips a floor kit. The bays on either side of the center aisle are yours to build in. Use **3–6** for floors, walls, doors and windows, **R** to rotate, and **E** to reclaim a piece.
+2. Mine with the left mouse button. Once you have eight units of ore, open **Tab → Contracts** for the first payout. **Workshop** fabricates items and **Market** buys or sells them. **F1** opens the controls.
+3. Select **Skill tree**. Drag to pan and scroll to zoom. Select a skill to read what it does, what it costs and which upgrades it needs. Use the purchase button to spend credits. More nodes appear along the branches as you research.
+4. Reach **level 3** to fabricate the **Skimrunner** from 20 basalt, 12 iron, 8 copper and 4 rose quartz, or buy it for **800 credits**. **V** deploys or stows it on the surface. Its light cutter and slow starting speed improve through a dedicated eight-skill branch.
+5. Excavate **50% of Vesper** to open Rime. The same rule takes you on to Cinder, Verdance and Aurelia. Your expedition measures the terrain actually removed by tools, charges and automatic bores. **M** shows what you have unlocked and how far away the next permit is.
+6. To leave a planet, stow the hovercraft and press **F** under open sky to board the shuttle. Open **M → Fly home to the station** to dock. Your construction and mining progress persist between visits.
 
-**M** opens the real 3D orbital survey. Drag a globe and scroll to zoom, or choose **System overview** to see the three worlds together. **N** toggles the compact altitude and excavation readout. **Esc** saves the expedition and returns to the title. Solar saves use a dedicated slot with a backup.
+![The hovercraft research branch with a skill selected](docs/solar/solar-research.png)
 
-### Automated extraction
+Older expeditions resume with their terrain and previous landing permits. An owned rover becomes a Skimrunner. Choose **New expedition** from the title to archive the current voyage and begin at the station with a freshly generated system.
 
-Fabricate an **Automatic bore** at the expedition desk, select **7**, then click exposed ground to set it down. Its cutter takes ore from the terrain while you play. Right-click the hopper to transfer what fits in your cargo. A full hopper stops the bore. Research improves its capacity and drilling interval. Up to six bores can work across the system. **E** reclaims a construction panel when you need to relocate it or open a way out.
+### Campaign and mining equipment
 
-The desk offers 28 research upgrades, 10 recipes, eight tradable materials and 11 contracts. Fabrication also offers a rover, and the exchange lets you buy it outright.
+The desk offers 34 research upgrades, 10 recipes, eight tradable materials and 11 contracts. Craft an **Automatic bore** and select **7** to place it on exposed ground. Right-click its hopper to collect ore. Up to six bores can work while you play.
+
+Visit and sample all five worlds, recover a solar prism and claim the atlas contract. Bore to within four metres of each core, evacuate and confirm breakup from the shuttle. The station survives the final breakup.
 
 ## Original quarry
 

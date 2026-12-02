@@ -2,18 +2,21 @@
 
 ## Solar Frontier
 
-The player first sees Vesper from orbit. Three landmarks can be identified without a map label: Vesper's rust-red sediment towers, Rime's blue-white ice fields and Cinder's tilted rings. Excavation exposes the cross-section of the same rock visible from orbit. The planetary shader projects stone grain across steep faces and cave ceilings. Depth-gated veins, hollow geodes and chipped crystal faces make a scanner reading something the player can follow with the pick.
+The station frames Vesper through the forward observation window. The amber center aisle leads from the berth to the deployment console. Workshop bays on either side take player-built rooms. Labels on the physical terminals match their menu actions. On the station screen, the first large button names the actual destination.
 
-![The new expedition title, captured in Godot](solar/solar-title.png)
-![Three destinations in the system overview](solar/solar-system.png)
+![Standing on the station deck](solar/station-deck.png)
 
-Shuttle engines, suit instruments and interactive terminals use mint light against dark metal. Warm amber marks working edges and paid upgrades. The orbital survey uses the live terrain meshes, including visible cuts and breakup debris. Press M, select a world and drag to inspect a different hemisphere.
+Five silhouettes and surface treatments distinguish destinations in orbit. Vesper has red sediment towers, Rime has bright ice fields, Cinder has tilted rings, Verdance has folded green mineral ridges, and Aurelia has gold dunes. The same meshes show cuts from the surface and the orbital survey.
 
-![Ringed Cinder in the orbital survey](solar/solar-survey.png)
+![The five-world star chart](solar/solar-system.png)
 
-The bore's illuminated crossbar is visible from the landing site. Mint shows it is running, amber indicates a full hopper, and red marks a stopped cutter. Floor-edge strips lead the eye toward framed windows and hinged doors.
+The Skimrunner's four ducted lift fans leave open space beneath the hull. Its shadow shows the gap to the ground. Progression preserves the vehicle silhouette while changing clearance, handling and cutter reach.
 
-![A constructed outpost and an automatic bore on Rime](solar/solar-outpost.png)
+![Skimrunner hovering on Vesper](solar/surface-hovercraft.png)
+
+The skill screen puts prerequisites and effects beside the selected node. Connected paths reveal the next upgrades after a purchase. The zoom controls and **Fit** button stay in place when the player pans between branches. The flight HUD shows a local prompt and a short navigation strip.
+
+![The hovercraft upgrade tree](solar/solar-research.png)
 
 ## Original quarry
 

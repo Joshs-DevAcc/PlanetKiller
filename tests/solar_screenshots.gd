@@ -13,17 +13,49 @@ func _capture() -> void:
 	load("res://solar/frontier.gd").use_saves = false
 	var game = load("res://solar/frontier.tscn").instantiate()
 	root.add_child(game)
+	# Fixed screenshot seed keeps art comparisons reproducible across machines.
+	game.world.regenerate(15731)
 	await shot(dest.path_join("solar-title.png"))
+	game._command("play","")
+	await shot(dest.path_join("station-home.png"))
+	game._command("close","")
+	for i in 24:
+		await physics_frame
+	await shot(dest.path_join("station-deck.png"))
+	game._command("home","")
 	game._open_chart()
 	await shot(dest.path_join("solar-system.png"))
 	game._command("close","")
-	game._play()
+	game._command("deploy","0")
 	for i in 24:
 		await physics_frame
 	await shot(dest.path_join("solar-surface.png"))
-	var pristine: Dictionary = game.snapshot()
+	# Stage a later pilot, then use the normal purchase, equip, and flight paths.
+	var career: Dictionary = game.economy.serialize()
+	career.level = 5
+	career.credits = 2800
+	game.economy.restore(career)
+	game.economy.perform("market","buy_hovercraft")
+	game.economy.perform("research","hover_skirt")
+	game.economy.perform("research","hover_splitter")
+	game.pilot.set_stats(game.economy)
+	game.pilot.engage_hovercraft()
+	for i in 60:
+		await physics_frame
+	await shot(dest.path_join("surface-hovercraft.png"))
+	game._desk("research")
+	game.ui._choose_group("Hovercraft")
+	game.ui.tree_map.show_all(true)
+	game.ui.tree_map.see_skill("hover_gimbal")
+	game.ui.tree_map.fit_map()
+	await shot(dest.path_join("solar-research.png"))
+	game._command("close","")
+	game.pilot.engage_hovercraft()
+	game.world.mine(0,game.world.center_of(0),game.world.radius_of(0)*0.85)
+	game.world.mine(1,game.world.center_of(1),game.world.radius_of(1)*0.85)
+	var fixture: Dictionary = game.snapshot()
 	await field_site(game, dest.path_join("solar-outpost.png"))
-	game._load_state(pristine)
+	game._load_state(fixture)
 	game._play()
 	for i in 3:
 		await physics_frame
@@ -35,8 +67,6 @@ func _capture() -> void:
 	while game.pilot.transfer_active():
 		await physics_frame
 	await shot(dest.path_join("solar-flight.png"))
-	game._desk("research")
-	await shot(dest.path_join("solar-research.png"))
 	quit()
 
 func field_site(game, path: String) -> void:

@@ -2,22 +2,24 @@
 
 ## Solar Frontier expedition
 
-The playable campaign starts with a pick, a jetpack and a shuttle. Mining, charges and rover cuts change the same finite terrain that the pilot sees in orbit. Ore trades pay for research, while fabrication consumes the actual cargo. The first decision is whether to sell the copper you just found or keep it for a charge or a crawler. Contracts pay once for milestones and specimen discoveries.
+The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route to Cinder, Verdance and Aurelia. Each fresh save generates a different layout and geology.
 
-Survey all three bodies, recover a solar prism and claim the atlas contract. Then bore to each core. From the shuttle, the pilot can review a world and confirm its permanent breakup. Remaining rock and outposts disappear, gravity from that body ends, and its debris is visible from the other planets. After the third breakup the player can archive that expedition and start another with a new geological seed.
+The Skimrunner is a level-3 investment. Its starting cutter is weaker than the pick and its starting speed is below walking speed. A player can invest in lift and speed for broken ground, or in cut radius and spoil discharge for sustained excavation. The branches meet at the Resonance array. Only the shuttle handles station visits and interplanetary flight.
 
-Fabricate a field bore and place it above a deposit. While you work elsewhere in the system its hopper fills with ore it actually removes. Collecting it creates a reason to revisit an old site. Capacity and cycle-time research change how often a trip pays off. The starting bore holds 16 units and cuts every 3.6 seconds. At full research it holds 52 and cuts every 1.6 seconds.
+Claim the atlas after visiting and sampling all five worlds and finding a prism. From the shuttle, confirm breakup of each exposed core. The station and its editable workshop bays survive. A player can archive a voyage and generate a fresh system from the title.
+
+An automatic bore holds 16 units and cuts every 3.6 seconds. At full research it holds 52 and cuts every 1.6 seconds. Returning to collect a full hopper gives the player a reason to revisit a previous site.
 
 ## Features to develop after this expedition
 
 - **A hanging iron shelf on Vesper.** Let players identify two load-bearing feet, cut them in either order and watch the shelf fall into an open chamber. The exposed seam gives a reason to plan a cut. Start with one authored shelf and verify a save made while it is falling.
-- **Freight routes and an orbital foundry.** Give the rover a cargo socket, let players mark a pickup bay, and have a hauler deliver mined material to a real stockpile. A refinery could turn low-value basalt into window glass while the pilot drills on Rime. Show input, output and storage limits on the machine.
-- **A different mining problem on each world.** On Rime, tether ice slabs before cutting them free in weak gravity. On Cinder, scan for a cooling vent and park the rover inside its shadow before starting a long bore. Telegraph the hazard with blue fractures or glowing vents.
+- **Freight routes and an orbital foundry.** Give the hovercraft a cargo socket, let players mark a pickup bay, and have a hauler deliver mined material to a real stockpile. A refinery could turn low-value basalt into window glass while the pilot drills on Rime. Show input, output and storage limits on the machine.
+- **A different mining problem on each world.** On Rime, tether ice slabs before cutting them free in weak gravity. On Cinder, scan for a cooling vent and park the hovercraft inside its shadow before starting a long bore. Telegraph the hazard with blue fractures or glowing vents.
 - **Salvage after breakup.** Fly through the debris to tow a rare core fragment home. Make a heavier fragment harder to brake with. Let the player mount their best specimen at their next base alongside a record of the old planet.
 - **Expedition prestige with a meaningful choice.** Let a returning pilot keep one tool schematic, one specimen or one surveyed landing coordinate. Pair the choice with a new body modifier and a different starting route.
 - **A second ship class with a job.** A gantry barge could deploy a surface drill from orbit and lift a loaded rover. Give it a third-person approach camera and a timed cooling cycle so the light shuttle continues to be the better scouting craft.
 
-For the first human playtest, watch whether a new player can claim the first contract, build a door and land on Rime unaided. Time the first drill and first breakup before setting a campaign-length target.
+For the first human playtest, watch whether a new player can identify the deploy button, return to their station, and explain which node will improve the Skimrunner. Time the first vehicle purchase and the 50% Vesper permit across several seeds. Use those observations to tune the unlock cost and pace.
 
 ## Original quarry campaign
 
