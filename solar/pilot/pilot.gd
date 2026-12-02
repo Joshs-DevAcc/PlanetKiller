@@ -166,26 +166,66 @@ func _reset_camera() -> void:
 		camera.position = Vector3(0,1.7,5.8)
 		camera.rotation = Vector3(-.12,0,0)
 
-func land_at(i: int) -> void:
+func land_at(i: int) -> bool:
 	if _system == null or i < 0 or i > 2:
-		return
+		return false
 	if _system.has_method("is_fractured") and _system.call("is_fractured",i):
 		notice.emit("Only debris remains here. Choose an intact landing site.")
-		return
+		return false
+	if _system.has_method("progress") and float(_system.call("progress",i)) >= 1.0:
+		notice.emit("The survey finds no ground left for a landing.")
+		return false
 	var new_center: Vector3 = _system.call("center_of",i)
 	var up := START_UP.normalized()
-	if _system != null and mode == "shuttle" and global_position.distance_squared_to(new_center) > .05:
+	if mode == "shuttle" and global_position.distance_squared_to(new_center) > .05:
 		up = (global_position - new_center).normalized()
+	var surface: Variant = _landing_site(i, new_center, up)
+	if surface == null:
+		notice.emit("No stable footing in the survey. The shuttle stays in flight.")
+		return false
+	up = (Vector3(surface) - new_center).normalized()
 	var other_center: Vector3 = _system.call("center_of", (i+1)%3)
-	var surface: Vector3 = _system.call("surface_point",i,up)
 	body_id = i
 	_cancel_transfer()
 	_pitch = -.57
 	basis = _heading(up,other_center-new_center)
-	global_position = surface + up*(BOOTS+.22)
+	global_position = Vector3(surface) + up*(BOOTS+.22)
 	up_direction = up
 	velocity = Vector3.ZERO
 	_change_mode("foot")
+	return true
+
+func _landing_site(id: int, center: Vector3, preferred: Vector3) -> Variant:
+	# A radial ray can pass straight down a mine and hit the far hemisphere.
+	# Survey the lip first, expanding to the rest of the body if it is hollow.
+	var radius := float(_system.call("radius_of",id))
+	var frame := _heading(preferred, Vector3.FORWARD)
+	var lower_site: Variant = null
+	for angle: float in [0.0, 0.10, 0.24, 0.48, 0.82, 1.2, 1.65, 2.12, 2.65, PI]:
+		var samples := 1 if angle == 0.0 or is_equal_approx(angle,PI) else 12
+		for index in samples:
+			var phi := TAU*index/samples
+			var tangent := frame.x*cos(phi) + frame.z*sin(phi)
+			var direction := (preferred*cos(angle) + tangent*sin(angle)).normalized()
+			var surface: Vector3 = _system.call("surface_point",id,direction)
+			var height := (surface-center).dot(direction)
+			if height < 0.9:
+				continue
+			# Two feet need a ledge. Reject lips with a drop or a steep face.
+			var stable := true
+			var feet := _heading(direction,tangent)
+			for step: Vector3 in [feet.x, -feet.x, feet.z, -feet.z]:
+				var probe := (direction + step*(0.40/height)).normalized()
+				var neighbour: Vector3 = _system.call("surface_point",id,probe)
+				if absf((neighbour-center).dot(probe) - height) > 0.48:
+					stable = false
+					break
+			if stable:
+				if height >= radius*0.64:
+					return surface
+				if lower_site == null:
+					lower_site = surface
+	return lower_site
 
 func launch_shuttle() -> bool:
 	if _system == null or mode == "shuttle":
@@ -238,12 +278,9 @@ func _toggle_flight() -> void:
 	if altitude() > float(_system.call("radius_of",body_id))*.9 + 14.0:
 		notice.emit("Approach a planet or plot a route in the atlas to land.")
 		return
-	if _system.has_method("is_fractured") and _system.call("is_fractured",body_id):
-		notice.emit("Debris field. Choose an intact planet to land.")
-		return
 	var label: String = _system.call("body_name", body_id)
-	land_at(body_id)
-	notice.emit("Touchdown on %s." % label)
+	if land_at(body_id):
+		notice.emit("Touchdown on %s." % label)
 
 func dispatch_to(i: int) -> bool:
 	if _system == null or mode != "shuttle" or i < 0 or i > 2 or transfer_active():

@@ -49,7 +49,9 @@ func _build_bodies() -> void:
 		terrain.name = NAMES[i]
 		terrain.position = CENTERS[i]
 		add_child(terrain)
+		var start_ms := Time.get_ticks_msec()
 		terrain.build(i, RADII[i], expedition_seed)
+		print("Planet generated in %d ms (%s)" % [Time.get_ticks_msec() - start_ms, NAMES[i]])
 		bodies.append(terrain)
 		_decorate(i)
 		var field := Node3D.new()
@@ -140,6 +142,8 @@ func fracture(i: int) -> bool:
 	decorations[i].hide()
 	if debris[i].get_child_count() == 0:
 		_fragments(i)
+	debris[i].set_meta("age",0.0)
+	_drift(i,0.0)
 	debris[i].show()
 	return true
 
@@ -166,6 +170,8 @@ func restore(data: Dictionary) -> void:
 			continue
 		if bool(entry.get("fractured",false)):
 			fracture(i)
+			debris[i].set_meta("age",5.0)
+			_drift(i,0.0)
 			continue
 		# Repeated restores may switch slots while a system is still alive.
 		if fractures[i]:
@@ -348,12 +354,26 @@ func _fragments(i: int) -> void:
 		shard.scale = Vector3(size_factor,size_factor*rng.randf_range(0.65,1.8),size_factor*rng.randf_range(0.65,1.65))
 		shard.rotation = Vector3(rng.randf()*TAU,rng.randf()*TAU,rng.randf()*TAU)
 		var direction := Vector3(rng.randfn(),rng.randfn()*0.55,rng.randfn()).normalized()
-		shard.position = direction*r*rng.randf_range(0.31,1.15)
+		shard.set_meta("origin",direction*r*rng.randf_range(0.20,0.89))
+		shard.set_meta("drift",direction*r*rng.randf_range(0.25,0.82))
+		shard.set_meta("axis",Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized())
+		shard.set_meta("rate",rng.randf_range(0.06,0.31))
 		debris[i].add_child(shard)
+
+
+func _drift(i: int, delta: float) -> void:
+	var field := debris[i]
+	var age := float(field.get_meta("age",0.0))+delta
+	field.set_meta("age",age)
+	var separation := 1.0-exp(-minf(age,12.0)*1.5)
+	field.rotate_y(delta*0.035)
+	for shard: Node3D in field.get_children():
+		shard.position = Vector3(shard.get_meta("origin")) + Vector3(shard.get_meta("drift"))*separation
+		shard.rotate(shard.get_meta("axis"),float(shard.get_meta("rate"))*delta)
 
 
 func _process(delta: float) -> void:
 	for i in debris.size():
 		if fractures[i]:
-			debris[i].rotate_y(delta*0.035)
+			_drift(i,delta)
 
