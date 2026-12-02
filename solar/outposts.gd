@@ -21,8 +21,9 @@ func _ready() -> void:
 	var ghost := _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	preview.material_override = ghost
-	preview.mesh = BoxMesh.new()
+	var ghost_mesh := BoxMesh.new()
+	ghost_mesh.material = ghost
+	preview.mesh = ghost_mesh
 	preview.visible = false
 	add_child(preview)
 
@@ -127,8 +128,8 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material, solid := tr
 	var part := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
+	mesh.material = mat
 	part.mesh = mesh
-	part.material_override = mat
 	parent.add_child(part)
 	part.position = at
 	if solid:

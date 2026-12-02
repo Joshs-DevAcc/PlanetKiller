@@ -13,7 +13,17 @@ const GlobeChecks := preload("res://tests/globe_checks.gd")
 
 
 func _initialize() -> void:
+	# Godot 4.3's dummy renderer queries a freed mesh RID at scene teardown.
+	# Release the visual at tree exit, after all the live mesh and physics checks.
+	var version := Engine.get_version_info()
+	if DisplayServer.get_name() == "headless" and version.major == 4 and version.minor == 3:
+		node_added.connect(_prepare_dummy_mesh)
 	_run.call_deferred()
+
+
+func _prepare_dummy_mesh(node: Node) -> void:
+	if node is MeshInstance3D and not node.tree_exiting.is_connected(node.set_mesh.bind(null)):
+		node.tree_exiting.connect(node.set_mesh.bind(null), CONNECT_ONE_SHOT)
 
 
 func _run() -> void:

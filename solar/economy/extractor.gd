@@ -110,8 +110,8 @@ func _box(parent: Node3D, dimensions: Vector3, at: Vector3, mat: Material) -> Me
 	var mesh := BoxMesh.new()
 	mesh.size = dimensions
 	var part := MeshInstance3D.new()
+	mesh.material = mat
 	part.mesh = mesh
-	part.material_override = mat
 	part.position = at
 	parent.add_child(part)
 	return part
@@ -124,8 +124,8 @@ func _cylinder(parent: Node3D, top: float, bottom: float, height: float, at: Vec
 	mesh.radial_segments = 10
 	mesh.rings = 1
 	var part := MeshInstance3D.new()
+	mesh.material = mat
 	part.mesh = mesh
-	part.material_override = mat
 	part.position = at
 	parent.add_child(part)
 
@@ -144,13 +144,14 @@ func _capacity() -> int:
 	return int(_economy.stat("bore_capacity"))
 
 func _status(site: Dictionary) -> void:
-	var lamp: MeshInstance3D = site.lamp
+	var indicator: BoxMesh = site.lamp.mesh
+	var tint := _running
 	if not site.stop.is_empty():
-		lamp.material_override = _stopped
+		tint = _stopped
 	elif _count(site.hopper) >= _capacity():
-		lamp.material_override = _full
-	else:
-		lamp.material_override = _running
+		tint = _full
+	if indicator.material != tint:
+		indicator.material = tint
 
 func _physics_process(delta: float) -> void:
 	if not _active or _world == null:
