@@ -1,0 +1,109 @@
+extends RefCounted
+## Actual controls, connected dependencies, view persistence and route affordances.
+const Console = preload("res://solar/console.gd")
+const Progress = preload("res://solar/economy/progression.gd")
+
+class RouteFixture extends RefCounted:
+	var excavation := 0.25
+	func body_count() -> int: return 5
+	func body_name(i: int) -> String: return ["Vesper","Rime","Cinder","Lumen","Morrow"][i]
+	func is_fractured(_i: int) -> bool: return false
+	func can_land(i: int) -> bool: return i==0 or (i==1 and excavation>=0.50)
+	func geology(_i: int) -> String: return "Copper shelves"
+	func unlock_hint(_i: int) -> String: return "Excavate 50%% of Vesper. Current excavation %d%%." % roundi(excavation*100.0)
+	func progress(i: int) -> float: return excavation if i==0 else 0.0
+
+static func run(tree: SceneTree, check: Callable) -> bool:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1120,680)
+	tree.root.add_child(viewport)
+	var ui := Console.new()
+	viewport.add_child(ui)
+	var eco := Progress.new()
+	eco.credits = 400
+	var planets := RouteFixture.new()
+	ui.configure(eco,planets)
+	var actions: Array = []
+	ui.command.connect(func(action: String,arg: String):
+		actions.append([action,arg])
+		if action == "perform":
+			eco.perform(ui.tab,arg)
+			ui.desk(ui.tab,true)
+	)
+	ui.station_home()
+	var launch := _button(ui,"Deploy to Vesper")
+	var build := _button(ui,"Build on station")
+	if build: build.pressed.emit()
+	check.call(launch != null and actions.has(["build",""]), "the station separates planet deployment from equipping construction")
+	if launch:
+		launch.pressed.emit()
+	check.call(actions.has(["deploy","0"]), "the prominent station action deploys to the first world")
+	ui.chart(1,false,false,"",false,false,false,true)
+	check.call(_button(ui,"Deploy to Rime") == null and _label_contains(ui,"25%"),"a locked chart destination explains actual excavation and hides deployment")
+	planets.excavation=0.50
+	ui.chart(1,false,false,"",false,false,false,true)
+	check.call(_button(ui,"Deploy to Rime") != null,"the chart enables the route at exactly half excavation")
+	ui.desk("research")
+	await tree.process_frame
+	await tree.process_frame
+	var graph = ui.tree_map
+	check.call(graph.centers.has("edge") and graph.centers.has("handle") and not graph.centers.has("harmonics"),"the initial skill graph shows the first fork and keeps later tiers folded")
+	var initial: int = eco.credits
+	_click_graph(graph,"handle")
+	var locked := _button(ui,"Research for %d cr" % ui.Catalog.RESEARCH.handle.cost)
+	check.call(ui.chosen_skill=="handle" and eco.credits==initial and locked != null and locked.disabled,"clicking a skill inspects its cost and unmet requirements without spending")
+	var point: Vector2 = graph.size * Vector2(0.32,0.78)
+	var map_point: Vector2 = (point-graph.translation)/graph.scale_factor
+	graph.zoom_at(point,1.3)
+	check.call(((point-graph.translation)/graph.scale_factor).is_equal_approx(map_point),"skill-map zoom keeps the point under the cursor stationary")
+	var old: Vector2 = graph.translation
+	_mouse(graph,Vector2(12,12),true)
+	var motion := InputEventMouseMotion.new()
+	motion.position=Vector2(32,24)
+	motion.relative=Vector2(20,12)
+	graph._gui_input(motion)
+	_mouse(graph,motion.position,false)
+	check.call(graph.translation.is_equal_approx(old+motion.relative),"dragging the skill map pans its connected nodes")
+	_click_graph(graph,"edge")
+	var view: Dictionary = graph.get_view_state()
+	var price: int = ui.Catalog.RESEARCH.edge.cost
+	var purchase := _button(ui,"Research for %d cr" % price)
+	if purchase: purchase.pressed.emit()
+	await tree.process_frame
+	check.call(eco.credits==initial-price and ui.tree_map.rows["edge"].action=="Installed" and ui.tree_map.centers.has("harmonics"),"explicit research purchase pays once and unfolds the next fork")
+	check.call(ui.chosen_skill=="edge" and is_equal_approx(ui.tree_map.scale_factor, view.scale) and ui.tree_map.translation.is_equal_approx(view.translation),"purchasing retains the selected skill and viewing position")
+	_button(ui,"Hovercraft").pressed.emit()
+	check.call(ui.tree_map.group=="Hovercraft" and ui.tree_map.centers.has("hover_skirt"),"the hovercraft has a directly selectable dedicated skill graph")
+	ui.tree_map.show_all(true)
+	check.call(ui.tree_map.centers.size()>=5,"preview reveals the later hovercraft skills before purchase")
+	ui.desk("market")
+	check.call(_button(ui,"Buy supplies")!=null and _button(ui,"Sell cargo")!=null,"the market separates selling cargo from purchasing stock")
+	ui.help()
+	check.call(_label_contains(ui,"hovercraft") and _button(ui,"Back")!=null,"the pilot handbook explains vehicle controls and offers a return action")
+	viewport.queue_free()
+	await tree.process_frame
+	return true
+
+static func _mouse(graph: Control, at: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.position=at
+	e.pressed=down
+	graph._gui_input(e)
+
+static func _click_graph(graph, id: String) -> void:
+	var pos: Vector2 = graph.translation + Vector2(graph.centers[id])*graph.scale_factor
+	_mouse(graph,pos,true)
+	_mouse(graph,pos,false)
+
+static func _button(parent: Node, caption: String) -> Button:
+	for node in parent.find_children("*","Button",true,false):
+		if node.text==caption:
+			return node
+	return null
+
+static func _label_contains(parent: Node, fragment: String) -> bool:
+	for node in parent.find_children("*","Label",true,false):
+		if fragment in node.text:
+			return true
+	return false
