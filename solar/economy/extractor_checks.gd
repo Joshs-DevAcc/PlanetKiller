@@ -77,6 +77,8 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(rigs.serialize().is_empty() and state.items.get("extractor",0) == 2, "emptying and retrieving a finished bore returns a reusable kit")
 	var landing := world.surface_point(1, up)
 	rigs.set_active(false)
+	check.call(not rigs.deploy(landing,1),"an automatic bore cannot excavate a locked destination")
+	world.inherit_landing(1)
 	placed = rigs.deploy(landing,1)
 	check.call(placed, "a recovered rig can prospect another planet")
 	if placed:

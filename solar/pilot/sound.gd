@@ -48,7 +48,7 @@ func power(amount: float, mode: String) -> void:
 			_motor.stop()
 		return
 	_motor.volume_db = lerpf(-28,-15,amount)
-	var base := .85 if mode == "rover" else 1.3 if mode == "foot" else .67
+	var base := .85 if mode == "hovercraft" else 1.3 if mode == "foot" else .67
 	_motor.pitch_scale = base + amount*.31
 	if not _motor.playing:
 		_motor.play()

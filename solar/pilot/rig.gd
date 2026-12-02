@@ -2,12 +2,12 @@ extends Node3D
 ## Flight hardware is built in local coordinates with the nose facing -Z.
 
 var tool: Node3D
-var rover: Node3D
+var hovercraft: Node3D
 var shuttle: Node3D
 var pick: Node3D
 var drill: Node3D
 var drill_bit: Node3D
-var wheels: Array[Node3D] = []
+var impellers: Array[Node3D] = []
 var exhaust: Array[MeshInstance3D] = []
 var suit_thrusters: Node3D
 var bronze: StandardMaterial3D
@@ -35,10 +35,10 @@ func build(camera: Camera3D) -> void:
 	camera.add_child(tool)
 	_make_tools()
 	_make_suit_thrusters(camera)
-	rover = Node3D.new()
-	rover.name = "AxleSurveyRover"
-	add_child(rover)
-	_make_rover()
+	hovercraft = Node3D.new()
+	hovercraft.name = "Skimrunner"
+	add_child(hovercraft)
+	_make_hovercraft()
 	shuttle = Node3D.new()
 	shuttle.name = "KestrelShuttle"
 	add_child(shuttle)
@@ -146,42 +146,44 @@ func _make_tools() -> void:
 		_strut(drill_bit,Vector3(0,0,-.231-i*.036),Vector3(0,0,-.251-i*.036),radius,radius*.73,graphite,7)
 	equip("pick")
 
-func _make_rover() -> void:
-	_shell(rover, Vector3(0,-.14,0), [Vector3(.41,.1,-1.57),Vector3(.78,.28,-1.03),Vector3(.79,.32,.96),Vector3(.58,.21,1.45)], bronze)
-	_shell(rover, Vector3(0,.11,.03), [Vector3(.45,.04,-.9),Vector3(.59,.33,-.23),Vector3(.58,.36,.39),Vector3(.51,.13,.77)], glass)
-	_box(rover, Vector3(0,.47,.13), Vector3(1.00,.083,.64), enamel)
+func _make_hovercraft() -> void:
+	# A low split-nose skiff with four horizontal, powered ducted fans.
+	_shell(hovercraft,Vector3.ZERO,[Vector3(.18,.11,-1.43),Vector3(.52,.23,-.60),Vector3(.60,.28,.80),Vector3(.51,.19,1.29)],bronze)
+	_shell(hovercraft,Vector3(0,.18,-.06),[Vector3(.23,.04,-.74),Vector3(.40,.29,-.04),Vector3(.40,.30,.49),Vector3(.31,.09,.82)],glass)
+	_box(hovercraft,Vector3(0,.45,.31),Vector3(.47,.055,.46),enamel)
 	for side in [-1.0,1.0]:
-		for z in [-.89,.9]:
-			var wheel := Node3D.new()
-			rover.add_child(wheel)
-			wheel.position = Vector3(side*.81,-.46,z)
-			wheels.append(wheel)
-			var axle: Vector3 = Vector3.RIGHT*side
-			_strut(wheel,-axle*.14,axle*.16,.4,.4,graphite,16)
-			_strut(wheel,axle*.16,axle*.19,.255,.24,steel,10)
-			_strut(wheel,axle*.19,axle*.2,.125,.125,bronze,8)
-			for i in range(8):
-				var theta := i*TAU/8.0
-				var tire_tread := _box(wheel,Vector3(0,cos(theta)*.395,sin(theta)*.395), Vector3(.33,.033,.1),graphite)
-				tire_tread.rotation.x = theta
-			_strut(rover,Vector3(side*.39,-.13,z*.55),wheel.position,.058,.045,steel)
-		_strut(rover,Vector3(side*.63,.04,-1.01),Vector3(side*.55,.46,-.21),.037,.037,enamel)
-		_strut(rover,Vector3(side*.55,.46,.43),Vector3(side*.64,.03,.95),.037,.037,enamel)
-		_box(rover,Vector3(side*.45,.00,-1.45),Vector3(.21,.095,.05),warm)
-		_box(rover,Vector3(side*.52,-.03,1.39),Vector3(.14,.09,.038),turquoise)
-		_strut(rover,Vector3(side*.29,-.19,-1.42),Vector3(side*.29,-.19,-1.95),.19,.01,steel,7)
-	_box(rover, Vector3(0,.15,1.05), Vector3(.84,.19,.38), graphite)
-	for side in [-1.0,1.0]:
-		_box(rover,Vector3(side*.27,.24,1.05),Vector3(.057,.037,.4),steel)
-		_strut(rover,Vector3(side*.4,-.25,1.38),Vector3(side*.4,-.34,1.50),.041,.041,steel)
-	_strut(rover,Vector3(-.52,-.34,1.50),Vector3(.52,-.34,1.50),.049,.049,graphite)
-	_box(rover,Vector3(0,-.115,1.455),Vector3(.58,.19,.027),graphite)
-	for i in range(7):
-		_box(rover,Vector3(-.225+i*.075,-.115,1.48),Vector3(.028,.137,.022),steel)
-	var mast_base := Vector3(.51,.05,1.12)
-	var mast_top := mast_base+Vector3(.05,.56,0)
-	_strut(rover,mast_base,mast_top,.026,.014,graphite)
-	_strut(rover,mast_top,mast_top+Vector3(0,.067,0),.025,.014,turquoise)
+		for z in [-.78,.79]:
+			var hub := Vector3(side*.91,-.08,z)
+			_strut(hovercraft,Vector3(side*.36,-.05,z*.63),hub,.073,.095,steel)
+			var duct := TorusMesh.new()
+			duct.inner_radius = .29
+			duct.outer_radius = .46
+			duct.rings = 24
+			duct.ring_segments = 8
+			_part(hovercraft,duct,hub,graphite)
+			var lip := TorusMesh.new()
+			lip.inner_radius = .345
+			lip.outer_radius = .37
+			lip.rings = 24
+			lip.ring_segments = 6
+			_part(hovercraft,lip,hub+Vector3.UP*.07,turquoise)
+			var rotor := Node3D.new()
+			hovercraft.add_child(rotor)
+			rotor.position = hub
+			impellers.append(rotor)
+			for blade_index in 4:
+				var angle := blade_index * TAU/4.0
+				var blade := _box(rotor,Vector3(.17,0,0).rotated(Vector3.UP,angle),Vector3(.27,.025,.09),steel)
+				blade.rotation.y = angle
+			_strut(hovercraft,hub-Vector3.UP*.055,hub+Vector3.UP*.078,.082,.094,bronze,12)
+			_strut(hovercraft,hub-Vector3.UP*.09,hub-Vector3.UP*.38,.20,.08,exhaust_material,12)
+		_strut(hovercraft,Vector3(side*.46,-.04,-1.10),Vector3(side*.33,-.06,-1.54),.10,.025,steel,7)
+		_box(hovercraft,Vector3(side*.32,.01,1.27),Vector3(.17,.045,.052),warm)
+		var fin := _shell(hovercraft,Vector3(side*.48,.14,.88),[Vector3(.045,.08,-.22),Vector3(.05,.27,.30),Vector3(.045,.17,.41)],enamel)
+		fin.rotation.z = -side*.33
+	_box(hovercraft,Vector3(0,.12,1.12),Vector3(.64,.10,.26),graphite)
+	for strip in 4:
+		_box(hovercraft,Vector3(-.22+.145*strip,.18,1.12),Vector3(.045,.03,.25),steel)
 
 func _make_suit_thrusters(camera: Camera3D) -> void:
 	suit_thrusters = Node3D.new()
@@ -223,7 +225,7 @@ func _make_shuttle() -> void:
 
 func set_mode(value: String) -> void:
 	tool.visible = value == "foot"
-	rover.visible = value == "rover"
+	hovercraft.visible = value == "hovercraft"
 	shuttle.visible = value == "shuttle"
 	suit_thrusters.visible = false
 
@@ -235,7 +237,7 @@ func equip(value: String) -> void:
 func swing() -> void:
 	impact = 1.0
 
-func animate(delta: float, speed: float, grounded: bool, engine: float, rover_distance: float) -> void:
+func animate(delta: float, speed: float, grounded: bool, engine: float, hovercraft_distance: float) -> void:
 	impact = maxf(0.0, impact - delta * 3.7)
 	walking_phase += delta * minf(speed, 8.0) * (1.65 if grounded else 0.16)
 	if tool.visible:
@@ -246,9 +248,9 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, rover_di
 		tool.rotation = Vector3(-.12-.72*swing_arc,.13-.24*swing_arc,-.07+.16*swing_arc)
 		if drill.visible:
 			drill_bit.rotate_z(delta*(14.0 if impact > 0.0 else 1.0))
-	if rover.visible:
-		for wheel in wheels:
-			wheel.rotate_x(-rover_distance/.40)
+	if hovercraft.visible:
+		for rotor in impellers:
+			rotor.rotate_y(delta*16.0 + hovercraft_distance*1.5)
 	if shuttle.visible:
 		for plume in exhaust:
 			plume.visible = engine > .035

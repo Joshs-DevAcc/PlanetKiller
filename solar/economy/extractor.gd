@@ -35,7 +35,7 @@ func set_active(value: bool) -> void:
 	set_physics_process(value)
 
 func deploy(pos: Vector3, body: int) -> bool:
-	if _world == null or not pos.is_finite() or body < 0 or body > 2 or _world.is_fractured(body):
+	if _world == null or not pos.is_finite() or body < 0 or body >= _world.body_count() or _world.is_fractured(body) or not _world.can_land(body):
 		return false
 	if _sites.size() >= MAX_RIGS or _economy.items.get("extractor", 0) < 1:
 		return false
@@ -258,7 +258,7 @@ func restore(data: Array) -> void:
 			continue
 		var body := int(entry.get("body", -1))
 		var pos: Vector3 = entry.pos
-		if body < 0 or body > 2 or not pos.is_finite() or _world.is_fractured(body):
+		if body < 0 or body >= _world.body_count() or not pos.is_finite() or _world.is_fractured(body):
 			continue
 		if absf(pos.distance_to(_world.center_of(body)) - _world.radius_of(body)) > 4.5:
 			continue

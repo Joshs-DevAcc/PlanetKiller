@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## One inertial body for EVA, a deployable mining rover, and a short-range shuttle.
+## One inertial body for EVA, a terrain-following hovercraft, and a short-range shuttle.
 
 signal primary_pressed
 signal secondary_pressed
@@ -21,6 +21,11 @@ var active := false
 
 var _system: Node3D
 var _economy: Object
+var _station: Node3D
+var _on_station := false
+var _suit_ceiling_message := false
+var _last_denied := -1
+const STATION_ROUTE := -2
 var _rig
 var _sound
 var _collider: CollisionShape3D
@@ -30,8 +35,8 @@ var _cooldown := 0.0
 var _jump_held := false
 var _jump_started := 0.0
 var _engine := 0.0
-var _rover_speed := 0.0
-var _rover_available := false
+var _hover_speed := 0.0
+var _hover_available := false
 var _jet_bonus := 0.0
 var _drive_bonus := 0.0
 var _travel_time := 0.0
@@ -69,8 +74,34 @@ func _ready() -> void:
 	add_child(_sound)
 	_reset_camera()
 
+func set_station(station: Node3D) -> void:
+	_station = station
+
+func at_station() -> bool:
+	return _on_station
+
+func dock_station() -> bool:
+	if not is_instance_valid(_station):
+		return false
+	_cancel_transfer()
+	_on_station = true
+	body_id = 0
+	fuel = 100.0
+	_pitch = -0.08
+	global_transform = _station.call("spawn_transform")
+	velocity = Vector3.ZERO
+	up_direction = _station.call("up_axis")
+	_change_mode("foot")
+	return true
+
+func deploy_from_station(i: int) -> bool:
+	if not _on_station:
+		return false
+	return land_at(i)
+
 func configure(system: Node3D) -> void:
 	_system = system
+	_on_station = false
 	mode = "foot"
 	fuel = 100.0
 	_cooldown = 0.0
@@ -80,12 +111,12 @@ func configure(system: Node3D) -> void:
 func set_stats(progression: Object) -> void:
 	_economy = progression
 	if progression != null:
-		set_gear(str(progression.call("tool_id")), 0.0, 0.0, bool(progression.call("has_vehicle","rover")))
+		set_gear(str(progression.call("tool_id")), 0.0, 0.0, bool(progression.call("has_vehicle","hovercraft")))
 
-func set_gear(tool_id: String, jet_bonus: float = 0.0, drive_bonus: float = 0.0, rover_unlocked: bool = false) -> void:
+func set_gear(tool_id: String, jet_bonus: float = 0.0, drive_bonus: float = 0.0, hover_unlocked: bool = false) -> void:
 	_jet_bonus = jet_bonus
 	_drive_bonus = drive_bonus
-	_rover_available = rover_unlocked
+	_hover_available = hover_unlocked
 	if _rig:
 		_rig.equip(tool_id)
 
@@ -113,9 +144,11 @@ func altitude() -> float:
 	return global_position.distance_to(_system.call("center_of",body_id)) - float(_system.call("radius_of",body_id))
 
 func transfer_active() -> bool:
-	return _travel_body >= 0
+	return _travel_body != -1
 
 func _outward() -> Vector3:
+	if _on_station:
+		return _station.call("up_axis")
 	var radial: Vector3 = global_position - Vector3(_system.call("center_of",body_id))
 	return radial.normalized() if radial.length_squared() > 0.001 else basis.y
 
@@ -136,20 +169,20 @@ func _orient_to_up(up: Vector3) -> void:
 func _change_mode(next: String) -> void:
 	mode = next
 	_primary_held = false
-	_rover_speed = 0.0
+	_hover_speed = 0.0
 	_engine = 0.0
-	floor_snap_length = .55 if mode == "rover" else .25
-	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING if mode == "shuttle" else CharacterBody3D.MOTION_MODE_GROUNDED
+	floor_snap_length = .25 if mode == "foot" else 0.0
+	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED if mode == "foot" else CharacterBody3D.MOTION_MODE_FLOATING
 	if mode == "shuttle":
 		_capsule.height = 1.74
 		_capsule.radius = .78
-	elif mode == "rover":
-		_capsule.height = 1.74
-		_capsule.radius = .65
+	elif mode == "hovercraft":
+		_capsule.radius = .50
+		_capsule.height = 1.0
 	else:
 		_capsule.radius = .32
 		_capsule.height = BOOTS * 2.0
-	_rig.set_mode(mode)
+	_rig.set_mode("station" if _on_station else mode)
 	_reset_camera()
 	mode_changed.emit(mode)
 
@@ -159,7 +192,7 @@ func _reset_camera() -> void:
 	if mode == "foot":
 		camera.position = Vector3(0,.59,0)
 		camera.rotation = Vector3(_pitch,0,0)
-	elif mode == "rover":
+	elif mode == "hovercraft":
 		camera.position = Vector3(0,1.85,3.65)
 		camera.rotation = Vector3(_pitch,0,0)
 	else:
@@ -167,7 +200,10 @@ func _reset_camera() -> void:
 		camera.rotation = Vector3(-.12,0,0)
 
 func land_at(i: int) -> bool:
-	if _system == null or i < 0 or i > 2:
+	if _system == null or i < 0 or i >= int(_system.call("body_count")):
+		return false
+	if not _system.call("can_land",i):
+		notice.emit(_system.call("unlock_hint",i))
 		return false
 	if _system.has_method("is_fractured") and _system.call("is_fractured",i):
 		notice.emit("Only debris remains here. Choose an intact landing site.")
@@ -184,7 +220,9 @@ func land_at(i: int) -> bool:
 		notice.emit("No stable footing in the survey. The shuttle stays in flight.")
 		return false
 	up = (Vector3(surface) - new_center).normalized()
-	var other_center: Vector3 = _system.call("center_of", (i+1)%3)
+	var other_center: Vector3 = _system.call("center_of", (i+1)%int(_system.call("body_count")))
+	_on_station = false
+	_suit_ceiling_message = false
 	body_id = i
 	_cancel_transfer()
 	_pitch = -.57
@@ -230,6 +268,22 @@ func _landing_site(id: int, center: Vector3, preferred: Vector3) -> Variant:
 func launch_shuttle() -> bool:
 	if _system == null or mode == "shuttle":
 		return false
+	if mode == "hovercraft":
+		notice.emit("Stow the hovercraft with V, then deploy the shuttle.")
+		return false
+	if _on_station:
+		var up: Vector3 = _station.call("up_axis")
+		var dock: Vector3 = _station.call("docking_point")
+		var heading := (dock-_station.global_position).slide(up).normalized()
+		_on_station = false
+		body_id = 0
+		global_position = dock + up*1.2
+		basis = _heading(up,heading)
+		velocity = heading*3.0
+		_pitch = -.12
+		_change_mode("shuttle")
+		notice.emit("Shuttle launched. Choose a destination on the chart.")
+		return true
 	var up := _outward()
 	var surface: Vector3 = _system.call("surface_point",body_id,up)
 	var depth := (surface-global_position).dot(up)
@@ -248,23 +302,29 @@ func launch_shuttle() -> bool:
 	notice.emit("Shuttle airborne. Open the atlas to plot an approach.")
 	return true
 
-func engage_rover() -> bool:
-	if mode == "shuttle" or _system == null:
+func engage_hovercraft() -> bool:
+	if _system == null or mode == "shuttle":
 		return false
-	if mode == "rover":
-		_pitch = -.16
+	if mode == "hovercraft":
+		_pitch = -.20
+		velocity = velocity.limit_length(STAND_SPEED)
 		_change_mode("foot")
-		notice.emit("Rover stowed.")
+		notice.emit("Hovercraft stowed.")
 		return true
-	if not _rover_available:
-		notice.emit("Build the mining rover at the fabricator.")
+	if _on_station:
+		notice.emit("Deploy the hovercraft on a planet.")
 		return false
-	if not is_on_floor() and absf((global_position-Vector3(_system.call("surface_point",body_id,_outward()))).dot(_outward())) > 2.0:
-		notice.emit("Deploy the rover on the ground.")
+	if not _hover_available:
+		notice.emit("Fabricate the Skimrunner at level 3 or buy it at the exchange.")
 		return false
-	_pitch = -.19
-	_change_mode("rover")
-	notice.emit("Rover deployed. W/S drive, A/D steer, primary cuts.")
+	var up := _outward()
+	var ground := _ray(global_position+up*.35,global_position-up*3.2)
+	if not is_on_floor() and ground.is_empty():
+		notice.emit("Move closer to the ground to deploy your hovercraft.")
+		return false
+	_pitch = -.49
+	_change_mode("hovercraft")
+	notice.emit("Skimrunner online. WASD to skim, mouse to steer, V to dismount.")
 	return true
 
 func _toggle_flight() -> void:
@@ -275,6 +335,10 @@ func _toggle_flight() -> void:
 		return
 	if transfer_active():
 		return
+	if is_instance_valid(_station) and global_position.distance_to(_station.call("docking_point")) <= 12.0:
+		if dock_station():
+			notice.emit("Docked at the station.")
+		return
 	if altitude() > float(_system.call("radius_of",body_id))*.9 + 14.0:
 		notice.emit("Approach a planet or plot a route in the atlas to land.")
 		return
@@ -283,21 +347,36 @@ func _toggle_flight() -> void:
 		notice.emit("Touchdown on %s." % label)
 
 func dispatch_to(i: int) -> bool:
-	if _system == null or mode != "shuttle" or i < 0 or i > 2 or transfer_active():
+	if _system == null or mode != "shuttle" or i < 0 or i >= int(_system.call("body_count")) or transfer_active():
+		return false
+	if not _system.call("can_land",i):
+		notice.emit(_system.call("unlock_hint",i))
 		return false
 	var center: Vector3 = _system.call("center_of",i)
 	var arrival_up := (global_position - center).normalized()
 	if arrival_up.length_squared() < .8:
 		arrival_up = START_UP.normalized()
 	var end := center + arrival_up*(float(_system.call("radius_of",i))+12.0)
+	_begin_transfer(i,end,arrival_up)
+	notice.emit("Approach locked for %s." % str(_system.call("body_name",i)))
+	return true
+
+func dispatch_station() -> bool:
+	if mode != "shuttle" or not is_instance_valid(_station) or transfer_active():
+		return false
+	var dock: Vector3 = _station.call("docking_point")
+	var approach := (dock-_station.global_position).normalized()
+	_begin_transfer(STATION_ROUTE,dock,approach)
+	notice.emit("Docking approach locked.")
+	return true
+
+func _begin_transfer(id: int, end: Vector3, arrival_up: Vector3) -> void:
 	var arc := maxf(global_position.distance_to(end)*.23,12.0)
 	_path = PackedVector3Array([global_position,global_position+_outward()*arc,end+arrival_up*arc,end])
-	_travel_body = i
+	_travel_body = id
 	_travel_time = 0.0
 	_travel_limit = clampf(global_position.distance_to(end)/_stat("ship_speed",48.0),1.1,6.0)
 	velocity = Vector3.ZERO
-	notice.emit("Approach locked for %s." % str(_system.call("body_name",i)))
-	return true
 
 func _cancel_transfer() -> void:
 	_travel_body = -1
@@ -308,16 +387,16 @@ func _advance_transfer(delta: float) -> void:
 	_travel_time += delta
 	var t := smoothstep(0.0,1.0,minf(_travel_time/_travel_limit,1.0))
 	var pos := _path[0].bezier_interpolate(_path[1],_path[2],_path[3],t)
-	for i in range(3):
+	for i in int(_system.call("body_count")):
 		var center: Vector3 = _system.call("center_of",i)
 		var offset := pos-center
-		var safe_radius := float(_system.call("radius_of",i))+3.5
+		var safe_radius := float(_system.call("radius_of",i)) + (3.5 if _system.call("can_land",i) else 9.0)
 		if offset.length_squared() < safe_radius*safe_radius:
 			var direction := offset.normalized() if offset.length_squared() > .001 else _outward()
 			pos = center+direction*safe_radius
 	global_position = pos
 	body_id = int(_system.call("nearest_body",global_position))
-	var destination: Vector3 = _system.call("center_of",_travel_body)
+	var destination: Vector3 = _station.global_position if _travel_body == STATION_ROUTE else _system.call("center_of",_travel_body)
 	var sight := (destination-pos).normalized()
 	var side := sight.cross(basis.y)
 	if side.length_squared() < .006:
@@ -326,6 +405,10 @@ func _advance_transfer(delta: float) -> void:
 	basis = basis.slerp(desired,1.0-exp(-delta*3.4)).orthonormalized()
 	_engine = 1.0
 	if _travel_time >= _travel_limit:
+		if _travel_body == STATION_ROUTE:
+			dock_station()
+			notice.emit("Docked at the station.")
+			return
 		body_id = _travel_body
 		_cancel_transfer()
 		var radial := _outward()
@@ -351,7 +434,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_flight()
 				get_viewport().set_input_as_handled()
 			KEY_V:
-				engage_rover()
+				engage_hovercraft()
 				get_viewport().set_input_as_handled()
 
 func _axes() -> Vector2:
@@ -360,9 +443,9 @@ func _axes() -> Vector2:
 func _apply_mouse() -> void:
 	var motion := _look_pending
 	_look_pending = Vector2.ZERO
-	if mode == "rover":
+	if mode == "hovercraft":
 		_pitch = clampf(_pitch-motion.y*LOOK_SPEED,-1.05,.45)
-		camera.rotation.y = clampf(camera.rotation.y-motion.x*LOOK_SPEED,-1.22,1.22)
+		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)).orthonormalized()
 	elif mode == "shuttle":
 		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)*Basis(Vector3.RIGHT,-motion.y*LOOK_SPEED)).orthonormalized()
 	else:
@@ -374,7 +457,8 @@ func _apply_mouse() -> void:
 func _physics_process(delta: float) -> void:
 	if not active or _system == null:
 		return
-	body_id = int(_system.call("nearest_body",global_position))
+	if mode == "shuttle":
+		body_id = int(_system.call("nearest_body",global_position))
 	if transfer_active():
 		_look_pending = Vector2.ZERO
 		_advance_transfer(delta)
@@ -384,19 +468,28 @@ func _physics_process(delta: float) -> void:
 		var gravity: Vector3 = _system.call("gravity_at",global_position)
 		if mode == "shuttle":
 			_flight(delta,axes,gravity)
+			_respect_landing_zones()
 		else:
 			var up := _outward()
 			_orient_to_up(up)
 			if mode == "foot":
-				_walk(delta,axes,gravity,up)
+				_walk(delta,axes,-up*14.0 if _on_station else gravity,up)
+				if _on_station:
+					var deck_offset := global_position-Vector3(_station.call("spawn_point"))
+					if deck_offset.dot(up) < -5.0 or deck_offset.length() > 90.0:
+						dock_station()
+						notice.emit("Station tether recovered you to the deck.")
+				else:
+					_confine_suit(up)
 			else:
 				_drive(delta,axes,gravity,up)
+				_confine_suit(up)
 	_cooldown = maxf(0.0,_cooldown-delta)
 	if _primary_held and _cooldown <= 0 and mode != "shuttle":
-		_cooldown = maxf(.07,_stat("cooldown",.44))
+		_cooldown = _stat("hover_cycle",.82) if mode == "hovercraft" else maxf(.07,_stat("cooldown",.44))
 		primary_pressed.emit()
 	_update_camera(delta)
-	_rig.animate(delta,velocity.length(),mode == "foot" and is_on_floor(),_engine,_rover_speed*delta)
+	_rig.animate(delta,velocity.length(),mode == "foot" and is_on_floor(),_engine,_hover_speed*delta)
 	_sound.power(_engine,mode)
 
 func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
@@ -417,7 +510,7 @@ func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
 		_jump_started = 0.0
 	_jump_started = _jump_started+delta if space else 0.0
 	_engine = 0.0
-	if space and not grounded and _jump_started > .10 and fuel > .001:
+	if space and not _on_station and not grounded and _jump_started > .10 and fuel > .001:
 		var duration := _stat("jet_capacity",6.5)
 		var powered := minf(delta,fuel*.01*duration)
 		lift += powered*(_stat("jet_force",17.0)+_jet_bonus)
@@ -429,19 +522,63 @@ func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
 	velocity = tangent+up*lift+gravity*delta
 	move_and_slide()
 
+func _confine_suit(up: Vector3) -> void:
+	# Suit jets and the surface vehicle work inside a body's operating envelope.
+	# Keeping body_id fixed while on foot also prevents interplanetary EVA shortcuts.
+	var center: Vector3 = _system.call("center_of",body_id)
+	var envelope := float(_system.call("radius_of",body_id)) + 18.0
+	var distance := global_position.distance_to(center)
+	if distance > envelope:
+		global_position = center + up*envelope
+		velocity -= up*maxf(0.0,velocity.dot(up))
+		if not _suit_ceiling_message:
+			notice.emit("Surface operating limit. Use the shuttle for orbit.")
+			_suit_ceiling_message = true
+	elif distance < envelope-2:
+		_suit_ceiling_message = false
+
+func _respect_landing_zones() -> void:
+	var nearest := int(_system.call("nearest_body",global_position))
+	if _system.call("can_land",nearest):
+		_last_denied = -1
+		return
+	var center: Vector3 = _system.call("center_of",nearest)
+	var offset := global_position-center
+	var boundary := float(_system.call("radius_of",nearest)) + 9.0
+	if offset.length_squared() >= boundary*boundary:
+		return
+	var normal := offset.normalized() if offset.length_squared() > .01 else Vector3.UP
+	global_position = center + normal*boundary
+	velocity -= normal*minf(0.0,velocity.dot(normal))
+	if _last_denied != nearest:
+		notice.emit(_system.call("unlock_hint",nearest))
+		_last_denied = nearest
+
 func _drive(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
-	var top_speed := _stat("rover_speed",11.0)+_drive_bonus
-	if is_on_floor():
-		var target_speed := -axes.y*top_speed*(.55 if axes.y>0 else 1.0)
-		_rover_speed = move_toward(_rover_speed,target_speed,delta*(8.5 if axes.y != 0 else 4.0))
-		var steer := -axes.x*delta*(1.1+.55*minf(1.0,absf(_rover_speed)/top_speed))
-		if _rover_speed < -.1:
-			steer = -steer
-		basis = (Basis(up,steer)*basis).orthonormalized()
-		velocity = -basis.z*_rover_speed + up*minf(0.0,velocity.dot(up))
-	_engine = clampf(absf(_rover_speed)/top_speed,0.0,1.0)
-	velocity += gravity*delta
+	var speed := _stat("hover_speed",4.1) + _drive_bonus
+	var wish := basis.x*axes.x + basis.z*axes.y
+	var tangent := velocity.slide(up).move_toward(wish*speed,delta*_stat("hover_accel",8.0))
+	var target_height := _stat("hover_height",1.45)
+	var lift := velocity.dot(up)
+	# Bow, stern and side feelers bridge narrow excavations and detect a rising lip
+	# before the hull hits it. Suspension seeks terrain clearance, never world Y.
+	var direction := tangent.normalized() if tangent.length_squared() > .05 else -basis.z
+	var probes := [Vector3.ZERO,direction*(1.0+tangent.length()*.12),-direction*.8,basis.x*.76,-basis.x*.76]
+	var clearance := INF
+	for offset: Vector3 in probes:
+		var anchor := global_position+offset
+		var hit := _ray(anchor+up*2.7,anchor-up*(target_height+5.0))
+		if not hit.is_empty() and Vector3(hit.normal).dot(up) > .18:
+			clearance = minf(clearance,(global_position-Vector3(hit.position)).dot(up))
+	if clearance < INF:
+		var desired_lift := clampf((target_height-clearance)*6.5,-7.0,9.5)
+		lift = move_toward(lift,desired_lift,delta*43.0)
+	else:
+		lift = move_toward(lift,-7.0,delta*maxf(7.0,gravity.length()))
+	velocity = tangent + up*lift
 	move_and_slide()
+	_hover_speed = velocity.slide(up).length()
+	_engine = .22 + .78*clampf(_hover_speed/speed,0.0,1.0)
 
 func _flight(delta: float, axes: Vector2, gravity: Vector3) -> void:
 	var vertical := float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
@@ -467,7 +604,7 @@ func _update_camera(delta: float) -> void:
 		target_fov += minf(velocity.slide(up_direction).length()*.33,3.4)
 	camera.fov = lerpf(camera.fov,target_fov,1.0-exp(-delta*5.0))
 	if mode != "foot":
-		var full := Vector3(0,1.85,3.65) if mode == "rover" else Vector3(0,1.7,5.8)
+		var full := Vector3(0,1.85,3.65) if mode == "hovercraft" else Vector3(0,1.7,5.8)
 		var pivot := Vector3(0,.55,0)
 		var hit := _ray(to_global(pivot),to_global(full))
 		var wanted := full
@@ -486,9 +623,9 @@ func target_hit(reach: float = 7.0) -> Dictionary:
 	if _system == null or mode == "shuttle":
 		return {}
 	var origin := camera.global_position
-	var extra := camera.position.length() if mode == "rover" else 0.0
+	var extra := camera.position.length() if mode == "hovercraft" else 0.0
 	var hit := _ray(origin,origin-camera.global_basis.z*(reach+extra))
-	if mode == "rover" and not hit.is_empty() and global_position.distance_to(Vector3(hit.position)) > reach+1.1:
+	if mode == "hovercraft" and not hit.is_empty() and global_position.distance_to(Vector3(hit.position)) > reach+1.1:
 		return {}
 	return hit
 
@@ -499,7 +636,7 @@ func play_strike() -> void:
 func serialize() -> Dictionary:
 	var p := global_position
 	var q := basis.get_rotation_quaternion()
-	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id}
+	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id,"station":_on_station}
 
 func restore(data: Dictionary) -> void:
 	if _system == null or data.is_empty():
@@ -514,7 +651,10 @@ func restore(data: Dictionary) -> void:
 	if not saved_pos.is_finite() or not q.is_finite() or q.length_squared() < .01:
 		return
 	var saved_mode := str(data.get("mode","foot"))
-	if saved_mode not in ["foot","shuttle","rover"] or (saved_mode == "rover" and not _rover_available):
+	if saved_mode == "rover":
+		saved_mode = "hovercraft"
+	_on_station = data.get("station",false) == true and is_instance_valid(_station) and saved_mode == "foot"
+	if saved_mode not in ["foot","shuttle","hovercraft"] or (saved_mode == "hovercraft" and not _hover_available):
 		saved_mode = "foot"
 	_cancel_transfer()
 	global_position = saved_pos
@@ -527,5 +667,13 @@ func restore(data: Dictionary) -> void:
 	fuel = clampf(float(data.get("fuel",100)),0,100)
 	_pitch = clampf(float(data.get("pitch",-.18)),-1.53,1.53)
 	body_id = int(_system.call("nearest_body",global_position))
+	if _on_station:
+		body_id = 0
+	elif saved_mode != "shuttle" and not _system.call("can_land",body_id):
+		if is_instance_valid(_station):
+			dock_station()
+		else:
+			land_at(0)
+		return
 	up_direction = _outward()
 	_change_mode(saved_mode)

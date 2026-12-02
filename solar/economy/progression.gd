@@ -15,6 +15,13 @@ var _samples: Dictionary = {}
 var _best_cut: Dictionary = {}
 var _lifetime_ores: Dictionary = {}
 var _batches: int = 0
+var _world_count := 5
+
+func set_world_count(count: int) -> void:
+	_world_count = maxi(1,count)
+
+func installed(id: String) -> bool:
+	return _research.has(id)
 
 func tool_id() -> String:
 	for i in range(Catalog.TOOL_ORDER.size() - 1, 0, -1):
@@ -27,7 +34,7 @@ func tool_name() -> String:
 	return Catalog.TOOLS[tool_id()].name
 
 func has_vehicle(id: String) -> bool:
-	return id == "shuttle" or (id == "rover" and _equipment.has("rover"))
+	return id == "shuttle" or (id == "hovercraft" and _equipment.has("hovercraft"))
 
 func stat(id: String) -> float:
 	var value := float(Catalog.BASE_STATS.get(id, 0.0))
@@ -63,18 +70,18 @@ func collect(yields: Dictionary, body: int) -> Dictionary:
 		_lifetime_ores[id] = int(_lifetime_ores.get(id, 0)) + amount
 		award += amount
 		free -= amount
-	if not accepted.is_empty() and body >= 0 and body < 3:
+	if not accepted.is_empty() and body >= 0 and body < _world_count:
 		_samples[str(body)] = true
 	_gain_xp(award)
 	return accepted
 
 func visit(body: int) -> void:
-	if body >= 0 and body < 3 and not _landings.has(str(body)):
+	if body >= 0 and body < _world_count and not _landings.has(str(body)):
 		_landings[str(body)] = true
 		_gain_xp(8)
 
 func record_excavation(body: int, fraction: float) -> void:
-	if body >= 0 and body < 3:
+	if body >= 0 and body < _world_count:
 		var key := str(body)
 		_best_cut[key] = maxf(float(_best_cut.get(key, 0.0)), clampf(fraction, 0.0, 1.0))
 
@@ -157,6 +164,8 @@ func _research_row(id: String) -> Dictionary:
 	var detail := "%s · %s · %d cr" % [entry.branch, entry.desc, entry.cost]
 	if _research.has(id):
 		return _row(id, entry.name, detail, "Installed", false)
+	if entry.has("equipment") and not has_vehicle(entry.equipment):
+		return _row(id, entry.name, detail + " · Fabricate or purchase the hovercraft first", "Need hovercraft", false)
 	var missing := PackedStringArray()
 	for dependency in entry.get("requires", []):
 		if not _research.has(dependency):
@@ -184,8 +193,11 @@ func _market_rows() -> Array:
 	for id in Catalog.STOCK:
 		var article: Dictionary = Catalog.STOCK[id]
 		var detail := "%d cr" % article.price
-		var owned: bool = id == "rover" and has_vehicle(id)
-		if id != "rover":
+		var owned: bool = id == "hovercraft" and has_vehicle(id)
+		if level < int(article.get("level",1)) and not owned:
+			results.append(_row("buy_" + id, article.name, detail, "Level %d" % article.level, false))
+			continue
+		if id != "hovercraft":
 			detail += " · %d on hand" % int(items.get(id, 0))
 		results.append(_row("buy_" + id, article.name, detail, "Owned" if owned else "Buy", not owned and credits >= int(article.price)))
 	return results
@@ -215,14 +227,19 @@ func _metric(id: String) -> int:
 
 func _contract_row(id: String) -> Dictionary:
 	var quest: Dictionary = Catalog.CONTRACTS[id]
-	var done := mini(_metric(quest.metric), int(quest.target))
-	var progress := "%d/%d" % [done, quest.target]
+	var target := int(quest.target)
+	if quest.metric == "visited":
+		target = _world_count
+	elif quest.metric == "atlas":
+		target = 2 * _world_count + 1
+	var done := mini(_metric(quest.metric), target)
+	var progress := "%d/%d" % [done, target]
 	if quest.metric == "excavation":
 		progress = "%.2f%% / %d%%" % [done / 100.0, roundi(int(quest.target) / 100.0)]
 	var detail := "%s · %s · %d cr + %d XP" % [quest.desc, progress, quest.pay, quest.xp]
 	if _claimed.has(id):
 		return _row(id, quest.name, detail, "Filed", false)
-	return _row(id, quest.name, detail, "Claim", done >= int(quest.target))
+	return _row(id, quest.name, detail, "Claim", done >= target)
 
 func perform(tab: String, id: String) -> String:
 	# Derive authority from the current row again because stock or balance may have changed.
@@ -266,7 +283,7 @@ func perform(tab: String, id: String) -> String:
 			var purchase := id.trim_prefix("buy_")
 			var article: Dictionary = Catalog.STOCK[purchase]
 			credits -= int(article.price)
-			if purchase == "rover":
+			if purchase == "hovercraft":
 				_equipment[purchase] = true
 			else:
 				items[purchase] = int(items.get(purchase, 0)) + 1
@@ -313,17 +330,31 @@ func restore(data: Dictionary) -> void:
 	_gain_xp(0)
 	cargo = _counts(data.get("cargo", {}), Catalog.ORES.keys())
 	items = _counts(data.get("items", {"dynamite": 1, "floor": 2, "wall": 2, "door": 1, "window": 1}), ["dynamite", "floor", "wall", "door", "window", "extractor"])
-	_equipment = _flags(data.get("equipment", {}), ["alloy_pick", "bore_drill", "prism_drill", "rover"])
-	_research = _flags(data.get("research", {}), Catalog.RESEARCH.keys())
+	var equipment = data.get("equipment", {})
+	_equipment = _flags(equipment, ["alloy_pick", "bore_drill", "prism_drill", "hovercraft"])
+	if equipment is Dictionary and equipment.get("rover") == true:
+		_equipment["hovercraft"] = true
+	var research = data.get("research", {})
+	_research = _flags(research, Catalog.RESEARCH.keys())
+	if research is Dictionary:
+		if research.get("tracks") == true or research.get("axles") == true:
+			_research["hover_skirt"] = true
+			_research["hover_impeller"] = true
+		if research.get("axles") == true:
+			_research["hover_coils"] = true
+			_research["hover_vector"] = true
 	_claimed = _flags(data.get("claimed", {}), Catalog.CONTRACTS.keys())
-	_landings = _flags(data.get("landings", {}), ["0", "1", "2"])
-	_samples = _flags(data.get("samples", {}), ["0", "1", "2"])
+	var worlds := []
+	for i in _world_count:
+		worlds.append(str(i))
+	_landings = _flags(data.get("landings", {}), worlds)
+	_samples = _flags(data.get("samples", {}), worlds)
 	_lifetime_ores = _counts(data.get("lifetime_ores", {}), Catalog.ORES.keys())
 	_batches = maxi(0, int(data.get("batches", 0)))
 	_best_cut.clear()
 	var cuts: Variant = data.get("best_cut", {})
 	if cuts is Dictionary:
-		for key in ["0", "1", "2"]:
+		for key in worlds:
 			var value: Variant = cuts.get(key, 0.0)
 			if (value is float or value is int) and value > 0.0:
 				_best_cut[key] = clampf(value, 0.0, 1.0)
