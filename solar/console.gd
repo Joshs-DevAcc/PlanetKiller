@@ -38,6 +38,11 @@ var market_mode := "sell"
 var work_mode := "Equipment"
 var recipe_to_show := ""
 var chart_sidebar: PanelContainer
+var guide := {}
+var guide_card: PanelContainer
+var guide_label: Label
+var guide_title: Label
+var guide_text: Label
 
 func configure(state, system) -> void:
 	eco = state
@@ -63,6 +68,7 @@ func _clear(page: String) -> void:
 	tree_map = null
 	list_scroll = null
 	toast_label = null
+	guide_card = null
 	chart_sidebar = null
 	orbit_tags.clear()
 	for c in get_children():
@@ -95,6 +101,8 @@ func _txt(container: Control, caption: String, pt := 16, color := TEXT, bold := 
 	return label
 
 func _button_style(b: Button, primary := false, compact := false) -> void:
+	b.set_meta("primary", primary)
+	b.set_meta("compact", compact)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",body_face)
 	b.add_theme_font_size_override("font_size",15 if compact else 17)
@@ -237,6 +245,7 @@ func station_home() -> void:
 	_cmd(tabs,"Workshop","tab","craft")
 	_cmd(tabs,"Star chart","chart")
 	_cmd(v,"Board shuttle","launch")
+	_guide_card()
 	_toasts()
 
 func play() -> void:
@@ -258,6 +267,7 @@ func play() -> void:
 	var prompts := _stack(bottom,2)
 	hud_use = _txt(prompts,"",16,TEXT,false,true)
 	_txt(prompts,"Tab  Menu     M  Star chart     F1  Controls",14,MUTED)
+	_guide_card()
 	_toasts()
 
 func metrics(loc: String, tool: String, stats: String, use: String) -> void:
@@ -301,6 +311,18 @@ func help() -> void:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)
 		_txt(v,category[1],17,TEXT,false,true)
+	if not guide.is_empty():
+		_rule(v)
+		var shift_head := _row(v)
+		_txt(shift_head,"First shift",20,MINT,true)
+		_flex(shift_head)
+		_cmd(shift_head,"Hide guide" if not guide.hidden else "Show guide","guide","",guide.hidden,true)
+		var lines := PackedStringArray()
+		for step in guide.steps:
+			lines.append(("✓  " if step[1] else "○  ") + str(step[0]))
+		_txt(v,"   ".join(lines),16,TEXT,false,true)
+		_txt(v,str(guide.get("text","")),15,MUTED,false,true)
+		_txt(v,"H hides or shows the guide at any time.",14,MUTED)
 	_toasts()
 
 func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_fracture := false, confirming := false, overview := false, at_station := false) -> void:
@@ -349,6 +371,8 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	if flying and not at_title:
 		_cmd(all,"Fly home to the station","station","",false,true)
 	_cmd(all,"Back to title" if at_title else ("Back to station" if at_station else "Return to flight" if flying else "Close chart"),"close","",false,true)
+	if not at_title:
+		_guide_card()
 	_toasts()
 
 func plot_labels(cam: Camera3D) -> void:
@@ -364,6 +388,9 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_clear("desk")
 	tab = topic if TABS.has(topic) else "research"
 	var page := _page_parent()
+	if _guiding():
+		# Leave room for the guide card under the list.
+		page.offset_bottom = -170
 	var nav := _row(page)
 	for id in TABS:
 		_cmd(nav,TABS[id],"tab",id,id==tab,true)
@@ -379,6 +406,7 @@ func desk(topic: String, keep_scroll := false) -> void:
 		_research(page)
 	else:
 		_catalog_page(page,previous)
+	_guide_card()
 	_toasts()
 
 func _research(page: VBoxContainer) -> void:
@@ -494,6 +522,10 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		if tab == "craft" and entry.id == recipe_to_show:
 			requested = panel
 			panel.add_theme_stylebox_override("panel",_style(CARD,MINT,11,11))
+		elif _guiding() and entry.id in guide.get("rows",[]):
+			var marked := _style(CARD,AMBER,11,11)
+			marked.set_border_width_all(2)
+			panel.add_theme_stylebox_override("panel",marked)
 		var line:=_row(panel,10)
 		var details:=_stack(line,2)
 		details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -523,3 +555,57 @@ func _recipe_group(id: String) -> String:
 	if id=="dynamite":
 		return "Charges"
 	return "Equipment"
+
+func _guiding() -> bool:
+	return not guide.is_empty() and not guide.hidden
+
+## One instruction at a time, in a card that stays out of the crosshair.
+func _guide_card() -> void:
+	guide_card = PanelContainer.new()
+	var look := _style(Color(0.025,0.061,0.08,0.92),AMBER,14,10)
+	look.set_border_width_all(0)
+	look.border_width_left = 3
+	guide_card.add_theme_stylebox_override("panel",look)
+	guide_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(guide_card)
+	if screen == "play":
+		_anchor(guide_card,Vector4(0.5,0,0.5,0),Vector4(-300,17,300,18))
+	else:
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-150,-24,-24))
+		guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var v := _stack(guide_card,2)
+	guide_label = _txt(v,"",13,AMBER,true)
+	guide_title = _txt(v,"",20,TEXT,true,true)
+	guide_text = _txt(v,"",15,TEXT,false,true)
+	_refresh_guide()
+	_mark_buttons(self)
+
+func set_guide(next: Dictionary) -> void:
+	var restyle: bool = next.get("buttons",[]) != guide.get("buttons",[]) or next.get("hidden") != guide.get("hidden")
+	var rows_changed: bool = next.get("rows",[]) != guide.get("rows",[])
+	guide = next
+	_refresh_guide()
+	if restyle:
+		_mark_buttons(self)
+	if (rows_changed or restyle) and screen == "desk" and tab != "research":
+		desk(tab,true)
+
+func _refresh_guide() -> void:
+	if not is_instance_valid(guide_card):
+		return
+	guide_card.visible = _guiding()
+	if not guide_card.visible:
+		return
+	guide_label.text = str(guide.get("label","")) + "      H hide  ·  F1 handbook"
+	guide_title.text = str(guide.get("title",""))
+	guide_text.text = str(guide.get("text",""))
+
+func _mark_buttons(node: Node) -> void:
+	for child in node.get_children():
+		if child is Button and child.has_meta("primary"):
+			_button_style(child,child.get_meta("primary"),child.get_meta("compact"))
+			if _guiding() and child.text in guide.get("buttons",[]):
+				var ring := _style(MINT if child.get_meta("primary") else CARD,AMBER,12,6 if child.get_meta("compact") else 9)
+				ring.set_border_width_all(2)
+				child.add_theme_stylebox_override("normal",ring)
+		_mark_buttons(child)
