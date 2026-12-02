@@ -91,4 +91,3 @@ static func run(check: Callable) -> void:
 	var reloaded := Progression.new()
 	reloaded.restore(JSON.parse_string(JSON.stringify(stored)))
 	check.call(reloaded.serialize() == stored and reloaded.tool_id() == "prism_drill" and reloaded.atlas_complete(), "JSON save round-trip preserves cargo, kits, equipment, research, contracts and level")
-

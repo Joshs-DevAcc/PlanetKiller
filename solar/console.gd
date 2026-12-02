@@ -279,4 +279,3 @@ func desk(topic: String, keep_scroll := false) -> void:
 		action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	list_scroll.set_deferred("scroll_vertical", previous)
 	_toasts()
-

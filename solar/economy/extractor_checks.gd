@@ -112,4 +112,3 @@ static func _live_rig(rigs: Node3D) -> StaticBody3D:
 		if rig is StaticBody3D and rig.collision_layer == 1:
 			return rig
 	return null
-

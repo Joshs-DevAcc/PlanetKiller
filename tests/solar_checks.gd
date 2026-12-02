@@ -126,4 +126,3 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await tree.process_frame
 	Frontier.use_saves = old_saves
 	return true
-

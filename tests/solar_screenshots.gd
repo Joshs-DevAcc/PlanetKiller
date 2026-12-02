@@ -93,4 +93,3 @@ func shot(path: String) -> void:
 	print("Capture ", path, " / ", error_string(result))
 	if result != OK:
 		quit(1)
-

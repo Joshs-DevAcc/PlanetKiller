@@ -193,4 +193,3 @@ func restore(data: Array) -> void:
 	for p in data:
 		if p is Dictionary and p.get("kind") in KITS and p.get("pose") is Transform3D:
 			place(p, bool(p.get("open", false)))
-

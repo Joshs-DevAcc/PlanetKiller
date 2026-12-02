@@ -55,4 +55,3 @@ func power(amount: float, mode: String) -> void:
 
 func strike() -> void:
 	_impact.play()
-

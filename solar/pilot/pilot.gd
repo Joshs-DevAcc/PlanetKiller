@@ -529,4 +529,3 @@ func restore(data: Dictionary) -> void:
 	body_id = int(_system.call("nearest_body",global_position))
 	up_direction = _outward()
 	_change_mode(saved_mode)
-

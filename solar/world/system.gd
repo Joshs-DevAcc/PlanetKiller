@@ -376,4 +376,3 @@ func _process(delta: float) -> void:
 	for i in debris.size():
 		if fractures[i]:
 			_drift(i,delta)
-

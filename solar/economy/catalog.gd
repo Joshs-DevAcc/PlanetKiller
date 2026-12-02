@@ -97,4 +97,3 @@ const CONTRACTS := {
 	"hemisphere": {"name": "Half a world", "desc": "Excavate 50% of any body", "metric": "excavation", "target": 5000, "pay": 2000, "xp": 300},
 	"remnant": {"name": "Remnant survey", "desc": "Excavate 95% of any body", "metric": "excavation", "target": 9500, "pay": 5000, "xp": 600},
 }
-

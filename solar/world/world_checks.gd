@@ -67,4 +67,3 @@ static func _ray(world, center: Vector3, surface: Vector3, outward: Vector3) -> 
 	var query := PhysicsRayQueryParameters3D.create(surface+outward*5.0,center)
 	query.collision_mask = 1
 	return world.get_world_3d().direct_space_state.intersect_ray(query)
-

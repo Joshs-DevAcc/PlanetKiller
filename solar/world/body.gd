@@ -406,4 +406,3 @@ func _refresh_formations() -> void:
 	for formation in formations:
 		var foot: Vector3 = formation.get_meta("root")
 		formation.visible = solid_at(foot)
-

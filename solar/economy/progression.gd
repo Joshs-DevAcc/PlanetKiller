@@ -327,4 +327,3 @@ func restore(data: Dictionary) -> void:
 			var value: Variant = cuts.get(key, 0.0)
 			if (value is float or value is int) and value > 0.0:
 				_best_cut[key] = clampf(value, 0.0, 1.0)
-

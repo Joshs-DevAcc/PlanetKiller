@@ -272,4 +272,3 @@ func restore(data: Array) -> void:
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
 			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,3))
-

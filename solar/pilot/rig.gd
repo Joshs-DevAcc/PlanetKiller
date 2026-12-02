@@ -253,4 +253,3 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, rover_di
 		for plume in exhaust:
 			plume.visible = engine > .035
 			plume.scale.y = .26 + .74*engine
-
