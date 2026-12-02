@@ -1,0 +1,408 @@
+extends Node3D
+## One editable volume. Positive density is rock. Surface nets and collision share
+## the same indexed triangles, including newly exposed tunnel ceilings.
+
+const CHUNK := 9
+const ISO := 128
+const SPACING := 1.0
+const MATERIALS := ["stone", "iron", "copper", "quartz", "cobalt", "crystal", "gold", "prism"]
+const ORE_COLORS := [Color.WHITE, Color("#a48782"), Color("#d48456"), Color("#e5b3c5"),
+	Color("#528abb"), Color("#84e8e1"), Color("#ecc176"), Color("#e083ca")]
+const SOILS := [Color("#c18365"), Color("#a8c6d0"), Color("#766b78")]
+const ROCKS := [Color("#7d5953"), Color("#506d86"), Color("#4b414f")]
+const TERRAIN := preload("res://solar/world/regolith.gdshader")
+const STONE_TEXTURE := preload("res://art/cleaved_stone.png")
+
+var index: int
+var radius: float
+var size: int
+var origin: Vector3
+var density := PackedByteArray()
+var ores := PackedByteArray()
+var corners := PackedInt32Array()
+var edges := PackedInt32Array()
+var ground := FastNoiseLite.new()
+var veins := FastNoiseLite.new()
+var initial_solid := 0
+var remaining := 0
+var changed := false
+var chunks := {}
+var terrain_material := ShaderMaterial.new()
+var body := StaticBody3D.new()
+var craters: Array[Vector4] = []
+var buttes := PackedVector3Array()
+var geodes := PackedVector3Array()
+var cavity_sizes := PackedFloat32Array()
+var formations: Array[Node3D] = []
+
+
+func build(id: int, body_radius: float, expedition_seed: int) -> void:
+	index = id
+	radius = body_radius
+	size = 2 * ceili(radius + 5.0) + 1
+	origin = Vector3.ONE * (-0.5 * float(size - 1) * SPACING)
+	ground.seed = 43621 + id * 993 + expedition_seed
+	ground.frequency = 0.105
+	ground.fractal_octaves = 3
+	veins.seed = 87792 + id * 303 + expedition_seed
+	veins.frequency = 0.195
+	veins.fractal_octaves = 2
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 74719 + id + expedition_seed
+	for n in 9:
+		var v := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		craters.append(Vector4(v.x, v.y, v.z, rng.randf_range(0.13, 0.38)))
+	for n in 5:
+		buttes.append(Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized())
+	# A split pair of sediment towers overlooks the first landing site.
+	if id == 0:
+		buttes.append(Vector3(-0.25,0.94,0.19).normalized())
+		buttes.append(Vector3(-0.36,0.91,0.26).normalized())
+	for n in 5:
+		var dir := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
+		if n == 0:
+			dir = Vector3(0.05,0.93,0.36).normalized()
+		geodes.append(dir*(radius-rng.randf_range(6.6,10.1)))
+		cavity_sizes.append(rng.randf_range(1.65,2.6))
+	body.set_meta("solar_body", id)
+	body.name = "Bedrock"
+	add_child(body)
+	terrain_material.shader = TERRAIN
+	terrain_material.set_shader_parameter("stone_tex", STONE_TEXTURE)
+	terrain_material.set_shader_parameter("biome", float(id))
+	terrain_material.set_shader_parameter("reference_radius", radius)
+	var plane := size * size
+	corners = PackedInt32Array([0,1,size,size+1,plane,plane+1,plane+size,plane+size+1])
+	edges = PackedInt32Array([1,size,plane])
+	_generate()
+	_mesh_all()
+
+
+func shell(normal: Vector3) -> float:
+	var variation := ground.get_noise_3dv(normal * radius)
+	var ripple := 0.20 * sin(normal.x * 13.0 + normal.y * 5.1 + 2.0 * variation)
+	var h := radius + variation * (2.65 if index == 1 else 1.95) + ripple
+	for crater in craters:
+		var chord := 2.0 - 2.0 * normal.dot(Vector3(crater.x, crater.y, crater.z))
+		var aperture := crater.w * crater.w
+		if chord < 1.46 * aperture:
+			var u := maxf(0.0, chord / aperture)
+			h += -1.12 * pow(maxf(0.0, 1.0 - u), 1.8) + 0.48 * maxf(0.0, 1.0 - absf(u - 0.86) * 3.7)
+	for tower in buttes:
+		var chord := 2.0 - 2.0 * normal.dot(tower)
+		if chord < 0.018:
+			var profile := 1.0-smoothstep(0.001,0.016,chord)
+			h += 2.6*profile*profile
+	return h
+
+
+func _ore(p: Vector3, depth: float) -> int:
+	var vein := veins.get_noise_3dv(p)
+	# Clusters follow 3D noise through the rock. A deposit keeps its identity
+	# across several cuts; rare families only occur in their planet's depth band.
+	if index == 0 and depth > 2.6 and vein > 0.20:
+		return 3
+	if index == 1 and depth > 4.0 and vein > 0.20:
+		return 5
+	if index == 1 and vein < -0.21:
+		return 4
+	if index == 2 and depth > 5.0 and vein > 0.21:
+		return 7
+	if index == 2 and depth > 1.8 and vein < -0.21:
+		return 6
+	if vein > 0.12:
+		return 2
+	if vein < -0.11:
+		return 1
+	return 0
+
+
+func _generate() -> void:
+	density.resize(size * size * size)
+	ores.resize(density.size())
+	var n := 0
+	for z in size:
+		for y in size:
+			for x in size:
+				var p := origin + Vector3(x,y,z) * SPACING
+				var distance := p.length()
+				if distance <= radius + 4.7:
+					var direction := p / maxf(0.0001, distance)
+					# Deep rock needs no expensive surface samples.
+					var depth := radius - distance
+					if depth < 4.1:
+						depth = shell(direction) - distance
+					var sdf := depth
+					var crystal_lining := false
+					if depth > 3.2:
+						for j in geodes.size():
+							var dist_sq := p.distance_squared_to(geodes[j])
+							var outer := cavity_sizes[j]+2.2
+							if dist_sq < outer*outer:
+								var wall := sqrt(dist_sq) - cavity_sizes[j]
+								sdf = minf(sdf,wall)
+								crystal_lining = crystal_lining or wall < 0.92
+					density[n] = _encode(sdf)
+					if density[n] > 0:
+						ores[n] = [3,5,7][index] if crystal_lining else _ore(p, depth)
+					if density[n] >= ISO:
+						initial_solid += 1
+				n += 1
+	remaining = initial_solid
+
+
+func _encode(distance: float) -> int:
+	return clampi(roundi(127.5 + distance * (64.0 / SPACING)), 0, 255)
+
+
+func _idx(p: Vector3i) -> int:
+	return p.x + size * (p.y + size * p.z)
+
+
+func _grid(p: Vector3) -> Vector3i:
+	return Vector3i(((p - origin) / SPACING).round())
+
+
+func solid_at(p: Vector3) -> bool:
+	var g := _grid(p)
+	return g.x >= 0 and g.y >= 0 and g.z >= 0 and g.x < size and g.y < size and g.z < size and density[_idx(g)] >= ISO
+
+
+func surface(direction: Vector3) -> Vector3:
+	var dir := direction.normalized()
+	if dir.is_zero_approx():
+		dir = Vector3.UP
+	# Interpolate the actual edited field, including the lip of a dug shaft.
+	var high := radius + 4.0
+	var low := high - 0.75
+	while low > -radius - 3.0 and _sample(dir * low) < ISO:
+		high = low
+		low -= 0.75
+	if low <= -radius - 3.0:
+		return Vector3.ZERO
+	for j in 6:
+		var mid := (low + high) * 0.5
+		if _sample(dir * mid) >= ISO:
+			low = mid
+		else:
+			high = mid
+	return dir * ((low + high) * 0.5)
+
+
+func _sample(p: Vector3) -> float:
+	var g := (p - origin) / SPACING
+	var a := Vector3i(g.floor())
+	if a.x < 0 or a.y < 0 or a.z < 0 or a.x >= size-1 or a.y >= size-1 or a.z >= size-1:
+		return 0.0
+	var i := _idx(a)
+	var t := g - Vector3(a)
+	var bottom := lerpf(lerpf(density[i], density[i+1], t.x), lerpf(density[i+size], density[i+size+1], t.x), t.y)
+	i += size * size
+	var top := lerpf(lerpf(density[i], density[i+1], t.x), lerpf(density[i+size], density[i+size+1], t.x), t.y)
+	return lerpf(bottom, top, t.z)
+
+
+func mineral_at(p: Vector3) -> String:
+	var g := _grid(p).clampi(0, size - 1)
+	return MATERIALS[ores[_idx(g)]]
+
+
+func mine(p: Vector3, brush: float) -> Dictionary:
+	if brush <= 0.0 or p.length() > radius + brush + 4.0:
+		return {}
+	var margin := Vector3.ONE * (brush + SPACING * 2.1)
+	var lo := Vector3i(((p - margin - origin) / SPACING).floor()).clampi(1, size - 2)
+	var hi := Vector3i(((p + margin - origin) / SPACING).ceil()).clampi(1, size - 2)
+	var rewards := {}
+	var dirty := {}
+	for z in range(lo.z, hi.z + 1):
+		for y in range(lo.y, hi.y + 1):
+			for x in range(lo.x, hi.x + 1):
+				var g := Vector3i(x,y,z)
+				var i := _idx(g)
+				var old := int(density[i])
+				if old == 0:
+					continue
+				var value := _encode((origin + Vector3(g) * SPACING).distance_to(p) - brush)
+				if value >= old:
+					continue
+				density[i] = value
+				changed = true
+				if old >= ISO and value < ISO:
+					remaining -= 1
+					var key: String = MATERIALS[ores[i]]
+					rewards[key] = int(rewards.get(key, 0)) + 1
+				# A changed sample touches adjacent cells, their normals, and
+				# faces owned by the cells one step across a chunk boundary.
+				var c0 := Vector3i((Vector3(g - Vector3i.ONE) / CHUNK).floor())
+				var c1 := Vector3i((Vector3(g + Vector3i.ONE) / CHUNK).floor())
+				for cz in range(c0.z, c1.z + 1):
+					for cy in range(c0.y, c1.y + 1):
+						for cx in range(c0.x, c1.x + 1):
+							dirty[Vector3i(cx,cy,cz)] = true
+	for c: Vector3i in dirty:
+		_mesh_chunk(c)
+	if not dirty.is_empty():
+		_refresh_formations()
+	return rewards
+
+
+func serialize() -> String:
+	if not changed:
+		return ""
+	return Marshalls.raw_to_base64(density.compress(FileAccess.COMPRESSION_DEFLATE))
+
+
+func reset_volume() -> void:
+	initial_solid = 0
+	density.clear()
+	_generate()
+	changed = false
+	_mesh_all()
+	_refresh_formations()
+
+
+func restore(encoded: String) -> void:
+	if encoded.is_empty():
+		return
+	var raw := Marshalls.base64_to_raw(encoded)
+	if raw.is_empty():
+		return
+	var loaded := raw.decompress(density.size(), FileAccess.COMPRESSION_DEFLATE)
+	if loaded.size() != density.size():
+		return
+	density = loaded
+	changed = true
+	remaining = 0
+	for sample in density:
+		if sample >= ISO:
+			remaining += 1
+	_mesh_all()
+	_refresh_formations()
+
+
+func _mesh_all() -> void:
+	var count := ceili(float(size - 1) / CHUNK)
+	for z in count:
+		for y in count:
+			for x in count:
+				_mesh_chunk(Vector3i(x,y,z))
+
+
+func _mesh_chunk(chunk: Vector3i) -> void:
+	var start := chunk * CHUNK
+	var end := (start + Vector3i.ONE * CHUNK).clampi(0, size-1)
+	if start.x >= end.x or start.y >= end.y or start.z >= end.z:
+		return
+	var low := (start - Vector3i.ONE).clampi(0, size - 1)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var grid_verts := {}
+	var distances := PackedInt32Array()
+	distances.resize(8)
+	for z in range(low.z, end.z):
+		for y in range(low.y, end.y):
+			for x in range(low.x, end.x):
+				var cell := Vector3i(x,y,z)
+				var i := _idx(cell)
+				var sign0 := density[i] >= ISO
+				var mixed := false
+				for j in range(1,8):
+					if (density[i + corners[j]] >= ISO) != sign0:
+						mixed = true
+						break
+				if not mixed:
+					continue
+				var total := 0
+				var strongest := -1
+				var mineral := 0
+				for j in 8:
+					var v := int(density[i + corners[j]])
+					distances[j] = v
+					total += v
+					if v > strongest:
+						strongest = v
+						mineral = ores[i + corners[j]]
+				var a := distances
+				var gradient := Vector3(
+					a[1]+a[3]+a[5]+a[7]-a[0]-a[2]-a[4]-a[6],
+					a[2]+a[3]+a[6]+a[7]-a[0]-a[1]-a[4]-a[5],
+					a[4]+a[5]+a[6]+a[7]-a[0]-a[1]-a[2]-a[3]) * 0.25
+				var correction := gradient * ((127.5 - total * 0.125) / maxf(1.0, gradient.length_squared()))
+				var location := origin + (Vector3(cell) + Vector3.ONE * 0.5 + correction.clampf(-0.48, 0.48)) * SPACING
+				grid_verts[i] = vertices.size()
+				vertices.append(location)
+				var normal := -gradient.normalized()
+				normals.append(location.normalized() if normal.is_zero_approx() else normal)
+				var depth := radius - location.length()
+				var color: Color = SOILS[index].lerp(ROCKS[index], smoothstep(0.2, 5.0, depth))
+				if mineral != 0:
+					color = color.lerp(ORE_COLORS[mineral], 0.35 if mineral < 3 else 0.67)
+				colors.append(color)
+				uv.append(Vector2(float(mineral), depth))
+	for z in range(maxi(1,start.z), end.z):
+		for y in range(maxi(1,start.y), end.y):
+			for x in range(maxi(1,start.x), end.x):
+				var i := _idx(Vector3i(x,y,z))
+				var inside := density[i] >= ISO
+				for axis in 3:
+					if (density[i + edges[axis]] >= ISO) == inside:
+						continue
+					var first := edges[(axis + 1) % 3]
+					var second := edges[(axis + 2) % 3]
+					# A face joins the four dual vertices around a crossing edge.
+					var a := int(grid_verts[i])
+					var b := int(grid_verts[i - first])
+					var c := int(grid_verts[i - first - second])
+					var d := int(grid_verts[i - second])
+					if inside:
+						indices.append_array(PackedInt32Array([a,d,c, a,c,b]))
+					else:
+						indices.append_array(PackedInt32Array([a,b,c, a,c,d]))
+	if indices.is_empty():
+		if chunks.has(chunk):
+			var old: Array = chunks[chunk]
+			old[0].queue_free()
+			old[1].queue_free()
+			chunks.erase(chunk)
+		return
+	var mi: MeshInstance3D
+	var collider: CollisionShape3D
+	if chunks.has(chunk):
+		mi = chunks[chunk][0]
+		collider = chunks[chunk][1]
+	else:
+		mi = MeshInstance3D.new()
+		collider = CollisionShape3D.new()
+		add_child(mi)
+		body.add_child(collider)
+		chunks[chunk] = [mi, collider]
+	if DisplayServer.get_name() != "headless":
+		var buffers := []
+		buffers.resize(Mesh.ARRAY_MAX)
+		buffers[Mesh.ARRAY_VERTEX] = vertices
+		buffers[Mesh.ARRAY_NORMAL] = normals
+		buffers[Mesh.ARRAY_COLOR] = colors
+		buffers[Mesh.ARRAY_TEX_UV] = uv
+		buffers[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, buffers)
+		mesh.surface_set_material(0, terrain_material)
+		mi.mesh = mesh
+	var faces := PackedVector3Array()
+	faces.resize(indices.size())
+	for j in indices.size():
+		faces[j] = vertices[indices[j]]
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	collider.shape = shape
+
+
+func _refresh_formations() -> void:
+	for formation in formations:
+		var foot: Vector3 = formation.get_meta("root")
+		formation.visible = solid_at(foot)

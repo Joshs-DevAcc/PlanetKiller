@@ -1,0 +1,69 @@
+extends RefCounted
+## Focused checks of the public world API and the collision meshes it edits.
+## Restore the caller's expedition, even when invoked on an existing slot.
+
+static func run(world, check: Callable) -> void:
+	var original: Dictionary = world.serialize()
+	world.restore({})
+	var tree: SceneTree = world.get_tree()
+	await tree.physics_frame
+	await tree.physics_frame
+	var outward := Vector3(0.65,-0.47,0.58).normalized()
+	var holes := PackedVector3Array()
+	for i in 3:
+		var center: Vector3 = world.center_of(i)
+		var surface: Vector3 = world.surface_point(i,outward)
+		var gravity: Vector3 = world.gravity_at(surface)
+		check.call(world.nearest_body(surface)==i and gravity.normalized().dot(-outward)>0.998,"planet %d pulls toward its centre on the southern hemisphere" % i)
+		var first := _ray(world,center,surface,outward)
+		check.call(first.has("position") and first.collider.get_meta("solar_body",-1)==i and first.normal.dot(outward)>0.45,"planet %d has an outward-facing ground collider at its sampled surface" % i)
+		var before: int = world.bodies[i].remaining
+		var mined: Dictionary = world.mine(i,surface,2.4)
+		var units := 0
+		for q in mined.values():
+			units += int(q)
+		check.call(units>0 and before-world.bodies[i].remaining==units and world.mine(i,surface,2.4).is_empty(),"planet %d rewards each removed solid sample exactly once" % i)
+		holes.append(surface)
+	await tree.physics_frame
+	await tree.physics_frame
+	for i in 3:
+		var center: Vector3 = world.center_of(i)
+		var after := _ray(world,center,holes[i],outward)
+		check.call(after.has("position") and Vector3(after.position).distance_to(center)<holes[i].distance_to(center)-1.4,"planet %d ray now hits the recessed floor of the mined crater" % i)
+		var terrain = world.bodies[i]
+		var walls := 0
+		var expected: String = ["quartz","crystal","prism"][i]
+		for c in terrain.geodes.size():
+			var core: Vector3 = terrain.geodes[c]
+			if not terrain.solid_at(core):
+				for axis: Vector3 in [Vector3.UP,Vector3.RIGHT,Vector3.FORWARD,Vector3.DOWN,Vector3.LEFT,Vector3.BACK]:
+					var sample: Vector3 = core+axis*(terrain.cavity_sizes[c]+0.5)
+					if terrain.solid_at(sample) and world.scan(center+sample)==expected:
+						walls += 1
+						break
+		check.call(walls>=3,"planet %d contains buried open geodes lined with its regional crystal" % i)
+	var saved: Dictionary = world.serialize()
+	var saved_surfaces := PackedVector3Array()
+	for i in 3:
+		saved_surfaces.append(world.surface_point(i,outward))
+	world.regenerate(32918)
+	var fresh_surface: Vector3 = world.surface_point(0,outward)
+	var fresh: Dictionary = world.serialize()
+	world.mine(0,fresh_surface,2.2)
+	var other: Dictionary = world.serialize()
+	world.restore(saved)
+	var exact := true
+	for i in 3:
+		exact = exact and world.surface_point(i,outward).is_equal_approx(saved_surfaces[i])
+	check.call(exact and world.expedition_seed == 0 and world.serialize()==saved,"switching expeditions restores all original terrain bytes and holes")
+	world.restore(other)
+	check.call(fresh.get("seed",0)==32918 and other!=fresh and world.expedition_seed==32918 and world.serialize()==other,"a second geological seed and its edits round-trip through the same slot")
+	world.restore(fresh)
+	check.call(world.surface_point(0,outward).is_equal_approx(fresh_surface) and world.progress(0)==0.0,"a fresh archived seed reproduces its original surface")
+	world.restore(original)
+
+
+static func _ray(world, center: Vector3, surface: Vector3, outward: Vector3) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(surface+outward*5.0,center)
+	query.collision_mask = 1
+	return world.get_world_3d().direct_space_state.intersect_ray(query)

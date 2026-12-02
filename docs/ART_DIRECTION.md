@@ -1,5 +1,22 @@
 # Planet Killer art direction
 
+## Solar Frontier
+
+The player first sees Vesper from orbit. Three landmarks can be identified without a map label: Vesper's rust-red sediment towers, Rime's blue-white ice fields and Cinder's tilted rings. Excavation exposes the cross-section of the same rock visible from orbit. The planetary shader projects stone grain across steep faces and cave ceilings. Depth-gated veins, hollow geodes and chipped crystal faces make a scanner reading something the player can follow with the pick.
+
+![The new expedition title, captured in Godot](solar/solar-title.png)
+![Three destinations in the system overview](solar/solar-system.png)
+
+Shuttle engines, suit instruments and interactive terminals use mint light against dark metal. Warm amber marks working edges and paid upgrades. The orbital survey uses the live terrain meshes, including visible cuts and breakup debris. Press M, select a world and drag to inspect a different hemisphere.
+
+![Ringed Cinder in the orbital survey](solar/solar-survey.png)
+
+The bore's illuminated crossbar is visible from the landing site. Mint shows it is running, amber indicates a full hopper, and red marks a stopped cutter. Floor-edge strips lead the eye toward framed windows and hinged doors.
+
+![A constructed outpost and an automatic bore on Rime](solar/solar-outpost.png)
+
+## Original quarry
+
 The player should be able to point at a wall and say where they want to hit it. At a distance, the shape of the cut and the color of the rock carry that information. Up close, a coal bed, an iron fissure and a pocket of gems each have their own shape. Keep the most reflective material inside real ore-bearing areas so the picture gives trustworthy mining advice.
 
 [Illustrated art target](quarry-art-target.png) · [Playable surface](art-pass/shot_base.png) · [Excavation in the game](art-pass/shot_quarry.png) · [Deep rock](art-pass/shot_deep.png)
@@ -10,6 +27,8 @@ The player should be able to point at a wall and say where they want to hit it. 
 - Flattened, wind-pruned crowns and grass break up the horizon. The grass attaches to intact upward-facing grass triangles and rebuilds along with the chunk. Cutting a patch away removes its blades. A weathered sky and a pale banded planet give the surface a landmark.
 - A wrapped pick, drills with visible cutters and a lowered idle blaster leave room to see the work. Mining brings up the excavation footprint. Impacts throw material-colored chips and completed cuts release dust.
 - The assay counter, weighbridge and caged work lamps share dark metal and ochre paint. Green marks the sell zone. Each cave creature has its own profile. F1 expands the controls.
+- Quartz forms pale needles, amethyst has violet points, and heliodor has amber bands. These patterns appear where the sampled rock contains the mineral. Surface grass follows the outward normal across both hemispheres. [Terrain shader samples, from quartz on the left to heliodor on the right](crystal-swatches.png)
+- The small survey stays at the lower right while the player works. The orbit view uses the live terrain silhouette. A cutaway exposes the shaft behind a crater, with recorded cuts in teal, natural openings in dark blue, and the protected core in gold. [In-game survey](planet-survey.png) · [Compact survey](planet-hud.png)
 
 ## A cut to try next
 
