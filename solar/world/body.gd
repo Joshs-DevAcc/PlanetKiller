@@ -8,8 +8,9 @@ const SPACING := 1.0
 const MATERIALS := ["stone", "iron", "copper", "quartz", "cobalt", "crystal", "gold", "prism"]
 const ORE_COLORS := [Color.WHITE, Color("#a48782"), Color("#d48456"), Color("#e5b3c5"),
 	Color("#528abb"), Color("#84e8e1"), Color("#ecc176"), Color("#e083ca")]
-const SOILS := [Color("#c18365"), Color("#a8c6d0"), Color("#766b78")]
-const ROCKS := [Color("#7d5953"), Color("#506d86"), Color("#4b414f")]
+const SOILS := [Color("#c18365"), Color("#a8c6d0"), Color("#766b78"), Color("#79aa89"), Color("#e2bd75")]
+const ROCKS := [Color("#7d5953"), Color("#506d86"), Color("#4b414f"), Color("#325f50"), Color("#ab7052")]
+const LINING := [3,5,7,5,7]
 const TERRAIN := preload("res://solar/world/regolith.gdshader")
 const STONE_TEXTURE := preload("res://art/cleaved_stone.png")
 
@@ -82,6 +83,10 @@ func shell(normal: Vector3) -> float:
 	var variation := ground.get_noise_3dv(normal * radius)
 	var ripple := 0.20 * sin(normal.x * 13.0 + normal.y * 5.1 + 2.0 * variation)
 	var h := radius + variation * (2.65 if index == 1 else 1.95) + ripple
+	if index == 3:
+		h += 1.2 * (1.0 - absf(sin(variation * 5.5 + normal.z * 12)))
+	elif index == 4:
+		h += 0.8 * sin(normal.x * 17 + variation * 2 + normal.z * 5)
 	for crater in craters:
 		var chord := 2.0 - 2.0 * normal.dot(Vector3(crater.x, crater.y, crater.z))
 		var aperture := crater.w * crater.w
@@ -110,6 +115,16 @@ func _ore(p: Vector3, depth: float) -> int:
 		return 7
 	if index == 2 and depth > 1.8 and vein < -0.21:
 		return 6
+	if index == 3 and depth > 3.0:
+		if vein < -0.16:
+			return 4
+		if vein > 0.20:
+			return 5
+	if index == 4:
+		if depth > 4.5 and vein > 0.13:
+			return 7
+		if depth > 1.0 and vein < -0.13:
+			return 6
 	if vein > 0.12:
 		return 2
 	if vein < -0.11:
@@ -144,7 +159,7 @@ func _generate() -> void:
 								crystal_lining = crystal_lining or wall < 0.92
 					density[n] = _encode(sdf)
 					if density[n] > 0:
-						ores[n] = [3,5,7][index] if crystal_lining else _ore(p, depth)
+						ores[n] = LINING[index] if crystal_lining else _ore(p, depth)
 					if density[n] >= ISO:
 						initial_solid += 1
 				n += 1

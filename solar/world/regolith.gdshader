@@ -65,11 +65,19 @@ void fragment() {
 		float frost = smoothstep(0.3,0.8,aspect) * smoothstep(-0.15,0.81,sweep);
 		pigment = mix(pigment,vec3(0.055,0.14,0.184)*grain,smoothstep(-0.21,0.65,upland)*0.73);
 		pigment = mix(pigment,vec3(0.49,0.60,0.70)*grain,frost*0.72);
-	} else {
+	} else if (biome < 2.5) {
 		float cooled = smoothstep(-0.25,0.75,sweep);
 		pigment = mix(pigment,vec3(0.049,0.041,0.069)*grain,cooled*0.76);
 		float rift = (1.0-smoothstep(0.012,0.067,abs(upland-0.44)))*frequency_fade;
 		pigment = mix(pigment,vec3(0.65,0.16,0.045),rift*0.67);
+	} else if (biome < 3.5) {
+		float bands = smoothstep(0.18,0.76,sin(4.2*warp+upland));
+		pigment = mix(pigment,vec3(0.04,0.26,0.16)*grain,bands*0.69);
+		pigment += vec3(0.09,0.18,0.12)*pow(max(sweep,0.0),6.0);
+	} else {
+		float dune = smoothstep(-0.40,0.67,sin(phase*1.4+upland));
+		pigment = mix(pigment,vec3(0.52,0.30,0.092)*grain,dune*0.70);
+		pigment += vec3(0.18,0.12,0.046)*bed;
 	}
 	float vein = (1.0 - smoothstep(0.06,0.28,abs(sin(phase*3.5 + fracture*2.5)))) * frequency_fade;
 	float fleck = smoothstep(0.48,0.78,fracture);

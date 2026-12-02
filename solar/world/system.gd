@@ -1,21 +1,27 @@
 extends Node3D
-## All three gravity wells, terrain volumes and orbits share one coordinate frame.
+## All gravity wells, terrain volumes and orbits share one coordinate frame.
 ## Planet IDs are saved, so the order of these entries is part of the save format.
 
 const Body := preload("res://solar/world/body.gd")
 const SKY_SHADER := preload("res://solar/world/deep_space.gdshader")
 const HALO := preload("res://solar/world/halo.gdshader")
 const RINGS := preload("res://solar/world/rings.gdshader")
-const NAMES := ["Vesper", "Rime", "Cinder"]
-const CENTERS := [Vector3.ZERO, Vector3(-108,28,-112), Vector3(108,-12,-148)]
-const RADII := [22.0,17.0,19.0]
-const SURFACE_G := [10.8, 8.4, 9.6]
-const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4")]
-const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78")]
+const NAMES := ["Vesper", "Rime", "Cinder", "Verdance", "Aurelia"]
+const GEOLOGY := ["Copper shelves and rose quartz", "Cobalt icefields and crystal geodes", "Volcanic gold and solar prism", "Malachite ridges and crystal-lined hollows", "Golden dunes and buried prism reefs"]
+const CENTERS := [Vector3.ZERO, Vector3(-108,28,-112), Vector3(108,-12,-148), Vector3(-175,16,88), Vector3(157,35,117)]
+const RADII := [22.0,17.0,19.0,18.0,20.0]
+const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4]
+const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772")]
+const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f")]
+const ROUTE_THRESHOLD := 0.5
 const SUN_DIR := Vector3(-0.66,0.65,0.36)
 
 var bodies: Array[Body] = []
-var fractures := [false, false, false]
+var fractures: Array[bool] = []
+var centers: Array[Vector3] = []
+var radii: Array[float] = []
+var inherited_permits: Array[int] = []
+var layout_version := 0
 var debris: Array[Node3D] = []
 var decorations: Array[Node3D] = []
 var expedition_seed := 0
@@ -26,7 +32,7 @@ func _ready() -> void:
 	_build_bodies()
 
 
-func regenerate(seed_value: int) -> void:
+func regenerate(seed_value: int, layout := 1) -> void:
 	# Keep the system node alive so a pilot, camera or workbench can hold it
 	# across expeditions. The new volumes and their colliders swap together.
 	for terrain in bodies:
@@ -38,35 +44,76 @@ func regenerate(seed_value: int) -> void:
 	bodies.clear()
 	decorations.clear()
 	debris.clear()
-	fractures = [false,false,false]
+	inherited_permits.clear()
+	layout_version = layout
 	expedition_seed = seed_value
 	_build_bodies()
 
 
 func _build_bodies() -> void:
-	for i in NAMES.size():
+	centers.assign(CENTERS)
+	radii.assign(RADII)
+	fractures.resize(body_count())
+	fractures.fill(false)
+	# A fixed starting orbit keeps the station above Vesper. The remaining routes,
+	# body sizes and terrain are reproducible from the expedition's saved seed.
+	if layout_version > 0:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = expedition_seed
+		var rotation_angle := rng.randf_range(-0.46, 0.46)
+		for i in body_count():
+			radii[i] = float(rng.randi_range(15, 18)) if i == 0 else RADII[i] + rng.randi_range(-3, 3)
+			if i > 0:
+				centers[i] = centers[i].rotated(Vector3.UP, rotation_angle + rng.randf_range(-0.18, 0.18)) * rng.randf_range(0.86,1.16)
+				centers[i].y += rng.randf_range(-9.0,9.0)
+	for i in body_count():
 		var terrain := Body.new()
 		terrain.name = NAMES[i]
-		terrain.position = CENTERS[i]
+		terrain.position = center_of(i)
 		add_child(terrain)
 		var start_ms := Time.get_ticks_msec()
-		terrain.build(i, RADII[i], expedition_seed)
+		terrain.build(i, radius_of(i), expedition_seed)
 		print("Planet generated in %d ms (%s)" % [Time.get_ticks_msec() - start_ms, NAMES[i]])
 		bodies.append(terrain)
 		_decorate(i)
 		var field := Node3D.new()
 		field.name = "%sFragments" % NAMES[i]
 		add_child(field)
-		field.position = CENTERS[i]
+		field.position = center_of(i)
 		debris.append(field)
 
 
+func body_count() -> int:
+	return NAMES.size()
+
+
+func geology(i: int) -> String:
+	return GEOLOGY[clampi(i,0,body_count()-1)]
+
+
+func can_land(i: int) -> bool:
+	if i < 0 or i >= body_count():
+		return false
+	return i == 0 or i in inherited_permits or progress(i-1) >= ROUTE_THRESHOLD
+
+
+func unlock_hint(i: int) -> String:
+	if can_land(i) or i < 1 or i >= body_count():
+		return ""
+	return "Excavate 50%% of %s to unlock. Currently %.1f%%." % [body_name(i-1), progress(i-1)*100.0]
+
+
+func inherit_landing(i: int) -> void:
+	if i > 0 and i < body_count() and i not in inherited_permits:
+		inherited_permits.append(i)
+
+
 func center_of(i: int) -> Vector3:
-	return CENTERS[clampi(i,0,CENTERS.size()-1)]
+	return centers[clampi(i,0,body_count()-1)]
 
 
 func radius_of(i: int) -> float:
-	return RADII[clampi(i,0,RADII.size()-1)]
+	return radii[clampi(i,0,body_count()-1)]
 
 
 func body_name(i: int) -> String:
@@ -82,8 +129,8 @@ func surface_point(i: int, outward: Vector3) -> Vector3:
 func nearest_body(pos: Vector3) -> int:
 	var closest := 0
 	var best := INF
-	for i in CENTERS.size():
-		var distance := pos.distance_to(CENTERS[i]) - radius_of(i)
+	for i in body_count():
+		var distance := pos.distance_to(center_of(i)) - radius_of(i)
 		if distance < best:
 			best = distance
 			closest = i
@@ -92,10 +139,10 @@ func nearest_body(pos: Vector3) -> int:
 
 func gravity_at(pos: Vector3) -> Vector3:
 	var pull := Vector3.ZERO
-	for i in CENTERS.size():
+	for i in body_count():
 		if fractures[i]:
 			continue
-		var delta: Vector3 = CENTERS[i] - pos
+		var delta := center_of(i) - pos
 		var distance := delta.length()
 		var r := radius_of(i)
 		var surface_g := float(SURFACE_G[i]) * float(bodies[i].remaining) / maxf(1.0,bodies[i].initial_solid)
@@ -149,7 +196,7 @@ func fracture(i: int) -> bool:
 
 
 func serialize() -> Dictionary:
-	var out := {}
+	var out := {"layout": layout_version, "permits": inherited_permits.duplicate()}
 	if expedition_seed != 0:
 		out["seed"] = expedition_seed
 	for i in bodies.size():
@@ -162,8 +209,15 @@ func serialize() -> Dictionary:
 
 func restore(data: Dictionary) -> void:
 	var saved_seed := int(data.get("seed",0))
-	if saved_seed != expedition_seed:
-		regenerate(saved_seed)
+	var saved_layout := int(data.get("layout",0))
+	if saved_seed != expedition_seed or saved_layout != layout_version:
+		regenerate(saved_seed, saved_layout)
+	inherited_permits.clear()
+	var permits = data.get("permits",[])
+	if permits is Array:
+		for id in permits:
+			if id is int:
+				inherit_landing(id)
 	for i in bodies.size():
 		var entry = data.get(str(i), {})
 		if not entry is Dictionary:
