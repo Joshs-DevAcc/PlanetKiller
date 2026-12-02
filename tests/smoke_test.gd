@@ -610,6 +610,10 @@ func _run() -> void:
 	await SurveyChecks.run(main, game, _check)
 	await PlanetChecks.underside(main, _check)
 	await GlobeChecks.run(main, game, _check)
+	load("res://solar/economy/economy_checks.gd").run(_check)
+	await load("res://solar/economy/extractor_checks.gd").run(self, _check)
+	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
+	_check(solar_complete == true, "the complete solar campaign integration suite ran")
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
 

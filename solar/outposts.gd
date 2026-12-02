@@ -93,6 +93,12 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 		_box(body, Vector3(BAY, 0.18, BAY), Vector3.UP * 0.09, steel)
 		for side in [-1, 1]:
 			_box(body, Vector3(0.08, 0.016, BAY - 0.1), Vector3(side * 1.24, 0.187, 0), signal_paint, false)
+			for end in [-1, 1]:
+				var foot := Vector3(side * 1.16, -0.23, end * 1.16)
+				_box(body, Vector3(0.16, 0.60, 0.16), foot, trim, false)
+				_box(body, Vector3(0.40, 0.08, 0.40), foot - Vector3.UP * 0.31, steel, false)
+		for strip in [-0.75, 0.0, 0.75]:
+			_box(body, Vector3(2.36,0.012,0.028),Vector3(0,0.187,strip),trim,false)
 	else:
 		for side in [-1, 1]:
 			_box(body, Vector3(0.17, HEIGHT, 0.24), Vector3(side * 1.31, HEIGHT / 2, 0), trim)
@@ -104,9 +110,14 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 			"window":
 				_box(body, Vector3(2.5, 0.75, 0.18), Vector3(0, 0.375, 0), steel)
 				_box(body, Vector3(2.48, 1.54, 0.10), Vector3(0, 1.51, 0), glass)
+				_box(body, Vector3(0.07, 1.54, 0.15), Vector3(0.53,1.51,0),trim,false)
+				_box(body, Vector3(2.48, 0.07, 0.19), Vector3(0,0.78,0),signal_paint,false)
 			"door":
 				var leaf := _box(body, Vector3(2.4, 2.26, 0.12), Vector3(0, 1.13, 0), steel)
 				body.set_meta("leaf", leaf)
+				_box(leaf, Vector3(0.83,0.43,0.15),Vector3(0,0.51,0),trim,false)
+				_box(leaf, Vector3(0.65,0.24,0.16),Vector3(0,0.51,0),glass,false)
+				_box(leaf, Vector3(2.18,0.055,0.14),Vector3(0,-0.72,0),signal_paint,false)
 				_box(leaf, Vector3(0.55, 0.09, 0.19), Vector3(0.66, 0.03, 0), signal_paint, false)
 				if opened:
 					_swing_door(1.0, leaf)
