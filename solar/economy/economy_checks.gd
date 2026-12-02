@@ -1,0 +1,92 @@
+extends RefCounted
+
+const Progression = preload("res://solar/economy/progression.gd")
+const Catalog = preload("res://solar/economy/catalog.gd")
+
+static func run(check: Callable) -> void:
+	var state := Progression.new()
+	check.call(state.has_vehicle("shuttle") and not state.has_vehicle("rover") and state.tool_id() == "pick", "solar expedition starts with a shuttle and survey pick")
+	check.call(state.rows("research").size() == 18 and state.rows("contracts").size() == 11, "research and survey terminals list every entry")
+	var start := state.serialize()
+	check.call(state.perform("craft", "bore_drill") == "Unavailable" and state.perform("market", "buy_rover") == "Unavailable" and state.perform("craft", "unknown") == "Unavailable" and state.serialize() == start, "unaffordable, locked and stale actions preserve balances")
+	check.call(state.consume("dynamite") and not state.consume("dynamite"), "a charge cannot be consumed twice")
+
+	state.visit(0)
+	var visit_xp := state.xp
+	state.visit(0)
+	check.call(state.xp == visit_xp, "repeat landings do not farm discovery experience")
+	state.collect({"stone": 5, "iron": 3}, 0)
+	check.call(state.perform("contracts", "first_cut") != "Unavailable", "an eight-unit starter cut qualifies for the first contract")
+	var balance := state.credits
+	check.call(state.perform("contracts", "first_cut") == "Unavailable" and state.credits == balance, "an assay contract pays only once")
+	state.collect({"stone": 3}, 0)
+	check.call(state.perform("craft", "alloy_pick") != "Unavailable" and state.tool_id() == "alloy_pick" and state.stat("radius") > 1.55, "a starter-surface vein can supply a permanent alloy pickaxe")
+	check.call(state.perform("craft", "alloy_pick") == "Unavailable", "permanent equipment cannot be fabricated twice")
+
+	state.collect({"stone": 100, "quartz": 3}, 0)
+	check.call(state.cargo_used() == 60 and state.cargo.get("quartz", 0) == 3 and not state.can_mine(), "an oversized cut keeps the valuable gems and respects cargo capacity")
+	var free_atlas := state.atlas_complete()
+	check.call(not free_atlas and state.perform("contracts", "atlas") == "Unavailable", "the atlas requires samples from all three planets")
+	balance = state.credits
+	state.perform("market", "sell_quartz")
+	check.call(state.credits == balance + 45 and state.cargo_used() == 57, "selling one gem lot pays its assay price and keeps other ores")
+	state.perform("market", "sell_all")
+	check.call(state.can_mine() and state.cargo_used() == 0 and state.tool_id() == "alloy_pick", "selling the entire hold immediately frees more mining capacity")
+	check.call(state.perform("research", "harmonics") == "Unavailable" and state.perform("research", "edge") != "Unavailable", "research enforces prerequisites and unlocks the first branch from mined credits")
+
+	# Every recipe is funded using only materials the three worlds can yield.
+	var fabricated := true
+	for id in ["floor", "wall", "door", "window", "dynamite", "rover", "bore_drill", "prism_drill"]:
+		var recipe: Dictionary = Catalog.RECIPES[id]
+		if id == "prism_drill":
+			state.visit(1)
+			state.visit(2)
+			state.collect({"crystal": 3}, 1)
+			state.collect({"prism": 1}, 2)
+			state.perform("contracts", "prospector")
+			state.perform("contracts", "visitor")
+			state.perform("contracts", "rime")
+			state.perform("contracts", "sun")
+		var before := int(state.items.get(id, 0))
+		state.collect(recipe.cost, 0 if id != "prism_drill" else 2)
+		fabricated = state.perform("craft", id) != "Unavailable" and fabricated
+		if recipe.get("equipment", false) == false:
+			fabricated = int(state.items.get(id, 0)) == before + int(recipe.count) and fabricated
+	check.call(fabricated and state.tool_id() == "prism_drill" and state.has_vehicle("rover"), "all crafting recipes are attainable through public mining, leveling and fabrication")
+	check.call(state.perform("contracts", "atlas") != "Unavailable" and state.atlas_complete(), "visiting, sampling and finding a deep prism completes the system atlas")
+	check.call(state.perform("contracts", "builder") != "Unavailable", "multiple fabrication batches earn the local maker contract")
+	check.call(state.perform("contracts", "remnant") == "Unavailable", "late reclamation rewards remain locked before excavating a planet")
+	state.record_excavation(1, 0.96)
+	state.record_excavation(1, 0.03)
+	var cut_rewards := true
+	for claim_id in ["deep_cut", "pit", "hemisphere", "remnant"]:
+		cut_rewards = state.perform("contracts", claim_id) != "Unavailable" and cut_rewards
+	check.call(cut_rewards, "reclamation contracts track the furthest actual excavation and award each tier")
+
+	var initial_speed := state.stat("ship_speed")
+	var installed := true
+	for id in Catalog.RESEARCH:
+		if id != "edge":
+			# Late research is funded by return trips to the deep Cinder deposits.
+			for shipment in 8:
+				if state.credits >= int(Catalog.RESEARCH[id].cost) and state.level >= int(Catalog.RESEARCH[id].level):
+					break
+				state.collect({"prism": 12, "gold": 15, "stone": 15}, 2)
+				state.perform("market", "sell_all")
+			installed = state.perform("research", id) != "Unavailable" and installed
+	check.call(installed and state.stat("ship_speed") > initial_speed and state.stat("cargo_capacity") == 155 and state.stat("cooldown") < 0.3, "all 18 research nodes can be installed in order and affect gameplay")
+	var purchased := true
+	for id in ["floor", "wall", "window", "door", "dynamite"]:
+		var before := int(state.items.get(id, 0))
+		purchased = state.perform("market", "buy_" + id) != "Unavailable" and int(state.items.get(id, 0)) == before + 1 and purchased
+	check.call(purchased and state.perform("market", "buy_rover") == "Unavailable", "the terminal stocks all construction kits and charges and rejects a duplicate rover")
+	var buyer := Progression.new()
+	buyer.collect({"quartz": 9}, 0)
+	buyer.perform("market", "sell_all")
+	check.call(buyer.perform("market", "buy_rover") != "Unavailable" and buyer.has_vehicle("rover"), "selling a gem lot can fund the rover without fabricating it")
+
+	var stored := state.serialize()
+	var reloaded := Progression.new()
+	reloaded.restore(JSON.parse_string(JSON.stringify(stored)))
+	check.call(reloaded.serialize() == stored and reloaded.tool_id() == "prism_drill" and reloaded.atlas_complete(), "JSON save round-trip preserves cargo, kits, equipment, research, contracts and level")
+

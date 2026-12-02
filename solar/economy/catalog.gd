@@ -1,0 +1,87 @@
+extends RefCounted
+
+# Raw assay lots. Prices are credits per unit at any ship terminal.
+const ORES := {
+	"stone": {"name": "Basalt", "price": 2},
+	"iron": {"name": "Iron", "price": 5},
+	"copper": {"name": "Copper", "price": 7},
+	"quartz": {"name": "Rose quartz", "price": 15},
+	"cobalt": {"name": "Cobalt", "price": 19},
+	"crystal": {"name": "Rime crystal", "price": 31},
+	"gold": {"name": "Gold", "price": 35},
+	"prism": {"name": "Solar prism", "price": 70},
+}
+
+const BASE_STATS := {
+	"radius": 1.55, "reach": 5.0, "cooldown": 0.44, "cargo_capacity": 60.0,
+	"jet_force": 17.0, "jet_capacity": 6.5, "jet_recharge": 0.85,
+	"rover_speed": 11.0, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
+}
+
+const TOOL_ORDER := ["pick", "alloy_pick", "bore_drill", "prism_drill"]
+const TOOLS := {
+	"pick": {"name": "Survey pick", "bonus": {}},
+	"alloy_pick": {"name": "Alloy pickaxe", "bonus": {"radius": 0.25, "reach": 0.4}},
+	"bore_drill": {"name": "Bore drill", "bonus": {"radius": 0.60, "cooldown": -0.10}},
+	"prism_drill": {"name": "Prism drill", "bonus": {"radius": 0.95, "cooldown": -0.14, "reach": 0.8}},
+}
+
+# Recipes consume ore directly from cargo. Permanent equipment equips on fabrication.
+const RECIPES := {
+	"floor": {"name": "Deck panels", "desc": "Two flat foundation panels", "cost": {"stone": 3}, "count": 2},
+	"wall": {"name": "Bulkheads", "desc": "Two solid wall panels", "cost": {"stone": 4, "iron": 1}, "count": 2},
+	"door": {"name": "Airlock door", "desc": "A hinged entrance for an outpost", "cost": {"stone": 2, "copper": 1}, "count": 1},
+	"window": {"name": "Observation window", "desc": "A framed pane for the view", "cost": {"stone": 2, "quartz": 1}, "count": 1},
+	"dynamite": {"name": "Flux dynamite", "desc": "Single-use mining charge", "cost": {"stone": 2, "copper": 1}, "count": 1},
+	"alloy_pick": {"name": "Alloy pickaxe", "desc": "Wider cut and longer reach", "cost": {"stone": 8, "iron": 3}, "equipment": true},
+	"rover": {"name": "Crawler rover", "desc": "A deployable surface vehicle", "cost": {"stone": 12, "iron": 3, "copper": 2}, "equipment": true},
+	"bore_drill": {"name": "Bore drill", "desc": "Faster excavation with a broad cutter", "cost": {"iron": 7, "copper": 4, "quartz": 2}, "level": 2, "requires": "alloy_pick", "equipment": true},
+	"prism_drill": {"name": "Prism drill", "desc": "The largest, fastest cutting head", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
+}
+
+# Shop equipment and consumables. Ore prices and purchases intentionally use different markets.
+const STOCK := {
+	"dynamite": {"name": "Flux dynamite", "price": 22},
+	"floor": {"name": "Deck panel", "price": 12},
+	"wall": {"name": "Bulkhead", "price": 15},
+	"door": {"name": "Airlock door", "price": 24},
+	"window": {"name": "Observation window", "price": 30},
+	"rover": {"name": "Crawler rover", "price": 145},
+}
+
+# Each entry improves a stat used during actual play. Prerequisites may cross disciplines.
+const RESEARCH := {
+	"edge": {"name": "Carbide edge", "branch": "Excavation", "desc": "+0.22 m cut radius", "level": 1, "cost": 32, "bonus": {"radius": 0.22}},
+	"handle": {"name": "Telescopic grip", "branch": "Excavation", "desc": "+1.2 m tool reach", "level": 2, "cost": 105, "requires": ["edge"], "bonus": {"reach": 1.2}},
+	"bearings": {"name": "Sealed bearings", "branch": "Excavation", "desc": "Cuts cycle 0.05 s faster", "level": 2, "cost": 180, "requires": ["edge"], "bonus": {"cooldown": -0.05}},
+	"harmonics": {"name": "Resonant cutter", "branch": "Excavation", "desc": "+0.45 m cut radius", "level": 5, "cost": 2800, "requires": ["handle", "bearings"], "bonus": {"radius": 0.45}},
+	"pannier": {"name": "Cargo panniers", "branch": "Logistics", "desc": "+30 cargo units", "level": 1, "cost": 28, "bonus": {"cargo_capacity": 30.0}},
+	"rack": {"name": "Stacking racks", "branch": "Logistics", "desc": "+65 cargo units", "level": 2, "cost": 190, "requires": ["pannier"], "bonus": {"cargo_capacity": 65.0}},
+	"assay": {"name": "Field assayer", "branch": "Trade", "desc": "+15% ore sale value", "level": 2, "cost": 145, "requires": ["pannier"], "bonus": {"sale_bonus": 0.15}},
+	"exchange": {"name": "Exchange charter", "branch": "Trade", "desc": "+20% ore sale value", "level": 6, "cost": 4100, "requires": ["assay", "rack"], "bonus": {"sale_bonus": 0.20}},
+	"baffles": {"name": "Tank baffles", "branch": "Flight", "desc": "+2.5 s jetpack fuel", "level": 1, "cost": 38, "bonus": {"jet_capacity": 2.5}},
+	"nozzles": {"name": "Vector nozzles", "branch": "Flight", "desc": "+4 m/s² jetpack thrust", "level": 2, "cost": 280, "requires": ["baffles"], "bonus": {"jet_force": 4.0}},
+	"intake": {"name": "Recuperator", "branch": "Flight", "desc": "+0.55 fuel regenerated per second", "level": 2, "cost": 260, "requires": ["baffles"], "bonus": {"jet_recharge": 0.55}},
+	"tanks": {"name": "Expedition tanks", "branch": "Flight", "desc": "+5 s jetpack fuel", "level": 5, "cost": 2550, "requires": ["intake", "nozzles"], "bonus": {"jet_capacity": 5.0}},
+	"drive": {"name": "Transfer thrusters", "branch": "Vehicles", "desc": "+18 m/s shuttle speed", "level": 1, "cost": 65, "bonus": {"ship_speed": 18.0}},
+	"tracks": {"name": "Regolith treads", "branch": "Vehicles", "desc": "+4 m/s rover speed", "level": 2, "cost": 150, "requires": ["drive"], "bonus": {"rover_speed": 4.0}},
+	"vector": {"name": "Long-haul engines", "branch": "Vehicles", "desc": "+32 m/s shuttle speed", "level": 5, "cost": 2900, "requires": ["drive", "nozzles"], "bonus": {"ship_speed": 32.0}},
+	"axles": {"name": "Magnetic axles", "branch": "Vehicles", "desc": "+6 m/s rover speed", "level": 4, "cost": 1200, "requires": ["tracks"], "bonus": {"rover_speed": 6.0}},
+	"charge": {"name": "Flux lens", "branch": "Demolition", "desc": "+1 m dynamite cut radius", "level": 2, "cost": 175, "requires": ["edge"], "bonus": {"blast_radius": 1.0}},
+	"lattice": {"name": "Prismatic lens", "branch": "Demolition", "desc": "+1.5 m dynamite cut radius", "level": 7, "cost": 5600, "requires": ["charge", "harmonics"], "bonus": {"blast_radius": 1.5}},
+}
+
+const CONTRACTS := {
+	"first_cut": {"name": "First core sample", "desc": "Recover 8 units of any ore", "metric": "mined", "target": 8, "pay": 35, "xp": 12},
+	"builder": {"name": "Local fabrication", "desc": "Fabricate 3 batches at the bench", "metric": "crafts", "target": 3, "pay": 70, "xp": 22},
+	"prospector": {"name": "Color in the spoil", "desc": "Discover 4 different ores", "metric": "ores", "target": 4, "pay": 95, "xp": 26},
+	"deep_cut": {"name": "Open-pit survey", "desc": "Excavate 1% of any body", "metric": "excavation", "target": 100, "pay": 150, "xp": 40},
+	"visitor": {"name": "Three landing stamps", "desc": "Visit all 3 bodies", "metric": "visited", "target": 3, "pay": 135, "xp": 38},
+	"rime": {"name": "Cold-spectrum assay", "desc": "Recover 3 rime crystals", "metric": "crystal", "target": 3, "pay": 140, "xp": 35},
+	"sun": {"name": "Sunward specimen", "desc": "Recover 1 solar prism", "metric": "prism", "target": 1, "pay": 200, "xp": 50},
+	"atlas": {"name": "Complete the system atlas", "desc": "Land on every world and recover a local sample from each, including a solar prism", "metric": "atlas", "target": 7, "pay": 650, "xp": 150},
+	"pit": {"name": "Planetary cutaway", "desc": "Excavate 10% of any body", "metric": "excavation", "target": 1000, "pay": 800, "xp": 150},
+	"hemisphere": {"name": "Half a world", "desc": "Excavate 50% of any body", "metric": "excavation", "target": 5000, "pay": 2000, "xp": 300},
+	"remnant": {"name": "Remnant survey", "desc": "Excavate 95% of any body", "metric": "excavation", "target": 9500, "pay": 5000, "xp": 600},
+}
+
