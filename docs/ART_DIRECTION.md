@@ -18,6 +18,18 @@ The skill screen puts prerequisites and effects beside the selected node. Connec
 
 ![The hovercraft upgrade tree](solar/solar-research.png)
 
+### Feel and feedback
+
+Every click should answer "what will this do?" before it happens and "what did I get?" right after.
+
+- The reticle changes with the target: white ticks over plain rock, amber with a ring and the ore name and price over a deposit, mint over a terminal, hopper, door or valid build spot, and faded when nothing is in reach.
+- A strike slams the tool forward and lets it settle back with a small overshoot. Holding the button raises the tool between strikes. The camera kicks a little on each hit and harder for a charge.
+- Chips take the colour of what was cut. Ore chips glint, and a slow puff of rock dust hangs after each strike. Pickups float up from the reticle as "+3 Iron" in the ore's colour, and the cargo bar under the status card pulses and fills. It turns amber near capacity and red when full.
+- On foot the view bobs gently, rolls slightly when strafing and dips when landing from a jump. A thin arc left of the reticle shows jet fuel while it is in use or refilling.
+- The Skimrunner floats on its fans, leans into acceleration and banks into turns, and kicks up grit while it moves. The shuttle banks into turns and strafes.
+- Landing, launching, docking and deploying fade in from black. Menus ease in, buttons lift slightly under the cursor and notices settle in and fade out.
+- Light: soft bloom on emissive lamps, ore and exhaust; ambient occlusion in cuts and crevices (Forward+ only); slightly firmer sun and softer shadow edges.
+
 ## Original quarry
 
 The player should be able to point at a wall and say where they want to hit it. At a distance, the shape of the cut and the color of the rock carry that information. Up close, a coal bed, an iron fissure and a pocket of gems each have their own shape. Keep the most reflective material inside real ore-bearing areas so the picture gives trustworthy mining advice.
