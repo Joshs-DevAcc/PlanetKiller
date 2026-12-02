@@ -16,6 +16,7 @@ const BASE_STATS := {
 	"radius": 1.55, "reach": 5.0, "cooldown": 0.44, "cargo_capacity": 60.0,
 	"jet_force": 17.0, "jet_capacity": 6.5, "jet_recharge": 0.85,
 	"rover_speed": 11.0, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
+	"bore_interval": 3.6, "bore_capacity": 16.0,
 }
 
 const TOOL_ORDER := ["pick", "alloy_pick", "bore_drill", "prism_drill"]
@@ -35,6 +36,7 @@ const RECIPES := {
 	"dynamite": {"name": "Flux dynamite", "desc": "Single-use mining charge", "cost": {"stone": 2, "copper": 1}, "count": 1},
 	"alloy_pick": {"name": "Alloy pickaxe", "desc": "Wider cut and longer reach", "cost": {"stone": 8, "iron": 3}, "equipment": true},
 	"rover": {"name": "Crawler rover", "desc": "A deployable surface vehicle", "cost": {"stone": 12, "iron": 3, "copper": 2}, "equipment": true},
+	"extractor": {"name": "Automatic bore", "desc": "Slot 7 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
 	"bore_drill": {"name": "Bore drill", "desc": "Faster excavation with a broad cutter", "cost": {"iron": 7, "copper": 4, "quartz": 2}, "level": 2, "requires": "alloy_pick", "equipment": true},
 	"prism_drill": {"name": "Prism drill", "desc": "The largest, fastest cutting head", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
 }
@@ -47,6 +49,7 @@ const STOCK := {
 	"door": {"name": "Airlock door", "price": 24},
 	"window": {"name": "Observation window", "price": 30},
 	"rover": {"name": "Crawler rover", "price": 145},
+	"extractor": {"name": "Automatic bore", "price": 220},
 }
 
 # Each entry improves a stat used during actual play. Prerequisites may cross disciplines.
@@ -69,6 +72,16 @@ const RESEARCH := {
 	"axles": {"name": "Magnetic axles", "branch": "Vehicles", "desc": "+6 m/s rover speed", "level": 4, "cost": 1200, "requires": ["tracks"], "bonus": {"rover_speed": 6.0}},
 	"charge": {"name": "Flux lens", "branch": "Demolition", "desc": "+1 m dynamite cut radius", "level": 2, "cost": 175, "requires": ["edge"], "bonus": {"blast_radius": 1.0}},
 	"lattice": {"name": "Prismatic lens", "branch": "Demolition", "desc": "+1.5 m dynamite cut radius", "level": 7, "cost": 5600, "requires": ["charge", "harmonics"], "bonus": {"blast_radius": 1.5}},
+	"indexer": {"name": "Indexing motor", "branch": "Automation", "desc": "Bores cycle 0.7 s faster", "level": 2, "cost": 115, "requires": ["edge"], "bonus": {"bore_interval": -0.7}},
+	"chutes": {"name": "Split-feed chutes", "branch": "Automation", "desc": "+12 hopper units per bore", "level": 2, "cost": 95, "requires": ["pannier"], "bonus": {"bore_capacity": 12.0}},
+	"auger": {"name": "Twin-flight auger", "branch": "Automation", "desc": "Bores cycle 0.7 s faster", "level": 4, "cost": 760, "requires": ["indexer", "bearings"], "bonus": {"bore_interval": -0.7}},
+	"hoppers": {"name": "Elevator hoppers", "branch": "Automation", "desc": "+24 hopper units per bore", "level": 4, "cost": 930, "requires": ["chutes", "rack"], "bonus": {"bore_capacity": 24.0}},
+	"synchronous": {"name": "Synchronous spindles", "branch": "Automation", "desc": "Bores cycle 0.6 s faster", "level": 6, "cost": 2900, "requires": ["auger", "hoppers"], "bonus": {"bore_interval": -0.6}},
+	"shank": {"name": "Diamond-studded shank", "branch": "Excavation", "desc": "+0.40 m cut radius and +1 m reach", "level": 7, "cost": 4350, "requires": ["harmonics", "auger"], "bonus": {"radius": 0.40, "reach": 1.0}},
+	"freight": {"name": "Freight sling", "branch": "Logistics", "desc": "+70 personal cargo units", "level": 6, "cost": 2700, "requires": ["rack", "tracks"], "bonus": {"cargo_capacity": 70.0}},
+	"ion_pump": {"name": "Ion recovery pump", "branch": "Flight", "desc": "+0.6 fuel regenerated per second", "level": 6, "cost": 3300, "requires": ["tanks", "auger"], "bonus": {"jet_recharge": 0.60}},
+	"transfer": {"name": "Transfer coils", "branch": "Vehicles", "desc": "+26 m/s shuttle speed", "level": 7, "cost": 3950, "requires": ["vector", "exchange"], "bonus": {"ship_speed": 26.0}},
+	"syndicate": {"name": "Prospectors' syndicate", "branch": "Trade", "desc": "+15% ore sale value", "level": 7, "cost": 4200, "requires": ["exchange", "freight"], "bonus": {"sale_bonus": 0.15}},
 }
 
 const CONTRACTS := {

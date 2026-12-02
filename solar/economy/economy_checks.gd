@@ -6,7 +6,7 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 static func run(check: Callable) -> void:
 	var state := Progression.new()
 	check.call(state.has_vehicle("shuttle") and not state.has_vehicle("rover") and state.tool_id() == "pick", "solar expedition starts with a shuttle and survey pick")
-	check.call(state.rows("research").size() == 18 and state.rows("contracts").size() == 11, "research and survey terminals list every entry")
+	check.call(state.rows("research").size() == 28 and state.rows("contracts").size() == 11, "research and survey terminals list every entry")
 	var start := state.serialize()
 	check.call(state.perform("craft", "bore_drill") == "Unavailable" and state.perform("market", "buy_rover") == "Unavailable" and state.perform("craft", "unknown") == "Unavailable" and state.serialize() == start, "unaffordable, locked and stale actions preserve balances")
 	check.call(state.consume("dynamite") and not state.consume("dynamite"), "a charge cannot be consumed twice")
@@ -36,7 +36,7 @@ static func run(check: Callable) -> void:
 
 	# Every recipe is funded using only materials the three worlds can yield.
 	var fabricated := true
-	for id in ["floor", "wall", "door", "window", "dynamite", "rover", "bore_drill", "prism_drill"]:
+	for id in ["floor", "wall", "door", "window", "dynamite", "rover", "extractor", "bore_drill", "prism_drill"]:
 		var recipe: Dictionary = Catalog.RECIPES[id]
 		if id == "prism_drill":
 			state.visit(1)
@@ -74,9 +74,11 @@ static func run(check: Callable) -> void:
 				state.collect({"prism": 12, "gold": 15, "stone": 15}, 2)
 				state.perform("market", "sell_all")
 			installed = state.perform("research", id) != "Unavailable" and installed
-	check.call(installed and state.stat("ship_speed") > initial_speed and state.stat("cargo_capacity") == 155 and state.stat("cooldown") < 0.3, "all 18 research nodes can be installed in order and affect gameplay")
+	check.call(installed and state.stat("ship_speed") > initial_speed and state.stat("cargo_capacity") == 225 and state.stat("cooldown") < 0.3 and state.stat("bore_capacity") == 52 and state.stat("bore_interval") < 1.7, "all 28 research nodes can be installed in order and affect gameplay")
+	state.collect({"prism": 12}, 2)
+	state.perform("market", "sell_all")
 	var purchased := true
-	for id in ["floor", "wall", "window", "door", "dynamite"]:
+	for id in ["floor", "wall", "window", "door", "dynamite", "extractor"]:
 		var before := int(state.items.get(id, 0))
 		purchased = state.perform("market", "buy_" + id) != "Unavailable" and int(state.items.get(id, 0)) == before + 1 and purchased
 	check.call(purchased and state.perform("market", "buy_rover") == "Unavailable", "the terminal stocks all construction kits and charges and rejects a duplicate rover")

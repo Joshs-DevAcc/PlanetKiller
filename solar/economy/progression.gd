@@ -312,7 +312,7 @@ func restore(data: Dictionary) -> void:
 	xp = maxi(0, int(data.get("xp", 0)))
 	_gain_xp(0)
 	cargo = _counts(data.get("cargo", {}), Catalog.ORES.keys())
-	items = _counts(data.get("items", {"dynamite": 1, "floor": 2, "wall": 2, "door": 1, "window": 1}), ["dynamite", "floor", "wall", "door", "window"])
+	items = _counts(data.get("items", {"dynamite": 1, "floor": 2, "wall": 2, "door": 1, "window": 1}), ["dynamite", "floor", "wall", "door", "window", "extractor"])
 	_equipment = _flags(data.get("equipment", {}), ["alloy_pick", "bore_drill", "prism_drill", "rover"])
 	_research = _flags(data.get("research", {}), Catalog.RESEARCH.keys())
 	_claimed = _flags(data.get("claimed", {}), Catalog.CONTRACTS.keys())
