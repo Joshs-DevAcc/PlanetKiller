@@ -4,7 +4,7 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated: 2026-12-01.
+roadmap. Last updated: 2026-12-02.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
@@ -33,6 +33,18 @@ regulate clearance. Starting speed is 4.1 m/s and the cutter radius is 1.05 m. E
 hovercraft research nodes cover lift, acceleration, speed, cutting, reach and spoil
 handling. An old rover and its motion upgrades migrate on load. Only the shuttle
 leaves the planetary surface for interplanetary travel.
+
+FIRST SHIFT (optional guide for new pilots). A fresh expedition shows one instruction
+at a time in a card (top of the screen in play, bottom-right in menus) and rings the
+real button to press: Deploy to Vesper, mine 8 ore, claim First core sample in
+Contracts, spend the first earnings (a live choice between a cheap skill and a recipe
+the cargo can pay for), board the shuttle, then Fly home to the station. Docking
+finishes the shift and leaves a live next goal (what the Skimrunner still needs).
+Each step is judged from game state, so early or out-of-order actions are recognised.
+H hides or shows the card; the handbook (F1) lists the steps and can bring it back.
+It never grants credits or XP. The state saves under "shift"; saves from before the
+guide load with it hidden. Code: solar/guide/first_shift.gd, checks in
+solar/guide/shift_checks.gd.
 
 solar/station owns the deck, collision and terminals. solar/pilot owns locomotion
 and docking. solar/world owns the five density fields, permit rule and procedural
