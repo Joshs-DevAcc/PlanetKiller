@@ -42,7 +42,7 @@ func _capture() -> void:
 func field_site(game, path: String) -> void:
 	var pilot = game.pilot
 	var center: Vector3 = game.world.center_of(1)
-	var atlas := game.world
+	var atlas = game.world
 	var up := Vector3.UP
 	var best := INF
 	for i in range(1,90):

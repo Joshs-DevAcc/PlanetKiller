@@ -1,6 +1,25 @@
 # Planet Killer gameplay roadmap
 
-## What you can play today
+## Solar Frontier expedition
+
+The playable campaign starts with a pick, a jetpack and a shuttle. Mining, charges and rover cuts change the same finite terrain that the pilot sees in orbit. Ore trades pay for research, while fabrication consumes the actual cargo. The first decision is whether to sell the copper you just found or keep it for a charge or a crawler. Contracts pay once for milestones and specimen discoveries.
+
+Survey all three bodies, recover a solar prism and claim the atlas contract. Then bore to each core. From the shuttle, the pilot can review a world and confirm its permanent breakup. Remaining rock and outposts disappear, gravity from that body ends, and its debris is visible from the other planets. After the third breakup the player can archive that expedition and start another with a new geological seed.
+
+Fabricate a field bore and place it above a deposit. While you work elsewhere in the system its hopper fills with ore it actually removes. Collecting it creates a reason to revisit an old site. Capacity and cycle-time research change how often a trip pays off. The starting bore holds 16 units and cuts every 3.6 seconds. At full research it holds 52 and cuts every 1.6 seconds.
+
+## Features to develop after this expedition
+
+- **A hanging iron shelf on Vesper.** Let players identify two load-bearing feet, cut them in either order and watch the shelf fall into an open chamber. The exposed seam gives a reason to plan a cut. Start with one authored shelf and verify a save made while it is falling.
+- **Freight routes and an orbital foundry.** Give the rover a cargo socket, let players mark a pickup bay, and have a hauler deliver mined material to a real stockpile. A refinery could turn low-value basalt into window glass while the pilot drills on Rime. Show input, output and storage limits on the machine.
+- **A different mining problem on each world.** On Rime, tether ice slabs before cutting them free in weak gravity. On Cinder, scan for a cooling vent and park the rover inside its shadow before starting a long bore. Telegraph the hazard with blue fractures or glowing vents.
+- **Salvage after breakup.** Fly through the debris to tow a rare core fragment home. Make a heavier fragment harder to brake with. Let the player mount their best specimen at their next base alongside a record of the old planet.
+- **Expedition prestige with a meaningful choice.** Let a returning pilot keep one tool schematic, one specimen or one surveyed landing coordinate. Pair the choice with a new body modifier and a different starting route.
+- **A second ship class with a job.** A gantry barge could deploy a surface drill from orbit and lift a loaded rover. Give it a third-person approach camera and a timed cooling cycle so the light shuttle continues to be the better scouting craft.
+
+For the first human playtest, watch whether a new player can claim the first contract, build a door and land on Rime unaided. Time the first drill and first breakup before setting a campaign-length target.
+
+## Original quarry campaign
 
 You start with a rusty pickaxe and a 40 m³ backpack on a planet about 44 m across. Walk around to choose a landing site for a new shaft, or dig inward from the north base. Quartz is shallow, amethyst appears farther in, and heliodor rewards a trip toward the protected core. Seed 1337 starts with 42,655.5 m³ of mineable material. Reaching the core region is a goal. A core-break sequence and win screen are future work.
 

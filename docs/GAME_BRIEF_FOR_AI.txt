@@ -9,6 +9,31 @@ For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.m
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
 
+SOLAR FRONTIER — DEFAULT EXPEDITION
+-----------------------------------
+The root project now boots solar/frontier.tscn. Choose Begin expedition to land on
+Vesper, or Original quarry to load the earlier game described below. The two games
+use separate saves. Solar Frontier has three mineable volumes in a single 3D space:
+Vesper (22 m radius, pink quartz and copper), Rime (17 m, cobalt and crystal), and
+Cinder (19 m, gold and deep solar prism). Their fields add together. Excavation
+reduces a world's gravity and the mass can be fully reclaimed.
+
+solar/world generates terrain, ore geodes, collision meshes, the sky, and debris.
+solar/pilot implements radial walking, jet thrust and fuel, the crawler and the
+shuttle. solar/economy is the catalog, inventory, research and contract ledger.
+Eight ores support ten fabrication recipes, 28 research upgrades and eleven contracts.
+Press 7 to deploy a fabricated field bore. It drills actual terrain until full,
+obstructed or near the core. Collect its hopper with right click. Active bores,
+hopper loads and extraction depth persist alongside the world and inventory.
+solar/frontier.gd connects the title, orbital chart, kit placement and persistent
+expedition. Open Tab for the workbench, M for the chart, and F for the shuttle.
+The shipped campaign ends when the pilot claims the atlas, exposes the three
+cores and confirms each world's breakup from the shuttle. A finished voyage
+can be archived from the title to generate new geology. See GAMEPLAY_ROADMAP.md
+for the expedition's next proposed milestones. The smoke suite exercises both games.
+
+ORIGINAL QUARRY
+===============
 1. THE VISION
 -------------
 Planet Killer is an original first-person, voxel-based, fully destructible incremental

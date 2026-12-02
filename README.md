@@ -1,9 +1,27 @@
 # Planet Killer
 
-An incremental voxel mining game. Start with a pickaxe and a backpack, follow ore seams
-into the rock, and sell what you dig to build a better-equipped quarry. The long-term
-goal is to strip a small, walkable planet down to its core. Each new game grows a
-different 44 m world. Walk over the horizon or dig in from the far side.
+**Solar Frontier** opens on the Vesper system. Start on a copper-colored planet with a survey pick, a fuel-limited jetpack and a shuttle. Fly to an ice world or a ringed volcanic body, cut tunnels that survive the return flight, and turn the proceeds into tools, research and an outpost. The endgame lets you evacuate and fracture each planet you have surveyed and cored.
+
+![Solar Frontier in flight above Cinder](docs/solar/solar-flight.png)
+
+### Your first expedition
+
+1. Choose **Begin expedition**. Hold the left mouse button over nearby rock to dig. Right-click a rock face to assay it. Open **Tab → Contracts** to claim the first sample payout.
+2. Use **Tab** to fabricate a better pick, sell ore or research an upgrade. Carry construction kits, select a piece with **3–6**, and click a deck edge to snap pieces together. Right-click a door to open it.
+3. Hold **Space** for jet thrust. Fuel returns on solid ground. **V** deploys a purchased or crafted rover. **F** deploys the shuttle under open sky. Steer manually or press **M**, select a world and plot an approach. Press **F** to land.
+4. Visit and sample all three worlds, recover a solar prism and claim the system atlas contract. Dig to within four metres of each core. In the shuttle, open its survey to confirm breakup. The survey shows exactly which terrain disappears. Finishing all three unlocks a fresh expedition with new geology.
+
+**M** opens the real 3D orbital survey. Drag a globe and scroll to zoom, or choose **System overview** to see the three worlds together. **N** toggles the compact altitude and excavation readout. **Esc** saves the expedition and returns to the title. Solar saves use a dedicated slot with a backup.
+
+### Automated extraction
+
+Fabricate an **Automatic bore** at the expedition desk, select **7**, then click exposed ground to set it down. Its cutter takes ore from the terrain while you play. Right-click the hopper to transfer what fits in your cargo. A full hopper stops the bore. Research improves its capacity and drilling interval. Up to six bores can work across the system. **E** reclaims a construction panel when you need to relocate it or open a way out.
+
+The desk offers 28 research upgrades, 10 recipes, eight tradable materials and 11 contracts. Fabrication also offers a rover, and the exchange lets you buy it outright.
+
+## Original quarry
+
+Choose **Original quarry** on the title screen for the previous expedition, its creatures, base machinery and original save slots. Each new quarry starts on a small 44 m world. Walk over the horizon or dig in from the far side.
 
 ![The live orbital survey showing the north landing site and an excavated crater](docs/planet-orbit.png)
 
@@ -28,7 +46,7 @@ short loading screen while the planet is built.
 If your computer's graphics are old and the game won't start, go to
 **Project > Project Settings > Rendering > Renderer** and switch to *Compatibility*.
 
-### Controls
+### Original quarry controls
 
 | Key | Action |
 | --- | --- |
