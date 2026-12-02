@@ -52,9 +52,12 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(game.ui.screen == "play" and pilot.camera.current and pilot.active and pilot.is_on_floor() and not pilot.at_station(), "Deploy lands the pilot on Vesper under local gravity")
 	var hit: Dictionary = game._target()
 	check.call(not hit.is_empty(), "the starting camera points at mineable ground in range")
+	game._update_instruments()
+	check.call(game.ui.hud_fx.aim in ["rock","ore"], "the reticle shows that the ground under it can be mined")
 	await load("res://solar/pilot/pilot_checks.gd").run(tree, pilot, game.economy, check)
 	game._primary()
 	check.call(system.progress(0) > 0 and game.economy.cargo_used() > 0, "the equipped pick modifies the live planet and puts ore in cargo")
+	check.call(not game.ui.hud_fx._pickups.is_empty() and game.ui.hud_cargo.value > 0.0, "a strike floats its pickups by the reticle and fills the cargo bar")
 	var cash: int = game.economy.credits
 	game._desk("market")
 	for row in game.economy.rows("market"):

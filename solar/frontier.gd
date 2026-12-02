@@ -7,6 +7,7 @@ const Outposts = preload("res://solar/outposts.gd")
 const Extractor = preload("res://solar/economy/extractor.gd")
 const Console = preload("res://solar/console.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Body = preload("res://solar/world/body.gd")
 const SAVE := "user://solar-frontier-v1.save"
 const SLOTS := ["tool", "dynamite", "floor", "wall", "door", "window", "extractor"]
 static var use_saves := true
@@ -44,6 +45,7 @@ var refresh_left := 0.0
 var autosave_left := 12.0
 var strike_left := 0.0
 var latched := false
+var fader: ColorRect
 
 func _ready() -> void:
 	var saved := _read_save() if use_saves else {}
@@ -84,6 +86,17 @@ func _ready() -> void:
 	layer.add_child(ui)
 	ui.configure(economy, world)
 	ui.command.connect(_command)
+	# A black veil above every menu covers the cut between station, orbit and surface.
+	var veil := CanvasLayer.new()
+	veil.layer = 20
+	add_child(veil)
+	fader = ColorRect.new()
+	fader.color = Color("#05090d")
+	fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fader.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fader.modulate.a = 0.0
+	veil.add_child(fader)
+	pilot.mode_changed.connect(_veil_on_mode)
 	if not saved.is_empty():
 		station_introduction = int(saved.get("version",1)) == 1
 		_load_state(saved)
@@ -248,6 +261,7 @@ func _command(action: String, argument: String) -> void:
 		"deploy":
 			var id := argument.to_int()
 			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				_cut_in(.6)
 				_play()
 				_save()
 			else:
@@ -477,7 +491,7 @@ func _primary() -> void:
 		if blast and int(economy.items.get("dynamite",0)) <= 0:
 			_notice("Fabricate flux dynamite at the expedition desk.")
 			return
-		pilot.play_strike()
+		pilot.play_strike(blast)
 		var cut: float = economy.stat("blast_radius" if blast else "radius")
 		if pilot.mode == "hovercraft":
 			cut = economy.stat("hover_radius")
@@ -498,10 +512,13 @@ func _primary() -> void:
 		economy.record_excavation(id, world.progress(id))
 		strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
 		_sound("split" if blast else ("drill" if pilot.mode == "hovercraft" or "drill" in economy.tool_id() else "dig"))
-		_impact(hit.position, hit.normal, blast)
+		_impact(hit.position, hit.normal, blast, removed, id)
 		var pickup := PackedStringArray()
+		var floating: Array = []
 		for ore in accepted:
 			pickup.append("+%d %s" % [accepted[ore], Catalog.ORES[ore].name])
+			floating.append({"text":"+%d %s" % [accepted[ore], Catalog.ORES[ore].name], "color":_ore_color(ore, id).lightened(.25)})
+		ui.strike_feedback(floating)
 		var message := "Clearing spoil · cargo full" if pickup.is_empty() else "   ".join(pickup)
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
 			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
@@ -590,9 +607,77 @@ func _update_instruments() -> void:
 	if pilot.mode == "foot" and not pilot.at_station():
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
 	ui.metrics(loc, tool, stock, cue)
+	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.stat("cargo_capacity")), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
+	_update_aim()
 	outposts.show_preview(_plan(_target()) if slot in [2,3,4,5] else {})
 
-func _impact(point: Vector3, normal: Vector3, blast: bool) -> void:
+func _ore_color(ore: String, body: int) -> Color:
+	var index := Body.MATERIALS.find(ore)
+	if index <= 0:
+		return System.STONE_TINTS[clampi(body,0,System.STONE_TINTS.size()-1)]
+	return Body.ORE_COLORS[index]
+
+var _veil_mode := "foot"
+func _veil_on_mode(next: String) -> void:
+	# Landing, launching and docking jump the camera; the hovercraft toggle does not.
+	if (next == "shuttle") != (_veil_mode == "shuttle"):
+		_cut_in(.4)
+	_veil_mode = next
+
+## Fades in from black over the given time. Used when the view jumps to a new place.
+func _cut_in(duration: float) -> void:
+	if not is_instance_valid(fader) or not is_inside_tree():
+		return
+	fader.modulate.a = 1.0
+	var t := create_tween()
+	t.tween_interval(.05)
+	t.tween_property(fader,"modulate:a",0.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+## Tells the reticle what the next click does, so the player never clicks blind.
+func _update_aim() -> void:
+	if pilot.mode == "shuttle":
+		ui.aim("none")
+		return
+	if pilot.at_station():
+		var near: Dictionary = pilot.target_hit(5.0)
+		var kind: String = "" if near.is_empty() else station.terminal_kind(near.collider)
+		var names := {"deploy":"Deployment console", "research":"Skill tree", "build":"Workshop bay"}
+		if names.has(kind):
+			ui.aim("use", names[kind])
+		elif slot in [2,3,4,5]:
+			ui.aim("build" if not _plan(_target()).is_empty() else "none")
+		else:
+			ui.aim("none")
+		return
+	var hit := _target()
+	if hit.is_empty():
+		ui.aim("none")
+		return
+	if slot in [2,3,4,5]:
+		ui.aim("build" if not _plan(hit).is_empty() else "none")
+		return
+	if not hit.collider.has_meta("solar_body"):
+		ui.aim("use" if hit.collider.has_meta("solar_bore") or hit.collider.get_meta("kit","") == "door" else "none")
+		return
+	if slot == 6:
+		ui.aim("build")
+		return
+	var sample: String = world.scan(Vector3(hit.position) - Vector3(hit.normal)*0.65)
+	if Catalog.ORES.has(sample) and sample != "stone":
+		ui.aim("ore", "%s  ·  %d cr" % [Catalog.ORES[sample].name, Catalog.ORES[sample].price])
+	else:
+		ui.aim("vehicle" if pilot.mode == "hovercraft" else "rock")
+
+func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body := 0) -> void:
+	# Chips take the colour of what was actually cut, with ore picked out first.
+	var tint := Color("#ffc172") if blast else _ore_color("stone", body)
+	var best := 0
+	for ore in removed:
+		if ore != "stone" and int(removed[ore]) > best:
+			best = int(removed[ore])
+			tint = _ore_color(ore, body)
+	if not blast or best > 0:
+		_dust(point, normal, _ore_color("stone", body), 1.6 if blast else 1.0)
 	var particles := CPUParticles3D.new()
 	particles.one_shot = true
 	particles.amount = 44 if blast else 14
@@ -608,13 +693,73 @@ func _impact(point: Vector3, normal: Vector3, blast: bool) -> void:
 	var chip := PrismMesh.new()
 	chip.size = Vector3(0.13,0.12,0.10)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#ffc172") if blast else Color("#aeac99")
+	mat.albedo_color = tint
+	if best > 0:
+		# Ore chips catch the light so a good strike reads at a glance.
+		mat.emission_enabled = true
+		mat.emission = tint
+		mat.emission_energy_multiplier = .6
 	chip.material = mat
 	particles.mesh = chip
 	add_child(particles)
 	particles.global_position = point
 	particles.emitting = true
 	particles.finished.connect(particles.queue_free)
+
+func _dust(point: Vector3, normal: Vector3, tint: Color, size_scale: float) -> void:
+	# A slow puff of rock flour that hangs in low gravity after the chips fly.
+	var puff := CPUParticles3D.new()
+	puff.one_shot = true
+	puff.amount = 10
+	puff.lifetime = 1.3
+	puff.explosiveness = .9
+	puff.direction = normal
+	puff.spread = 75.0
+	puff.gravity = Vector3.ZERO
+	puff.initial_velocity_min = .3
+	puff.initial_velocity_max = 1.3
+	puff.damping_min = .8
+	puff.damping_max = 1.6
+	puff.scale_amount_min = .5*size_scale
+	puff.scale_amount_max = 1.1*size_scale
+	var fade := Curve.new()
+	fade.add_point(Vector2(0,.4))
+	fade.add_point(Vector2(.25,1))
+	fade.add_point(Vector2(1,1.6))
+	puff.scale_amount_curve = fade
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(tint.lightened(.2),.55))
+	ramp.set_color(1,Color(tint,0))
+	puff.color_ramp = ramp
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.45,.45)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _soft_dot()
+	quad.material = mat
+	puff.mesh = quad
+	add_child(puff)
+	puff.global_position = point + normal*.15
+	puff.emitting = true
+	puff.finished.connect(puff.queue_free)
+
+var _dot_texture: GradientTexture2D
+func _soft_dot() -> GradientTexture2D:
+	if _dot_texture == null:
+		var g := Gradient.new()
+		g.set_color(0,Color.WHITE)
+		g.set_color(1,Color(1,1,1,0))
+		_dot_texture = GradientTexture2D.new()
+		_dot_texture.gradient = g
+		_dot_texture.fill = GradientTexture2D.FILL_RADIAL
+		_dot_texture.fill_from = Vector2(.5,.5)
+		_dot_texture.fill_to = Vector2(.5,0)
+		_dot_texture.width = 32
+		_dot_texture.height = 32
+	return _dot_texture
 
 func _mode_changed(value: String) -> void:
 	if value == "hovercraft":

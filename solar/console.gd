@@ -2,6 +2,7 @@ extends Control
 ## Interface for station departures, field instruments, research and the live orbital chart.
 signal command(action: String, argument: String)
 const SkillMap = preload("res://solar/ui/skill_map.gd")
+const HudFx = preload("res://solar/ui/hud_fx.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 const INK := Color("#0b1821")
 const CARD := Color("#142932")
@@ -21,6 +22,9 @@ var hud_loc: Label
 var hud_tool: Label
 var hud_stats: Label
 var hud_use: Label
+var hud_cargo: ProgressBar
+var hud_fx
+var _cargo_shown := 0.0
 var toast_label: Label
 var toast_left := 0.0
 var list_scroll: ScrollContainer
@@ -61,6 +65,8 @@ func _clear(page: String) -> void:
 		chosen_skill = tree_map.selected
 		show_later = tree_map.preview_all
 	tree_map = null
+	hud_fx = null
+	hud_cargo = null
 	list_scroll = null
 	toast_label = null
 	chart_sidebar = null
@@ -68,7 +74,14 @@ func _clear(page: String) -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+	var changed := page != screen
 	screen = page
+	# Menus ease in instead of popping; the field HUD appears at once.
+	if changed and page != "play" and is_inside_tree():
+		modulate.a = 0.0
+		create_tween().tween_property(self,"modulate:a",1.0,.16)
+	else:
+		modulate.a = 1.0
 
 func _style(color: Color, outline: Color, horizontal := 13, vertical := 8) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
@@ -109,6 +122,15 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 	b.add_theme_color_override("font_hover_color",INK)
 	b.add_theme_color_override("font_pressed_color",INK)
 	b.add_theme_color_override("font_disabled_color", MUTED)
+	if not b.mouse_entered.is_connected(_hover_button):
+		b.mouse_entered.connect(_hover_button.bind(b,true))
+		b.mouse_exited.connect(_hover_button.bind(b,false))
+		b.resized.connect(func(): b.pivot_offset = b.size*0.5)
+
+func _hover_button(b: Button, over: bool) -> void:
+	if b.disabled and over:
+		return
+	b.create_tween().tween_property(b,"scale",Vector2.ONE*(1.03 if over else 1.0),.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _act(parent: Control, caption: String, callback: Callable, primary := false, compact := false) -> Button:
 	var b := Button.new()
@@ -246,13 +268,28 @@ func play() -> void:
 	var lv := _stack(left,1)
 	hud_loc = _txt(lv,"",17,MINT,true)
 	hud_tool = _txt(lv,"",15)
+	# The status card grows leftwards so long readouts never run off the screen.
 	var right := _panel(self,false,10)
-	_anchor(right,Vector4(1,0,1,0),Vector4(-265,17,-18,18))
-	hud_stats = _txt(right,"",15)
-	var cross := _txt(self,"+",23,Color("#d9efe1"))
-	cross.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	cross.offset_left=-8
-	cross.offset_top=-16
+	_anchor(right,Vector4(1,0,1,0),Vector4(-18,17,-18,18))
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var rv := _stack(right,6)
+	hud_stats = _txt(rv,"",15)
+	hud_cargo = ProgressBar.new()
+	hud_cargo.show_percentage = false
+	hud_cargo.custom_minimum_size = Vector2(220,5)
+	hud_cargo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var trough := StyleBoxFlat.new()
+	trough.bg_color = Color(BORDER,.7)
+	trough.set_corner_radius_all(2)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = MINT
+	fill.set_corner_radius_all(2)
+	hud_cargo.add_theme_stylebox_override("background",trough)
+	hud_cargo.add_theme_stylebox_override("fill",fill)
+	rv.add_child(hud_cargo)
+	hud_fx = HudFx.new()
+	hud_fx.font = body_face
+	add_child(hud_fx)
 	var bottom := _panel(self,false,12)
 	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-90,548,-18))
 	var prompts := _stack(bottom,2)
@@ -267,6 +304,35 @@ func metrics(loc: String, tool: String, stats: String, use: String) -> void:
 		hud_stats.text = stats
 		hud_use.text = use
 
+## Cargo fill (0..1) for the status bar and jet fuel (0..1) for the reticle gauge.
+func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
+	if screen != "play" or not is_instance_valid(hud_cargo):
+		return
+	hud_cargo.max_value = 1.0
+	hud_cargo.value = cargo
+	var fill: StyleBoxFlat = hud_cargo.get_theme_stylebox("fill")
+	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else MINT)
+	hud_fx.fuel = fuel
+	hud_fx.show_fuel = on_foot
+
+## What the reticle is over: see HudFx.aim. The label names the ore or the action.
+func aim(kind: String, label := "") -> void:
+	if screen == "play" and is_instance_valid(hud_fx):
+		hud_fx.aim = kind
+		hud_fx.aim_label = label
+
+func strike_feedback(pickups: Array) -> void:
+	if screen != "play" or not is_instance_valid(hud_fx):
+		return
+	hud_fx.pulse(1.0)
+	for p: Dictionary in pickups:
+		hud_fx.pickup(p.text, p.color)
+	if not pickups.is_empty() and is_instance_valid(hud_cargo):
+		hud_cargo.pivot_offset = hud_cargo.size*0.5
+		var t := hud_cargo.create_tween()
+		hud_cargo.scale = Vector2(1.0,2.2)
+		t.tween_property(hud_cargo,"scale",Vector2.ONE,.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 func _toasts() -> void:
 	toast_label = _txt(self,"",17,AMBER,true,true)
 	_anchor(toast_label,Vector4(0.5,1,0.5,1),Vector4(-380,-143,380,-98))
@@ -278,10 +344,16 @@ func message(line: String) -> void:
 	if is_instance_valid(toast_label):
 		toast_label.text = line
 		toast_left = 4.5
+		# A small lift-and-settle draws the eye without blocking the view.
+		toast_label.pivot_offset = toast_label.size*0.5
+		toast_label.scale = Vector2.ONE*1.08
+		toast_label.create_tween().tween_property(toast_label,"scale",Vector2.ONE,.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _process(delta: float) -> void:
 	if toast_left > 0:
 		toast_left -= delta
+		if is_instance_valid(toast_label):
+			toast_label.modulate.a = clampf(toast_left/0.6,0.0,1.0)
 		if toast_left <= 0 and is_instance_valid(toast_label):
 			toast_label.text = ""
 

@@ -78,6 +78,16 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(ui.tree_map.centers.size()>=5,"preview reveals the later hovercraft skills before purchase")
 	ui.desk("market")
 	check.call(_button(ui,"Buy supplies")!=null and _button(ui,"Sell cargo")!=null,"the market separates selling cargo from purchasing stock")
+	ui.play()
+	ui.metrics("Vesper   ·   12.5% cleared","Survey pick","Level 12   ·   123456 cr   ·   Cargo 160/160   ·   Jet 100%","Mine")
+	ui.gauges(1.0,.4,true)
+	await tree.process_frame
+	await tree.process_frame
+	var status: Control = ui.hud_stats.get_parent().get_parent()
+	check.call(status.get_global_rect().end.x <= viewport.size.x and status.get_global_rect().position.x >= 0,"long status readouts grow the HUD card inward instead of off screen")
+	ui.aim("ore","Iron  ·  5 cr")
+	ui.strike_feedback([{"text":"+2 Iron","color":Color.ORANGE},{"text":"+1 Basalt","color":Color.GRAY}])
+	check.call(ui.hud_fx.aim=="ore" and ui.hud_fx._pickups.size()==2 and is_equal_approx(ui.hud_cargo.value,1.0),"the reticle names ore in reach and strikes float their pickups")
 	ui.help()
 	check.call(_label_contains(ui,"hovercraft") and _button(ui,"Back")!=null,"the pilot handbook explains vehicle controls and offers a return action")
 	viewport.queue_free()
