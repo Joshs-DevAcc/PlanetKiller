@@ -100,7 +100,7 @@ func can_land(i: int) -> bool:
 func unlock_hint(i: int) -> String:
 	if can_land(i) or i < 1 or i >= body_count():
 		return ""
-	return "Excavate 50%% of %s to unlock. Currently %.1f%%." % [body_name(i-1), progress(i-1)*100.0]
+	return "%s unlocks at 50%% of %s. You have cleared %.1f%%." % [body_name(i),body_name(i-1),progress(i-1)*100.0]
 
 
 func inherit_landing(i: int) -> void:

@@ -1,5 +1,6 @@
 extends Node3D
 const System = preload("res://solar/world/system.gd")
+const Station = preload("res://solar/station/station.gd")
 const Pilot = preload("res://solar/pilot/pilot.gd")
 const Progression = preload("res://solar/economy/progression.gd")
 const Outposts = preload("res://solar/outposts.gd")
@@ -12,6 +13,7 @@ static var use_saves := true
 var save_path := SAVE
 
 var world
+var station
 var pilot
 var economy
 var outposts
@@ -27,7 +29,10 @@ var has_save := false
 var recovered_backup := false
 var chart_from_title := false
 var overview := false
-var core_seen := [false, false, false]
+var menu_origin := "play"
+var help_origin := "play"
+var core_seen: Array[bool] = []
+var known_routes: Array[bool] = []
 var confirm_core := false
 var restart_confirmation := false
 var yaw := 0.24
@@ -40,9 +45,17 @@ var strike_left := 0.0
 var latched := false
 
 func _ready() -> void:
+	var saved := _read_save() if use_saves else {}
 	economy = Progression.new()
 	world = System.new()
+	world.expedition_seed = int(saved.world.get("seed",0)) if not saved.is_empty() else randi_range(1, 2000000000)
+	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else 1
 	add_child(world)
+	economy.set_world_count(world.body_count())
+	core_seen.resize(world.body_count())
+	core_seen.fill(false)
+	station = Station.new()
+	add_child(station)
 	outposts = Outposts.new()
 	add_child(outposts)
 	outposts.world = world
@@ -52,6 +65,8 @@ func _ready() -> void:
 	pilot = Pilot.new()
 	add_child(pilot)
 	pilot.configure(world)
+	pilot.set_station(station)
+	pilot.dock_station()
 	pilot.set_stats(economy)
 	pilot.primary_pressed.connect(_primary)
 	pilot.secondary_pressed.connect(_interact)
@@ -60,7 +75,7 @@ func _ready() -> void:
 	orbit = Camera3D.new()
 	orbit.fov = 46.0
 	orbit.near = 0.08
-	orbit.far = 1800.0
+	orbit.far = 9000.0
 	add_child(orbit)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -68,11 +83,10 @@ func _ready() -> void:
 	layer.add_child(ui)
 	ui.configure(economy, world)
 	ui.command.connect(_command)
-	if use_saves:
-		var save := _read_save()
-		if not save.is_empty():
-			_load_state(save)
-			has_save = true
+	if not saved.is_empty():
+		_load_state(saved)
+		has_save = true
+	_remember_routes()
 	_title()
 
 func _title() -> void:
@@ -88,24 +102,42 @@ func _title() -> void:
 	orbit.fov = 62
 	orbit.make_current()
 	restart_confirmation = false
-	ui.title(has_save, _fractured_count() == 3)
+	ui.title(has_save, _fractured_count() == world.body_count())
 	_update_orbit()
+
+func _resume() -> void:
+	if pilot.at_station():
+		_home()
+	else:
+		_play()
+	_save()
+
+func _home() -> void:
+	started = true
+	chart_from_title = false
+	menu_origin = "station"
+	extractors.set_active(true)
+	pilot.set_active(false)
+	pilot.camera.make_current()
+	ui.station_home()
 
 func _play() -> void:
 	chart_from_title = false
+	menu_origin = "play"
 	started = true
 	extractors.set_active(true)
 	ui.play()
 	pilot.camera.make_current()
 	pilot.set_active(true)
-	if pilot.mode != "shuttle" and not world.is_fractured(pilot.body_id):
+	if not pilot.at_station() and pilot.mode != "shuttle" and not world.is_fractured(pilot.body_id):
 		economy.visit(pilot.body_id)
 	refresh_left = 0.0
 	_update_instruments()
 
 func _open_chart() -> void:
 	chart_from_title = ui.screen == "title"
-	overview = chart_from_title
+	menu_origin = ui.screen
+	overview = chart_from_title or pilot.at_station()
 	pilot.set_active(false)
 	selected = 0 if chart_from_title else int(pilot.body_id)
 	yaw = 0.24
@@ -120,8 +152,8 @@ func _draw_chart() -> void:
 	var status := ""
 	var cleared := _fractured_count()
 	var possible: bool = not chart_from_title and pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and not world.is_fractured(selected)
-	if cleared == 3:
-		status = "Expedition complete  ·  All three worlds fractured."
+	if cleared == world.body_count():
+		status = "Expedition complete  ·  All five worlds fractured."
 	elif world.is_fractured(selected):
 		status = "Debris field  ·  Core fractured"
 	elif not chart_from_title:
@@ -133,18 +165,29 @@ func _draw_chart() -> void:
 			status = "Core exposed. Board the shuttle for breakup."
 		else:
 			status = "Breakup permanently consumes the remaining ore and outposts on this world."
-	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview)
+	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title)
 	_update_orbit()
 
 func _update_orbit() -> void:
 	if ui.screen == "chart" and overview:
-		var middle: Vector3 = (world.center_of(0) + world.center_of(1) + world.center_of(2)) / 3.0
+		var view := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
+		var bounds := Rect2()
+		for i in world.body_count():
+			var p: Vector3 = view.inverse() * world.center_of(i)
+			var radius: float = world.radius_of(i) * (2.3 if i == 2 else 1.3)
+			var box := Rect2(Vector2(p.x-radius,p.y-radius),Vector2.ONE*radius*2.0)
+			bounds = box if i == 0 else bounds.merge(box)
 		var aspect: float = get_viewport().get_visible_rect().size.aspect()
-		var span := maxf(175.0, 313.0 / aspect)
-		orbit.global_position = middle + Vector3(0,0.62,0.78).normalized() * span / tan(deg_to_rad(orbit.fov * 0.5))
-		orbit.look_at(middle - Vector3.RIGHT * span * aspect * 0.32, Vector3.UP)
+		# A long lens frames a near-plan view while preserving the sky's angular projection.
+		orbit.fov = 12.0
+		var height := maxf(bounds.size.y*1.36, bounds.size.x/(aspect*0.55))
+		var mid := bounds.get_center()
+		var focus := view * Vector3(mid.x - height*aspect*0.16, mid.y, 0)
+		var distance := height * 0.5 / tan(deg_to_rad(orbit.fov * 0.5))
+		orbit.global_transform = Transform3D(view, focus + view.z*distance)
 		ui.plot_labels(orbit)
 		return
+	orbit.fov = 62 if ui.screen == "title" else 46
 	var focus: Vector3 = world.center_of(selected)
 	var rad: float = world.radius_of(selected)
 	var eye := Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))
@@ -155,14 +198,56 @@ func _update_orbit() -> void:
 	orbit.look_at(focus - orbit.global_basis.x * offset, Vector3.UP)
 
 func _desk(topic: String) -> void:
+	if ui.screen != "desk":
+		menu_origin = "station" if pilot.at_station() else "play"
 	pilot.set_active(false)
 	ui.desk(topic)
 
+func _close_menu() -> void:
+	if ui.screen == "help":
+		match help_origin:
+			"title": _title()
+			"station": _home()
+			"desk": ui.desk(ui.tab, true)
+			"chart": _draw_chart()
+			_: _play()
+	elif ui.screen == "station":
+		_play()
+	elif chart_from_title:
+		_title()
+	elif menu_origin == "station" and pilot.at_station():
+		_home()
+	else:
+		_play()
+
 func _command(action: String, argument: String) -> void:
 	match action:
-		"play": _play()
+		"play": _resume()
+		"home":
+			if pilot.at_station(): _home()
+		"help":
+			help_origin = ui.screen
+			pilot.set_active(false)
+			ui.help()
+		"research": _desk("research")
+		"build":
+			slot = 2
+			_play()
+			_notice("Aim at the workshop deck to place a floor. Press R to rotate.")
+		"deploy":
+			var id := argument.to_int()
+			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				_play()
+				_save()
+			else:
+				_notice(world.unlock_hint(id) if not world.can_land(id) else "No safe landing site remains.")
+		"launch":
+			if pilot.at_station() and pilot.launch_shuttle(): _play()
+		"station":
+			if pilot.at_station(): _home()
+			elif pilot.dispatch_station(): _play()
 		"restart":
-			if _fractured_count() != 3:
+			if ui.screen != "title" or (not has_save and _fractured_count() != world.body_count()):
 				return
 			if not restart_confirmation:
 				restart_confirmation = true
@@ -171,25 +256,31 @@ func _command(action: String, argument: String) -> void:
 			if use_saves:
 				var archive := FileAccess.open("user://solar-voyage-%d-%d.save" % [int(Time.get_unix_time_from_system()),Time.get_ticks_msec()], FileAccess.WRITE)
 				if not archive:
+					_notice("Could not archive the current expedition. Check available storage.")
 					return
 				archive.store_var(snapshot())
 				archive.flush()
 				if archive.get_error() != OK:
+					_notice("Archive write failed. Your current expedition is still open.")
 					return
 				archive.close()
 			var next_seed := randi_range(1, 999999)
+			started = false
 			world.regenerate(next_seed if next_seed != world.expedition_seed else next_seed + 1)
 			outposts.restore([])
 			economy = Progression.new()
 			extractors.restore([])
 			extractors.setup(world,economy)
+			economy.set_world_count(world.body_count())
 			ui.eco = economy
 			pilot.set_stats(economy)
 			pilot.configure(world)
-			core_seen = [false,false,false]
+			pilot.dock_station()
+			core_seen.fill(false)
+			_remember_routes()
 			slot = 0
 			restart_confirmation = false
-			_play()
+			_home()
 			_save()
 		"legacy":
 			if started:
@@ -202,15 +293,14 @@ func _command(action: String, argument: String) -> void:
 			_draw_chart()
 		"select":
 			overview = false
-			selected = clampi(argument.to_int(), 0, 2)
+			selected = clampi(argument.to_int(), 0, world.body_count()-1)
 			confirm_core = false
 			_draw_chart()
-		"close":
-			if chart_from_title:
-				_title()
-			else:
-				_play()
+		"close": _close_menu()
 		"transfer":
+			if not world.can_land(selected):
+				_notice(world.unlock_hint(selected))
+				return
 			if pilot.mode == "shuttle" and pilot.dispatch_to(selected):
 				_play()
 			else:
@@ -225,9 +315,9 @@ func _command(action: String, argument: String) -> void:
 				confirm_core = false
 				_draw_chart()
 				_sound("split")
-				_notice("Expedition complete. Three worlds reclaimed." if _fractured_count() == 3 else "%s fractured. Debris field recorded." % world.body_name(selected))
+				_notice("Expedition complete. Five worlds reclaimed." if _fractured_count() == world.body_count() else "%s fractured. Debris field recorded." % world.body_name(selected))
 				_save()
-		"tab": ui.desk(argument)
+		"tab": _desk(argument)
 		"perform":
 			var result: String = economy.perform(ui.tab, argument)
 			pilot.set_stats(economy)
@@ -261,23 +351,28 @@ func _input(event: InputEvent) -> void:
 	var key: Key = event.physical_keycode
 	if key == 0:
 		key = event.keycode
-	if ui.screen == "title" and key == KEY_ENTER:
-		_play()
+	if key == KEY_F1:
+		_command("close" if ui.screen == "help" else "help","")
+	elif ui.screen == "title" and key == KEY_ENTER:
+		_resume()
 	elif ui.screen == "play":
 		match key:
 			KEY_ESCAPE: _title()
 			KEY_M: _open_chart()
-			KEY_TAB: _desk("craft")
+			KEY_TAB:
+				if pilot.at_station(): _home()
+				else: _desk("research")
 			KEY_N: survey_on = not survey_on
 			KEY_R: turns = (turns + 1) % 4
-			KEY_E: _reclaim()
+			KEY_E:
+				if not _station_terminal(): _reclaim()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				if pilot.mode != "foot":
 					return
 				slot = key - KEY_1
 				turns = 0
 			_: return
-	elif ui.screen in ["chart", "desk"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
+	elif ui.screen in ["chart", "desk", "station", "help"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
 		_command("close", "")
 	else:
 		return
@@ -300,6 +395,7 @@ func _process(delta: float) -> void:
 	refresh_left -= delta
 	if refresh_left <= 0:
 		refresh_left = 0.10
+		if started and ui.screen != "title": _check_routes()
 		if ui.screen == "play":
 			_update_instruments()
 		else:
@@ -307,14 +403,27 @@ func _process(delta: float) -> void:
 
 func _target() -> Dictionary:
 	var reach: float = economy.stat("reach")
-	if pilot.mode == "rover":
-		reach += 3.0
+	if pilot.mode == "hovercraft":
+		reach = economy.stat("hover_reach")
 	return pilot.target_hit(reach)
 
 func _plan(hit: Dictionary) -> Dictionary:
 	if slot < 2 or slot == 6 or pilot.mode != "foot":
 		return {}
-	var plan: Dictionary = outposts.layout(SLOTS[slot], hit, world.center_of(pilot.body_id), -pilot.camera.global_basis.z, turns)
+	if hit.is_empty():
+		return {}
+	var home := bool(pilot.at_station())
+	var panel: bool = hit.collider.has_meta("kit")
+	if home and not (station.buildable_hit(hit) or (panel and hit.collider.get_meta("home_body",-2) == -1)):
+		return {}
+	if not home and not (hit.collider.has_meta("solar_body") or panel):
+		return {}
+	var up: Vector3 = station.up_axis() if home else Vector3.ZERO
+	var plan: Dictionary = outposts.layout(SLOTS[slot], hit, world.center_of(pilot.body_id), -pilot.camera.global_basis.z, turns, up)
+	if home and not plan.is_empty():
+		if not station.can_build_at(plan.pose.origin):
+			return {}
+		plan.body = -1
 	if not plan.is_empty():
 		var local_player: Vector3 = plan.pose.affine_inverse() * pilot.global_position
 		var depth := 1.65 if slot == 2 else 0.46
@@ -324,6 +433,8 @@ func _plan(hit: Dictionary) -> Dictionary:
 
 func _primary() -> void:
 	if ui.screen != "play" or pilot.mode == "shuttle" or strike_left > 0 or (slot > 0 and latched):
+		return
+	if slot == 0 and _station_terminal():
 		return
 	var hit := _target()
 	if hit.is_empty():
@@ -347,7 +458,8 @@ func _primary() -> void:
 		_notice("Aim at rock to excavate.")
 		return
 	else:
-		if not economy.can_mine():
+		var empty_spoil: bool = pilot.mode == "hovercraft" and economy.installed("hover_discharge")
+		if not economy.can_mine() and not empty_spoil:
 			_notice("Cargo full. Open the exchange with Tab to sell ore.")
 			return
 		var blast := slot == 1
@@ -356,10 +468,13 @@ func _primary() -> void:
 			return
 		pilot.play_strike()
 		var cut: float = economy.stat("blast_radius" if blast else "radius")
-		if pilot.mode == "rover" and not blast:
-			cut *= 1.35
+		if pilot.mode == "hovercraft":
+			cut = economy.stat("hover_radius")
 		var point: Vector3 = hit.position - hit.normal * 0.30
 		var id: int = world.nearest_body(point)
+		if not world.can_land(id):
+			_notice(world.unlock_hint(id))
+			return
 		var removed: Dictionary = world.mine(id, point, cut)
 		if removed.is_empty():
 			return
@@ -370,13 +485,13 @@ func _primary() -> void:
 		var first_offer_before: bool = first_jobs[0].enabled
 		var accepted: Dictionary = economy.collect(removed, id)
 		economy.record_excavation(id, world.progress(id))
-		strike_left = economy.stat("cooldown")
-		_sound("split" if blast else ("drill" if pilot.mode == "rover" or "drill" in economy.tool_id() else "dig"))
+		strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
+		_sound("split" if blast else ("drill" if pilot.mode == "hovercraft" or "drill" in economy.tool_id() else "dig"))
 		_impact(hit.position, hit.normal, blast)
 		var pickup := PackedStringArray()
 		for ore in accepted:
 			pickup.append("+%d %s" % [accepted[ore], Catalog.ORES[ore].name])
-		var message := "   ".join(pickup)
+		var message := "Clearing spoil · cargo full" if pickup.is_empty() else "   ".join(pickup)
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
 			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
 		if previous_level != economy.level:
@@ -401,8 +516,20 @@ func _reclaim() -> void:
 		_sound("remove")
 		_notice("Reclaimed one %s kit." % kind)
 
+func _station_terminal() -> bool:
+	if not pilot.at_station():
+		return false
+	var hit: Dictionary = pilot.target_hit(5.0)
+	if hit.is_empty(): return false
+	match station.terminal_kind(hit.collider):
+		"deploy": _home()
+		"research": _desk("research")
+		"build": _command("build","")
+		_: return false
+	return true
+
 func _interact() -> void:
-	if ui.screen != "play" or pilot.mode == "shuttle":
+	if ui.screen != "play" or pilot.mode == "shuttle" or _station_terminal():
 		return
 	var hit: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0)
 	if hit.is_empty():
@@ -422,28 +549,37 @@ func _interact() -> void:
 
 func _update_instruments() -> void:
 	var id: int = pilot.body_id
-	var loc: String = "%s   /   %s" % [world.body_name(id).to_upper(), str(pilot.mode).to_upper()]
-	var place := "%+.0f m   ·   %.2f%% excavated" % [pilot.altitude(), world.progress(id)*100.0] if survey_on else ""
-	var active_tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
+	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
+	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
+	var cue := "Mine with left click   ·   Tab opens skills"
 	if pilot.mode == "shuttle":
-		active_tool = "Flight speed  %.1f m/s" % pilot.velocity.length()
-	elif pilot.mode == "rover":
-		active_tool = "Crawler cutter   ·   %.1f m/s" % pilot.velocity.length()
-	var stock := "Lv %d   ·   %d/%d XP   ·   %d cr\nCargo  %d / %d      Jet  %d%%" % [economy.level,economy.xp,economy.xp_next(),economy.credits,economy.cargo_used(),int(economy.stat("cargo_capacity")),roundi(pilot.fuel)]
-	var bindings := "1 tools   ·   2 flux dynamite   ·   3–6 construction   ·   7 automated bore\nLMB use   ·   RMB scan / interact   ·   Space jetpack   ·   F shuttle   ·   V rover"
-	if slot >= 2:
-		bindings = "LMB place   ·   R rotate   ·   E reclaim   ·   Aim at a deck edge to snap\n[1] Tool   [2] Dynamite   [3] Floor   [4] Wall   [5] Door   [6] Window"
-	if slot == 6:
-		bindings = "LMB deploy on rock   ·   RMB collect ore from the hopper\nCarry a bore kit from the Fabricate tab, then choose a mining site."
-	if pilot.mode == "shuttle":
-		bindings = "WASD thrust   ·   Space / Ctrl rise & descend   ·   Shift boost   ·   X brake\nM select destination and plot approach   ·   F land on nearby world"
-	elif pilot.mode == "rover":
-		bindings = "WASD drive   ·   LMB excavate   ·   V dismount   ·   F shuttle"
-	var tip := "Tab expedition desk   ·   M orbital survey   ·   N survey readout   ·   Esc title / save"
-	if pilot.mode == "foot" and economy.level == 1 and economy.cargo_used() == 0 and world.progress(id) == 0:
-		tip = "Collect 8 ore for your first commission. Claim it in Tab → Contracts."
-	ui.metrics(loc, place + ("\n" if not place.is_empty() else "") + active_tool, stock, bindings + "\n" + tip)
-	outposts.show_preview(_plan(_target()) if slot >= 2 else {})
+		tool = "Shuttle   ·   %.1f m/s" % pilot.velocity.length()
+		cue = "M to plot a route or return to the station"
+	elif pilot.mode == "hovercraft":
+		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
+		cue = "Left click to cut   ·   V to dismount"
+	elif slot in [2,3,4,5]:
+		cue = "Left click to build   ·   R rotate   ·   E reclaim"
+	elif slot == 6:
+		cue = "Left click to place a bore   ·   Right click to collect"
+	elif pilot.at_station():
+		cue = "Tab for station services   ·   3–6 to build in a workshop bay"
+	elif economy.level == 1 and economy.cargo_used() == 0:
+		cue = "Mine 8 ore, then claim First sample in Contracts"
+	if pilot.at_station():
+		var hit: Dictionary = pilot.target_hit(5.0)
+		if not hit.is_empty():
+			match station.terminal_kind(hit.collider):
+				"deploy": cue = "E to open the deployment console"
+				"research": cue = "E to open the skill tree"
+				"build": cue = "E to start building in a workshop bay"
+	elif survey_on:
+		loc += "   ·   %.1f%% cleared" % (world.progress(id)*100.0)
+	var stock := "Level %d   ·   %d cr   ·   Cargo %d/%d" % [economy.level,economy.credits,economy.cargo_used(),int(economy.stat("cargo_capacity"))]
+	if pilot.mode == "foot" and not pilot.at_station():
+		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
+	ui.metrics(loc, tool, stock, cue)
+	outposts.show_preview(_plan(_target()) if slot in [2,3,4,5] else {})
 
 func _impact(point: Vector3, normal: Vector3, blast: bool) -> void:
 	var particles := CPUParticles3D.new()
@@ -470,10 +606,10 @@ func _impact(point: Vector3, normal: Vector3, blast: bool) -> void:
 	particles.finished.connect(particles.queue_free)
 
 func _mode_changed(value: String) -> void:
-	if value == "rover":
+	if value == "hovercraft":
 		slot = 0
 		latched = false
-	if started and value != "shuttle" and not world.is_fractured(pilot.body_id):
+	if started and value != "shuttle" and not pilot.at_station() and not world.is_fractured(pilot.body_id):
 		economy.visit(pilot.body_id)
 	refresh_left = 0
 
@@ -486,28 +622,52 @@ func _sound(id: String) -> void:
 	if audio:
 		audio.play(id, -6.0)
 
+func _remember_routes() -> void:
+	known_routes.clear()
+	for i in world.body_count():
+		known_routes.append(world.can_land(i))
+
+func _check_routes() -> void:
+	for i in known_routes.size():
+		if not known_routes[i] and world.can_land(i):
+			known_routes[i] = true
+			_sound("goal")
+			_notice("New route unlocked · " + world.body_name(i))
+			if ui.screen == "chart": _draw_chart()
+			elif ui.screen == "station": ui.station_home()
+
 func _fractured_count() -> int:
 	var count := 0
-	for id in 3:
+	for id in world.body_count():
 		if world.is_fractured(id):
 			count += 1
 	return count
 
 func snapshot() -> Dictionary:
-	return {"version":1, "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(), "structures":outposts.serialize(), "extractors":extractors.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot":slot}
+	return {"version":2, "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(), "structures":outposts.serialize(), "extractors":extractors.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot":slot}
 
 func _load_state(data: Dictionary) -> void:
 	world.restore(data.world)
+	if int(data.get("version",1)) == 1:
+		var visited: Dictionary = data.economy.get("landings",{})
+		for key in visited:
+			if visited[key] and str(key).is_valid_int(): world.inherit_landing(int(key))
+		if data.pilot.get("mode","foot") != "shuttle":
+			world.inherit_landing(int(data.pilot.get("body",0)))
+		for i in mini(3, world.body_count()):
+			if data.world.has(str(i)): world.inherit_landing(i)
 	outposts.restore(data.get("structures", []))
 	economy.restore(data.economy)
 	extractors.restore(data.get("extractors",[]))
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
+	_remember_routes()
 	var cores: Array = data.get("cores", [])
-	for i in mini(3,cores.size()):
+	core_seen.fill(false)
+	for i in mini(world.body_count(),cores.size()):
 		core_seen[i] = bool(cores[i])
 	survey_on = bool(data.get("survey",true))
-	slot = clampi(int(data.get("slot",0)),0,SLOTS.size()-1)
+	slot = 0 if pilot.mode == "hovercraft" else clampi(int(data.get("slot",0)),0,SLOTS.size()-1)
 
 func _read_save() -> Dictionary:
 	for path in [save_path, save_path + ".bak"]:
@@ -516,7 +676,7 @@ func _read_save() -> Dictionary:
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file:
 			var data = file.get_var(false)
-			if data is Dictionary and data.get("version") == 1 and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array:
+			if data is Dictionary and data.get("version") in [1,2] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array:
 				recovered_backup = path != save_path
 				return data
 	return {}

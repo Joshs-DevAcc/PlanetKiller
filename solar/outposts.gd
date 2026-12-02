@@ -34,11 +34,11 @@ func _material(tint: Color, metal: float) -> StandardMaterial3D:
 	material.roughness = 0.48
 	return material
 
-func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, turns: int) -> Dictionary:
+func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, turns: int, deck_up := Vector3.ZERO) -> Dictionary:
 	if kind not in KITS or hit.is_empty():
 		return {}
 	var point: Vector3 = hit.position
-	var normal := (point - center).normalized()
+	var normal := (point - center).normalized() if deck_up.is_zero_approx() else deck_up
 	var direction := heading.slide(normal)
 	if direction.length_squared() < 0.005:
 		direction = normal.cross(Vector3.RIGHT if absf(normal.x) < 0.9 else Vector3.UP)
