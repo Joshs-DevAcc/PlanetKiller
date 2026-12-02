@@ -1,5 +1,7 @@
 # Planet Killer gameplay roadmap
 
+_Who owns each item and the definition of done are in [COLLABORATION.md](COLLABORATION.md)._
+
 ## What you can play today
 
 You start with a rusty pickaxe and a 40 m³ backpack. Deeper layers introduce better ore, caves and monsters. You can sell a load, keep materials for crafting, build a base, buy a drill and use a jetpack to get back up a shaft. Excavations survive a reload. The current world is an 80 × 96 × 80 m volume with a protected base and core. Reaching the core is a goal. Breaking it and winning are proposed additions.
