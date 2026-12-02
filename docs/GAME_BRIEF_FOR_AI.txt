@@ -6,6 +6,7 @@ and can help plan and build the next parts. It describes the vision, what is alr
 (with the real numbers), how the code is organized, the rules the code follows, and the
 roadmap. Last updated: 2026-12-01.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
+Who does what (Claude vs Codex lanes), the Git workflow and the definition of done: docs/COLLABORATION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
 
