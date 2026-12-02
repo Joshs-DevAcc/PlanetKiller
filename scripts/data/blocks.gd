@@ -37,6 +37,10 @@ const STONE_BRICK := 19
 const IRON_BAR := 20
 const GOLD_BAR := 21
 const LOG := WOOD # chopping trees gives logs
+# New terrain minerals follow the crafted items because existing saves use numeric IDs.
+const QUARTZ := 22
+const AMETHYST := 23
+const HELIODOR := 24
 
 const DEFS := [
 	{"name": "Air",        "value": 0,   "hardness": 0.0,  "collect": false, "color": Color(0, 0, 0)},
@@ -61,6 +65,9 @@ const DEFS := [
 	{"name": "Stone Brick", "value": 10,  "hardness": 0.0, "collect": true, "item": true, "color": Color(0.62, 0.6, 0.58)},
 	{"name": "Iron Bar",    "value": 40,  "hardness": 0.0, "collect": true, "item": true, "color": Color(0.78, 0.8, 0.84)},
 	{"name": "Gold Bar",    "value": 75,  "hardness": 0.0, "collect": true, "item": true, "color": Color(1.0, 0.82, 0.25)},
+	{"name": "Quartz",     "value": 12,  "hardness": 1.2,  "collect": true,  "color": Color(0.93, 0.90, 0.80)},
+	{"name": "Amethyst",   "value": 48,  "hardness": 2.1,  "collect": true,  "color": Color(0.64, 0.31, 0.84)},
+	{"name": "Heliodor",   "value": 420, "hardness": 4.4,  "collect": true,  "color": Color(1.00, 0.66, 0.18)},
 ]
 
 
