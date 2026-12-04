@@ -3,14 +3,20 @@ extends Control
 signal command(action: String, argument: String)
 const SkillMap = preload("res://solar/ui/skill_map.gd")
 const HudFx = preload("res://solar/ui/hud_fx.gd")
+const Chrome = preload("res://solar/ui/observatory_chrome.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
-const INK := Color("#0b1821")
-const CARD := Color("#142932")
-const TEXT := Color("#f3efe2")
-const MUTED := Color("#aec4c4")
-const MINT := Color("#8ae7c8")
-const AMBER := Color("#ffd091")
-const BORDER := Color("#3b555e")
+# Night Observatory: indigo enamel, silver plates and starlight accents.
+# MINT is the cool "information" accent and AMBER the brass used for ore and guidance.
+const INK := Color("#080b1f")
+const CARD := Color("#161a39")
+const TEXT := Color("#eceef7")
+const MUTED := Color("#a5aad0")
+const MINT := Color("#b8c6ff")
+const AMBER := Color("#f3c886")
+const BORDER := Color("#383d6b")
+const SILVER := Color("#dde0ee")
+const VIOLET := Color("#a796ff")
+const PLATE := Color("#0e1230")
 const TABS := {"research":"Skill tree", "craft":"Workshop", "market":"Market", "contracts":"Contracts"}
 var eco
 var world
@@ -48,6 +54,8 @@ var guide_card: PanelContainer
 var guide_label: Label
 var guide_title: Label
 var guide_text: Label
+var mono_face: SystemFont
+var plate_face: SystemFont
 
 func configure(state, system) -> void:
 	eco = state
@@ -55,13 +63,34 @@ func configure(state, system) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_face = SystemFont.new()
-	title_face.font_names = PackedStringArray(["Barlow Semi Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial"])
-	title_face.font_weight = 700
+	# Engraved serif headings, a plain sans for reading and tabular figures for readouts.
+	title_face.font_names = PackedStringArray(["Palatino Linotype", "Book Antiqua", "Bitstream Charter", "Georgia", "DejaVu Serif", "serif"])
+	title_face.font_weight = 600
 	body_face = SystemFont.new()
-	body_face.font_names = PackedStringArray(["Inter", "Bahnschrift", "Segoe UI", "Arial"])
+	body_face.font_names = PackedStringArray(["Segoe UI", "Inter", "Bahnschrift", "Arial", "sans-serif"])
+	plate_face = SystemFont.new()
+	plate_face.font_names = body_face.font_names
+	plate_face.font_weight = 600
+	mono_face = SystemFont.new()
+	mono_face.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "monospace"])
 	var ui_theme := Theme.new()
 	ui_theme.default_font = body_face
 	ui_theme.default_font_size = 16
+	# Dialogs, sliders and line edits share the enamel plates.
+	ui_theme.set_stylebox("panel","AcceptDialog",_style(PLATE,BORDER,16,14))
+	ui_theme.set_stylebox("panel","ConfirmationDialog",_style(PLATE,BORDER,16,14))
+	ui_theme.set_stylebox("normal","LineEdit",_style(INK,BORDER,10,7))
+	ui_theme.set_stylebox("focus","LineEdit",_style(Color.TRANSPARENT,VIOLET,10,7))
+	ui_theme.set_color("font_color","LineEdit",TEXT)
+	ui_theme.set_color("caret_color","LineEdit",VIOLET)
+	ui_theme.set_stylebox("slider","HSlider",_style(BORDER,BORDER,0,2))
+	ui_theme.set_stylebox("grabber_area","HSlider",_style(VIOLET,VIOLET,0,2))
+	ui_theme.set_stylebox("grabber_area_highlight","HSlider",_style(SILVER,SILVER,0,2))
+	ui_theme.set_stylebox("scroll","VScrollBar",_style(Color(BORDER,.35),Color.TRANSPARENT,3,0))
+	ui_theme.set_stylebox("grabber","VScrollBar",_style(Color(MUTED,.5),Color.TRANSPARENT,3,0))
+	ui_theme.set_stylebox("grabber_highlight","VScrollBar",_style(VIOLET,Color.TRANSPARENT,3,0))
+	ui_theme.set_stylebox("grabber_pressed","VScrollBar",_style(SILVER,Color.TRANSPARENT,3,0))
+	ui_theme.set_color("font_color","Label",TEXT)
 	theme = ui_theme
 
 func _clear(page: String) -> void:
@@ -84,18 +113,21 @@ func _clear(page: String) -> void:
 	var changed := page != screen
 	screen = page
 	# Menus ease in instead of popping; the field HUD appears at once.
+	# Menus fade up like a dome light coming on; the field HUD appears at once.
 	if changed and page != "play" and is_inside_tree():
-		modulate.a = 0.0
-		create_tween().tween_property(self,"modulate:a",1.0,.16)
+		modulate = Color(0.82,0.84,1.0,0.0)
+		var ease_in := create_tween().set_parallel()
+		ease_in.tween_property(self,"modulate",Color.WHITE,.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
-		modulate.a = 1.0
+		modulate = Color.WHITE
 
 func _style(color: Color, outline: Color, horizontal := 13, vertical := 8) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
 	result.bg_color = color
 	result.border_color = outline
 	result.set_border_width_all(1)
-	result.set_corner_radius_all(4)
+	result.set_corner_radius_all(2)
+	result.anti_aliasing = true
 	result.content_margin_left = horizontal
 	result.content_margin_right = horizontal
 	result.content_margin_top = vertical
@@ -120,17 +152,35 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",body_face)
 	b.add_theme_font_size_override("font_size",15 if compact else 17)
-	b.add_theme_stylebox_override("normal",_style(MINT if primary else CARD,MINT if primary else BORDER,12,6 if compact else 9))
-	b.add_theme_stylebox_override("hover",_style(Color("#d6fae9"),MINT,12,6 if compact else 9))
-	b.add_theme_stylebox_override("pressed",_style(AMBER,AMBER,12,6 if compact else 9))
-	b.add_theme_stylebox_override("disabled",_style(Color("#1a2c34"),BORDER,12,6 if compact else 9))
+	var pad := 6 if compact else 10
+	# The primary action is the one bright silver plate on the screen; the rest are
+	# indigo enamel with a darker lower lip, like keys on an instrument panel.
+	var normal := _style(SILVER if primary else CARD,Color.WHITE if primary else BORDER,14,pad)
+	normal.border_width_bottom = 3
+	normal.border_color = Color("#9ea3c9") if primary else Color("#262a50")
+	var hover := _style(Color("#f2f0ff") if primary else Color("#252a55"),VIOLET,14,pad)
+	hover.border_width_bottom = 3
+	var pressed := _style(VIOLET,VIOLET,14,pad)
+	pressed.border_width_top = 3
+	pressed.border_width_bottom = 1
+	var disabled := _style(Color("#11142c"),Color("#25294a"),14,pad)
+	disabled.border_width_bottom = 3
+	b.add_theme_stylebox_override("normal",normal)
+	b.add_theme_stylebox_override("hover",hover)
+	b.add_theme_stylebox_override("pressed",pressed)
+	b.add_theme_stylebox_override("disabled",disabled)
 	var focus := _style(Color.TRANSPARENT,AMBER)
 	focus.set_border_width_all(2)
+	focus.expand_margin_left = 2
+	focus.expand_margin_right = 2
+	focus.expand_margin_top = 2
+	focus.expand_margin_bottom = 2
 	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_color_override("font_color",INK if primary else TEXT)
-	b.add_theme_color_override("font_hover_color",INK)
+	b.add_theme_color_override("font_hover_color",INK if primary else Color.WHITE)
+	b.add_theme_color_override("font_focus_color",INK if primary else TEXT)
 	b.add_theme_color_override("font_pressed_color",INK)
-	b.add_theme_color_override("font_disabled_color", MUTED)
+	b.add_theme_color_override("font_disabled_color", Color(MUTED,.62))
 	if not b.mouse_entered.is_connected(_hover_button):
 		b.mouse_entered.connect(_hover_button.bind(b,true))
 		b.mouse_exited.connect(_hover_button.bind(b,false))
@@ -139,7 +189,7 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 func _hover_button(b: Button, over: bool) -> void:
 	if b.disabled and over:
 		return
-	b.create_tween().tween_property(b,"scale",Vector2.ONE*(1.03 if over else 1.0),.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	b.create_tween().tween_property(b,"scale",Vector2.ONE*(1.025 if over else 1.0),.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _act(parent: Control, caption: String, callback: Callable, primary := false, compact := false) -> Button:
 	var b := Button.new()
@@ -173,7 +223,7 @@ func _flex(parent: Control) -> Control:
 
 func _rule(parent: Control) -> void:
 	var line := ColorRect.new()
-	line.color = BORDER
+	line.color = Color(VIOLET,.34)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.custom_minimum_size.y = 1
 	parent.add_child(line)
@@ -190,13 +240,16 @@ func _anchor(node: Control, anchors: Vector4, margins: Vector4) -> void:
 
 func _panel(parent: Control, opaque := true, padding := 16) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",_style(Color("#12262f") if opaque else Color(0.025,0.061,0.08,0.89),BORDER,padding,padding))
+	var plate := _style(PLATE if opaque else Color(0.03,0.035,0.10,0.86),BORDER,padding,padding)
+	# A silver hairline along the top edge reads as a polished instrument bezel.
+	plate.border_width_top = 2
+	plate.border_color = Color("#4a4f80")
+	panel.add_theme_stylebox_override("panel",plate)
 	parent.add_child(panel)
 	return panel
 
 func _page_parent() -> VBoxContainer:
-	var backdrop := ColorRect.new()
-	backdrop.color = Color("#0d1b24")
+	var backdrop := Chrome.new("page")
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := _stack(self,12)
@@ -204,18 +257,19 @@ func _page_parent() -> VBoxContainer:
 	return frame
 
 func _gradient() -> void:
-	var shade := TextureRect.new()
-	var ramp := Gradient.new()
-	ramp.set_color(0,Color(0.02,0.056,0.074,0.98))
-	ramp.set_color(1,Color(0.02,0.056,0.074,0.0))
-	ramp.add_point(0.40, Color(0.02,0.056,0.074,0.86))
-	var tex := GradientTexture2D.new()
-	tex.gradient = ramp
-	tex.fill_to = Vector2(1,0)
-	shade.texture = tex
-	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var shade := Chrome.new("veil")
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+## A tracked small-caps caption with the astrolabe mark, used above page titles.
+func _caption(parent: Control, caption: String, color := MINT) -> HBoxContainer:
+	var line := _row(parent,10)
+	var mark := Chrome.new("emblem")
+	mark.custom_minimum_size = Vector2(26,26)
+	line.add_child(mark)
+	var label := _txt(line," ".join(caption.to_upper().split("")).replace("   ","     "),14,color,true)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return line
 
 static func supports_quit() -> bool:
 	return OS.get_name() in ["Windows","macOS","Linux","FreeBSD","NetBSD","OpenBSD","BSD"]
@@ -224,9 +278,13 @@ func title(has_save: bool, expedition_name := "") -> void:
 	_clear("title")
 	_gradient()
 	var v := _stack(self,8)
-	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(52,-210,485,212))
-	_txt(v,"P L A N E T   K I L L E R",18,MINT,true)
-	_txt(v,"Solar Frontier",54,TEXT,true)
+	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(52,-224,485,224))
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	_caption(v,"Planet Killer")
+	var heading := _txt(v,"Solar Frontier",54,TEXT,true)
+	heading.add_theme_constant_override("line_spacing",-6)
+	_txt(v,"An expedition of the night observatory",16,MUTED)
+	_rule(v)
 	if has_save:
 		var resume_button := _cmd(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
 		resume_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -246,9 +304,10 @@ func title(has_save: bool, expedition_name := "") -> void:
 func station_home() -> void:
 	_clear("station")
 	_gradient()
-	var v := _stack(self,12)
-	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(54,-217,450,215))
-	_txt(v,"HOME PORT",16,MINT,true)
+	var v := _stack(self,10)
+	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(54,-226,470,226))
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	_caption(v,"Home port")
 	_txt(v,"Orbital station",43,TEXT,true)
 	var target := 0
 	for i in world.body_count():
@@ -285,24 +344,26 @@ func play() -> void:
 	var left := _panel(self,false,10)
 	_anchor(left,Vector4(0,0,0,0),Vector4(18,17,306,18))
 	var lv := _stack(left,1)
-	hud_loc = _txt(lv,"",17,MINT,true)
-	hud_tool = _txt(lv,"",15)
+	hud_loc = _txt(lv,"",18,MINT,true)
+	hud_tool = _txt(lv,"",15,TEXT)
 	# The status card grows leftwards so long readouts never run off the screen.
 	var right := _panel(self,false,10)
 	_anchor(right,Vector4(1,0,1,0),Vector4(-18,17,-18,18))
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var rv := _stack(right,6)
 	hud_stats = _txt(rv,"",15)
+	hud_stats.add_theme_font_override("font",mono_face)
+	hud_stats.add_theme_font_size_override("font_size",14)
 	hud_cargo = ProgressBar.new()
 	hud_cargo.show_percentage = false
-	hud_cargo.custom_minimum_size = Vector2(220,5)
+	hud_cargo.custom_minimum_size = Vector2(220,6)
 	hud_cargo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var trough := StyleBoxFlat.new()
 	trough.bg_color = Color(BORDER,.7)
-	trough.set_corner_radius_all(2)
+	trough.set_corner_radius_all(1)
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = MINT
-	fill.set_corner_radius_all(2)
+	fill.bg_color = SILVER
+	fill.set_corner_radius_all(1)
 	hud_cargo.add_theme_stylebox_override("background",trough)
 	hud_cargo.add_theme_stylebox_override("fill",fill)
 	rv.add_child(hud_cargo)
@@ -311,6 +372,7 @@ func play() -> void:
 	add_child(hud_fx)
 	var bottom := _panel(self,false,12)
 	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-90,548,-18))
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var prompts := _stack(bottom,2)
 	hud_use = _txt(prompts,"",16,TEXT,false,true)
 	_txt(prompts,"Tab  Menu     B  Build     M  Star chart     F1  Controls",14,MUTED)
@@ -331,7 +393,7 @@ func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
 	hud_cargo.max_value = 1.0
 	hud_cargo.value = cargo
 	var fill: StyleBoxFlat = hud_cargo.get_theme_stylebox("fill")
-	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else MINT)
+	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else SILVER)
 	hud_fx.fuel = fuel
 	hud_fx.show_fuel = on_foot
 
@@ -357,7 +419,7 @@ func _toasts() -> void:
 	toast_label = _txt(self,"",17,AMBER,true,true)
 	_anchor(toast_label,Vector4(0.5,1,0.5,1),Vector4(-380,-143,380,-98))
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label.add_theme_constant_override("outline_size",5)
+	toast_label.add_theme_constant_override("outline_size",6)
 	toast_label.add_theme_color_override("font_outline_color",INK)
 
 func message(line: String) -> void:
@@ -447,6 +509,7 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	chart_sidebar = _panel(self,false,13)
 	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
 	var all := _stack(chart_sidebar,8)
+	_caption(all,"Orrery")
 	_txt(all,"Star chart",34,TEXT,true)
 	_txt(all,"Select a world to inspect its surface." if overview else "Drag the globe to rotate. Scroll to zoom.",15,MUTED,false,true)
 	var scroll := ScrollContainer.new()
@@ -517,7 +580,9 @@ func desk(topic: String, keep_scroll := false) -> void:
 	var header := _row(page)
 	_txt(header,TABS[tab],33,TEXT,true)
 	_flex(header)
-	_txt(header,"Level %d    ·    %d cr" % [eco.level,eco.credits],19,AMBER,true)
+	var purse := _txt(header,"Level %d    ·    %d cr" % [eco.level,eco.credits],18,AMBER)
+	purse.add_theme_font_override("font",mono_face)
+	purse.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if tab == "research":
 		_research(page)
 	else:
@@ -556,7 +621,7 @@ func _research(page: VBoxContainer) -> void:
 	side.add_child(scroll)
 	inspector = _stack(scroll,10)
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_map.configure(eco,body_face,title_face,chosen_group,chosen_skill,show_later)
+	tree_map.configure(eco,body_face,plate_face,chosen_group,chosen_skill,show_later)
 	tree_map.restore_view(tree_view)
 	tree_map.chosen.connect(_describe_skill)
 	tree_map.view_changed.connect(_scale_text)
@@ -658,6 +723,12 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 			var marked := _style(CARD,AMBER,11,11)
 			marked.set_border_width_all(2)
 			panel.add_theme_stylebox_override("panel",marked)
+		elif tab == "craft" and Catalog.TOOLS.has(entry.id):
+			# Tool tiers carry a violet spine so they stand apart from kits.
+			var tier := _style(PLATE,BORDER,11,11)
+			tier.border_width_left = 3
+			tier.border_color = VIOLET if eco.owns_tool(entry.id) else Color(VIOLET,.45)
+			panel.add_theme_stylebox_override("panel",tier)
 		var line:=_row(panel,10)
 		var details:=_stack(line,2)
 		details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -705,14 +776,15 @@ func _guiding() -> bool:
 ## One instruction at a time, in a card that stays out of the crosshair.
 func _guide_card() -> void:
 	guide_card = PanelContainer.new()
-	var look := _style(Color(0.025,0.061,0.08,0.92),AMBER,14,10)
+	var look := _style(Color(0.03,0.035,0.10,0.92),AMBER,14,10)
 	look.set_border_width_all(0)
 	look.border_width_left = 3
 	guide_card.add_theme_stylebox_override("panel",look)
 	guide_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guide_card)
 	if screen == "play":
-		_anchor(guide_card,Vector4(0.5,0,0.5,0),Vector4(-300,17,300,18))
+		# Below the location card, so the status readout and the reticle stay clear.
+		_anchor(guide_card,Vector4(0,0,0,0),Vector4(18,92,430,93))
 	else:
 		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-150,-24,-24))
 		guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -748,7 +820,8 @@ func _mark_buttons(node: Node) -> void:
 		if child is Button and child.has_meta("primary"):
 			_button_style(child,child.get_meta("primary"),child.get_meta("compact"))
 			if _guiding() and child.text in guide.get("buttons",[]):
-				var ring := _style(MINT if child.get_meta("primary") else CARD,AMBER,12,6 if child.get_meta("compact") else 9)
+				var ring := _style(SILVER if child.get_meta("primary") else CARD,AMBER,14,6 if child.get_meta("compact") else 10)
 				ring.set_border_width_all(2)
+				ring.border_width_bottom = 3
 				child.add_theme_stylebox_override("normal",ring)
 		_mark_buttons(child)

@@ -18,6 +18,7 @@ static func details(row: Dictionary) -> String:
 static func show(ui, library, archived: bool, id: String, current: String) -> void:
 	ui._clear("library")
 	var page: VBoxContainer = ui._page_parent()
+	ui._caption(page,"Expedition log")
 	var top: HBoxContainer = ui._row(page)
 	ui._txt(top,"Load expedition",36,ui.TEXT,true)
 	ui._flex(top)

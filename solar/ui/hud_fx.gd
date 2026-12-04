@@ -2,10 +2,13 @@ extends Control
 ## Field overlay drawn over the play HUD: a reticle that says what a click will do,
 ## floating pickups, the jetpack gauge and screen fades between scenes.
 
-const MINT := Color("#8ae7c8")
-const AMBER := Color("#ffd091")
-const TEXT := Color("#f3efe2")
-const INK := Color("#0b1821")
+# Night Observatory finder: silver over rock, brass over ore, starlight cyan over
+# anything that can be used or built. The colour meanings match the original HUD.
+const MINT := Color("#9fe3ff")
+const AMBER := Color("#f6c27c")
+const TEXT := Color("#e6e9f5")
+const INK := Color("#070a1d")
+const VIOLET := Color("#a796ff")
 
 ## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper) or "vehicle".
 var aim := "none"
@@ -58,17 +61,26 @@ func _aim_color() -> Color:
 func _draw() -> void:
 	var c := size*0.5
 	var color := _aim_color()
-	# Four ticks open up when something is in reach and spring out on each hit.
-	var gap := lerpf(3.0, 7.0, _aim_blend) + _pulse*7.0
-	var length := lerpf(4.0, 7.0, _aim_blend)
+	# A telescope finder: four fine ticks around a faint circle. The ticks open
+	# when something is in reach and spring out on each hit.
+	var gap := lerpf(4.0, 8.0, _aim_blend) + _pulse*7.0
+	var length := lerpf(5.0, 8.0, _aim_blend)
+	draw_arc(c, gap+length*0.5, 0, TAU, 40, Color(INK, .35*color.a), 3.0, true)
+	draw_arc(c, gap+length*0.5, 0, TAU, 40, Color(color, .22 + .18*_aim_blend), 1.0, true)
 	for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		var a := c + dir*gap
 		var b := c + dir*(gap+length)
-		draw_line(a, b, Color(INK, .55*color.a), 4.0, true)
-		draw_line(a, b, color, 2.0, true)
-	draw_circle(c, 1.6, color)
+		draw_line(a, b, Color(INK, .6*color.a), 3.5, true)
+		draw_line(a, b, color, 1.6, true)
+	draw_circle(c, 2.4, Color(INK, .5*color.a))
+	draw_circle(c, 1.4, color)
 	if aim in ["ore", "use"] and _aim_blend > .05:
-		draw_arc(c, gap+length+5.0, 0, TAU, 32, Color(color, .35*_aim_blend), 1.5, true)
+		# Ore and usable targets get an outer graduated ring, like a setting circle.
+		var ring := gap+length+6.0
+		draw_arc(c, ring, 0, TAU, 48, Color(color, .5*_aim_blend), 1.4, true)
+		for k in 8:
+			var angle := TAU*k/8.0 + PI/8.0
+			draw_line(c+Vector2.from_angle(angle)*ring, c+Vector2.from_angle(angle)*(ring+3.5), Color(color, .7*_aim_blend), 1.2, true)
 	if not aim_label.is_empty() and _aim_blend > .05 and font:
 		_text(aim_label, c + Vector2(0, 38), 15, Color(color, _aim_blend))
 	# Jet fuel: a thin arc left of the reticle, only while it is being used or refilling.
@@ -77,7 +89,7 @@ func _draw() -> void:
 		var start := PI*0.70
 		var sweep := PI*0.60
 		draw_arc(c, radius, start, start+sweep, 24, Color(INK, .5*_fuel_alpha), 6.0, true)
-		var tint := MINT if fuel > .25 else Color("#ff8a6b")
+		var tint := VIOLET.lightened(.25) if fuel > .25 else Color("#ff8a6b")
 		draw_arc(c, radius, start+sweep*(1.0-fuel), start+sweep, 24, Color(tint, .9*_fuel_alpha), 3.0, true)
 	for p in _pickups:
 		var t: float = p.age/1.5

@@ -10,12 +10,15 @@ const DEPARTMENTS := {
 	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Cargo and Inventory",
 	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel"
 }
-const BLUE := Color("#11232c")
-const EDGE := Color("#547179")
-const TEXT := Color("#f6f1e5")
-const MINT := Color("#85e8c8")
-const GOLD := Color("#ffd191")
-const MUTED := Color("#a8bec0")
+# The research graph is drawn as a star atlas: plates on an indigo sky, silver
+# links for owned paths and violet for the ones that can be researched next.
+const BLUE := Color("#0a0d25")
+const EDGE := Color("#3e4374")
+const TEXT := Color("#eef0f8")
+const MINT := Color("#c2b8ff")
+const GOLD := Color("#f3c886")
+const MUTED := Color("#9da2c8")
+const SILVER := Color("#dde0ee")
 const CARD := Vector2(176,64)
 const STEP := Vector2(223,91)
 var eco
@@ -261,9 +264,24 @@ func _draw() -> void:
 	if spacing < 12:
 		spacing *= 3
 	var offset := Vector2(fposmod(translation.x,spacing),fposmod(translation.y,spacing))
-	for x in range(ceili(size.x/spacing)+1):
-		for y in range(ceili(size.y/spacing)+1):
-			draw_circle(offset+Vector2(x,y)*spacing,1,Color("#29404a"))
+	var columns := ceili(size.x/spacing)+1
+	var lines := ceili(size.y/spacing)+1
+	# Coordinate grid every fourth step and a fixed field of faint stars that pans with the map.
+	var major := spacing*4.0
+	var major_offset := Vector2(fposmod(translation.x,major),fposmod(translation.y,major))
+	for x in range(ceili(size.x/major)+1):
+		draw_line(Vector2(major_offset.x+x*major,0),Vector2(major_offset.x+x*major,size.y),Color("#171b3c"),1.0)
+	for y in range(ceili(size.y/major)+1):
+		draw_line(Vector2(0,major_offset.y+y*major),Vector2(size.x,major_offset.y+y*major),Color("#171b3c"),1.0)
+	var cell := Vector2(floor(-translation.x/spacing),floor(-translation.y/spacing))
+	for x in range(columns):
+		for y in range(lines):
+			var key := int(cell.x+x)*7919 + int(cell.y+y)*104729
+			var twinkle := fposmod(sin(float(key))*43758.5453,1.0)
+			if twinkle > .82:
+				draw_circle(offset+Vector2(x,y)*spacing+Vector2(twinkle*9.0,-twinkle*5.0),.6+(twinkle-.82)*6.0,Color(SILVER,.20+(twinkle-.82)*2.0))
+			else:
+				draw_circle(offset+Vector2(x,y)*spacing,.8,Color("#1f2448"))
 	draw_set_transform(translation,0,Vector2.ONE*scale_factor)
 	for id in centers:
 		var parents: Array = Catalog.RESEARCH[id].get("requires", [])
@@ -274,20 +292,25 @@ func _draw() -> void:
 				direct = true
 		if not direct:
 			_link(origin + Vector2(18,0), Vector2(centers[id])-Vector2(CARD.x*0.5,0),true)
-	draw_circle(origin,19,Color("#284d4c"))
-	draw_arc(origin,19,0,TAU,32,MINT,2,true)
-	_icon(origin, group, MINT)
+	# The branch origin is an eclipsed disc with a silver corona.
+	draw_circle(origin,23,Color(MINT,.08))
+	draw_circle(origin,19,Color("#151a3f"))
+	draw_arc(origin,19,0,TAU,40,SILVER,1.6,true)
+	draw_arc(origin,23,-PI*0.15,PI*0.85,24,Color(MINT,.6),1.0,true)
+	_icon(origin, group, SILVER)
 	for id in centers:
 		_node(id)
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
-	draw_rect(Rect2(Vector2.ZERO,size), Color("#3a555f"),false,1)
+	draw_rect(Rect2(Vector2.ZERO,size), Color("#383d6b"),false,1)
 
 func _link(from: Vector2, to: Vector2, owned: bool) -> void:
 	var bend := maxf(16.0, (to.x - from.x)*0.48)
 	var line := PackedVector2Array()
 	for i in 16:
 		line.append(from.bezier_interpolate(from+Vector2(bend,0),to-Vector2(bend,0),to,i/15.0))
-	draw_polyline(line, MINT.darkened(0.17) if owned else EDGE, 2.5,true)
+	if owned:
+		draw_polyline(line, Color(MINT,.25), 5.0,true)
+	draw_polyline(line, SILVER if owned else EDGE, 1.6 if owned else 1.4,true)
 
 func _trim(value: String, max_width: float, typeface: Font, pt: int) -> String:
 	if typeface.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x <= max_width:
@@ -301,13 +324,15 @@ func _node(id: String) -> void:
 	var box := Rect2(Vector2(centers[id])-CARD*0.5,CARD)
 	var row: Dictionary = rows[id]
 	var installed := _installed(id)
-	var accent := MINT if installed or row.enabled else MUTED
-	var bg := Color("#1d3c3d") if installed else Color("#1a303b")
+	var accent := SILVER if installed else (MINT if row.enabled else MUTED)
+	var bg := Color("#221f4d") if installed else (Color("#171b3e") if row.enabled else Color("#10132e"))
 	draw_rect(box, bg)
-	draw_rect(box, GOLD if id == selected else accent.darkened(0.27), false, 2.5 if id == selected else 1)
-	draw_line(box.position+Vector2(0,5), box.position+Vector2(0,CARD.y-5),accent,3)
+	# A brighter upper lip makes each node read as an enamel plate.
+	draw_line(box.position+Vector2(1,1), box.position+Vector2(CARD.x-1,1), Color(accent,.35), 1.0)
+	draw_rect(box, GOLD if id == selected else accent.darkened(0.35), false, 2.5 if id == selected else 1)
+	draw_line(box.position+Vector2(0,6), box.position+Vector2(0,CARD.y-6),accent,3)
 	var txt := box.position+Vector2(12,25)
-	draw_string(strong,txt,_trim(row.title,CARD.x-24,strong,18),HORIZONTAL_ALIGNMENT_LEFT,-1,18,TEXT)
+	draw_string(strong,txt,_trim(row.title,CARD.x-24,strong,17),HORIZONTAL_ALIGNMENT_LEFT,-1,17,TEXT)
 	var entry: Dictionary = Catalog.RESEARCH[id]
 	var status := "%d cr" % entry.cost
 	if installed:
@@ -317,7 +342,14 @@ func _node(id: String) -> void:
 	elif row.enabled:
 		status += "   ·   Available"
 	draw_string(font,txt+Vector2(0,22),status,HORIZONTAL_ALIGNMENT_LEFT,-1,15,accent)
-	draw_circle(Vector2(box.position.x,box.get_center().y),3,accent)
+	draw_circle(Vector2(box.position.x,box.get_center().y),4,BLUE)
+	draw_circle(Vector2(box.position.x,box.get_center().y),2.6,accent)
+	if installed:
+		# Owned plates carry a small four-point star in the corner.
+		var star := box.position+Vector2(CARD.x-13,13)
+		draw_line(star+Vector2(-5,0),star+Vector2(5,0),SILVER,1.2,true)
+		draw_line(star+Vector2(0,-5),star+Vector2(0,5),SILVER,1.2,true)
+		draw_circle(star,1.6,SILVER)
 
 func _icon(at: Vector2, branch: String, color: Color) -> void:
 	match branch:
