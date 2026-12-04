@@ -66,6 +66,12 @@ solar/ui/hud_fx.gd draws the field reticle (rock / ore with price / terminal / b
 spot), floating pickups and the jet fuel arc; frontier.gd tells it what is under the
 aim. solar/pilot/rig.gd animates the tool swing and vehicle lean; pilot.gd adds camera
 bob, landing dip and shake. ART_DIRECTION.md "Feel and feedback" lists the rules.
+The Night Observatory visual candidate (branch claude/visual-observatory) restyles
+these files in four separable layers: UI (console.gd, ui/, saves/browser.gd),
+tool models (pilot/observatory/tool_models.gd, built from rig.gd equip), tool motion
+(pilot/observatory/tool_motion.gd, called from rig.gd animate) and world (sky,
+terrain and halo shaders, system.gd environment, station finishes). Gameplay data,
+saves and terrain are unchanged. docs/visual-lab/night-observatory.md has the details.
 solar/console.gd handles menus and inspectors. solar/frontier.gd integrates the
 campaign, survey, building and save recovery. The atlas needs all nine worlds and
 a prism. Confirming every exposed-core breakup completes the campaign. The original

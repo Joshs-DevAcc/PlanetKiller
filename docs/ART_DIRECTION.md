@@ -74,3 +74,11 @@ Use case: stylized-concept. A single landscape first-person gameplay art-directi
 Use case: stylized-concept. Asset type: a production texture for tiling on the rock walls of a first person quarry mining game. Create ONE square, seamless edge-to-edge tileable orthographic albedo texture sample of naturally cleaved grey sedimentary stone. Entire frame is rock material evenly lit from all directions. The reference area is about 1.8 metres across. Interlocking irregular finger- to hand-sized flaked faces, discontinuous short hairline dark fissures, fine matte granular chalk in the cleavage, unevenly split rock layers running mostly horizontally, art-directed simplified detail that feels hand-sculpted and tactile. Middle neutral gray palette with mild warm/cool gray mottling. Medium-low contrast, preserve some readable edges. No loose gravel objects, outlines, engraved grid, cube faces, boulders, giant cracks, pictorial composition, shiny spots, sun shadows, directional light gradient, moss, foliage, gems, metals, tools, text, sample labels or borders. All four edges must wrap naturally to their opposite side. Full bleed material only, no other content.
 
 </details>
+
+## Night Observatory visual candidate
+
+Night Observatory imagines the expedition was built by astronomers. Menus are indigo enamel, and the primary action is the one silver plate on each screen. The reticle is a telescope finder, and research reads as a star atlas. Each of the nine tools has its own silhouette and working head. Hand tools, drills and energy tools each move differently on contact. The sky holds a dark eclipsed planet, and metal and crystal seams shine only where the terrain holds that mineral. Its four layers can be mixed with the original or Fieldworks.
+
+![Night Observatory: the plasma excavator on Vesper](visual-observatory/powered-tool.png)
+
+[Night Observatory notes, captures and file map](visual-lab/night-observatory.md)
