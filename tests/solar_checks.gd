@@ -229,7 +229,9 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(system.expedition_seed == 32918 and system.layout_version == 0 and system.center_of(2) == Vector3(108,-12,-148) and system.can_land(2) and not system.can_land(1) and not system.can_land(3), "legacy expeditions keep their old orbital coordinates and previously visited destinations")
 	var migrated: Dictionary = game.snapshot()
 	game._load_state(migrated)
-	check.call(migrated.version == 2 and system.can_land(2), "grandfathered landing permits survive subsequent saves")
+	check.call(migrated.version == 3 and system.can_land(2), "grandfathered landing permits survive subsequent saves")
+	var industry_ok = await preload("res://tests/fieldworks_industry_checks.gd").run(game,tree,check)
+	check.call(industry_ok == true, "the Fieldworks industry integration suite completed")
 	viewport.queue_free()
 	await tree.process_frame
 	Frontier.use_saves = old_saves
