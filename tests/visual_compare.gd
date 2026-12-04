@@ -36,8 +36,15 @@ func _capture() -> void:
 	await settle(6)
 	await shot(dest.path_join("05-workshop.png"))
 	game._command("close","")
-	game._command("deploy","0")
-	await settle(30)
+	# Terrain colliders finish on worker threads. On a slow machine the first
+	# landing search can run before they exist, so retry a few times.
+	for attempt in 6:
+		game._command("deploy","0")
+		await settle(30)
+		if game.ui.screen == "play" and not game.pilot.at_station():
+			break
+		game._command("home","")
+		await settle(60)
 	# Vesper mining: two real strikes with the survey pick, captured as the third lands.
 	for i in 2:
 		game.strike_left = 0.0
