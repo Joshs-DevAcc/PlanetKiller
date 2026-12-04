@@ -1,5 +1,43 @@
 # Planet Killer art direction
 
+## Solar Frontier
+
+The station frames Vesper through the forward observation window. The amber center aisle leads from the berth to the deployment console. Workshop bays on either side take player-built rooms. Labels on the physical terminals match their menu actions. On the station screen, the first large button names the actual destination.
+
+![Standing on the station deck](solar/station-deck.png)
+
+Vesper has red sediment towers, Rime has bright ice fields, Cinder has tilted rings, Verdance has folded green ridges, and Aurelia has gold dunes. The outer route adds Ferrum’s stepped nickel escarpments, Canopy’s forest floor, Obsidia’s volcanic ridges and Ilyra’s fluted aether reefs. Canopy and Verdance share clumps of grass and branching crowns. Each clump follows a terrain sample, so mining away its roots clears it from both the ground view and the orbital survey.
+
+![Tree canopy above the mineral ridges on Canopy](solar/canopy-surface.png)
+
+The Skimrunner's four ducted lift fans leave open space beneath the hull. Its shadow shows the gap to the ground. Progression preserves the vehicle silhouette while changing clearance, handling and cutter reach.
+
+Industrial lines use amber arrows to show flow. A cyan lamp marks a connected line at rest, mint marks a transfer, and orange marks full or disconnected equipment. Right-click a fitting to read the same status in words. The construction preview carries a direction marker for stairs and machinery.
+
+![Skimrunner hovering on Vesper](solar/surface-hovercraft.png)
+
+The skill screen puts prerequisites and effects beside the selected node. Connected paths reveal the next upgrades after a purchase. The zoom controls and **Fit** button stay in place when the player pans between branches. The flight HUD shows a local prompt and a short navigation strip.
+
+![Jetpack research in the expanded skill map](solar/jetpack-research.png)
+
+The expedition browser shows the last location, playtime and technology count on each card. **Manage** opens the actions and manual save points for that expedition.
+
+![Three active expeditions in the save browser](solar/expedition-library.png)
+
+### Feel and feedback
+
+Every click should answer "what will this do?" before it happens and "what did I get?" right after.
+
+- The reticle changes with the target: white ticks over plain rock, amber with a ring and the ore name and price over a deposit, mint over a terminal, hopper, door or valid build spot, and faded when nothing is in reach.
+- A strike slams the tool forward and lets it settle back with a small overshoot. Holding the button raises the tool between strikes. The camera kicks a little on each hit and harder for a charge.
+- Chips take the colour of what was cut. Ore chips glint, and a slow puff of rock dust hangs after each strike. Pickups float up from the reticle as "+3 Iron" in the ore's colour, and the cargo bar under the status card pulses and fills. It turns amber near capacity and red when full.
+- On foot the view bobs gently, rolls slightly when strafing and dips when landing from a jump. A thin arc left of the reticle shows jet fuel while it is in use or refilling.
+- The Skimrunner floats on its fans, leans into acceleration and banks into turns, and kicks up grit while it moves. The shuttle banks into turns and strafes.
+- Landing, launching, docking and deploying fade in from black. Menus ease in, buttons lift slightly under the cursor and notices settle in and fade out.
+- Light: soft bloom on emissive lamps, ore and exhaust; ambient occlusion in cuts and crevices (Forward+ only); slightly firmer sun and softer shadow edges.
+
+## Original quarry
+
 The player should be able to point at a wall and say where they want to hit it. At a distance, the shape of the cut and the color of the rock carry that information. Up close, a coal bed, an iron fissure and a pocket of gems each have their own shape. Keep the most reflective material inside real ore-bearing areas so the picture gives trustworthy mining advice.
 
 [Illustrated art target](quarry-art-target.png) · [Playable surface](art-pass/shot_base.png) · [Excavation in the game](art-pass/shot_quarry.png) · [Deep rock](art-pass/shot_deep.png)
@@ -10,6 +48,8 @@ The player should be able to point at a wall and say where they want to hit it. 
 - Flattened, wind-pruned crowns and grass break up the horizon. The grass attaches to intact upward-facing grass triangles and rebuilds along with the chunk. Cutting a patch away removes its blades. A weathered sky and a pale banded planet give the surface a landmark.
 - A wrapped pick, drills with visible cutters and a lowered idle blaster leave room to see the work. Mining brings up the excavation footprint. Impacts throw material-colored chips and completed cuts release dust.
 - The assay counter, weighbridge and caged work lamps share dark metal and ochre paint. Green marks the sell zone. Each cave creature has its own profile. F1 expands the controls.
+- Quartz forms pale needles, amethyst has violet points, and heliodor has amber bands. These patterns appear where the sampled rock contains the mineral. Surface grass follows the outward normal across both hemispheres. [Terrain shader samples, from quartz on the left to heliodor on the right](crystal-swatches.png)
+- The small survey stays at the lower right while the player works. The orbit view uses the live terrain silhouette. A cutaway exposes the shaft behind a crater, with recorded cuts in teal, natural openings in dark blue, and the protected core in gold. [In-game survey](planet-survey.png) · [Compact survey](planet-hud.png)
 
 ## A cut to try next
 
@@ -34,3 +74,11 @@ Use case: stylized-concept. A single landscape first-person gameplay art-directi
 Use case: stylized-concept. Asset type: a production texture for tiling on the rock walls of a first person quarry mining game. Create ONE square, seamless edge-to-edge tileable orthographic albedo texture sample of naturally cleaved grey sedimentary stone. Entire frame is rock material evenly lit from all directions. The reference area is about 1.8 metres across. Interlocking irregular finger- to hand-sized flaked faces, discontinuous short hairline dark fissures, fine matte granular chalk in the cleavage, unevenly split rock layers running mostly horizontally, art-directed simplified detail that feels hand-sculpted and tactile. Middle neutral gray palette with mild warm/cool gray mottling. Medium-low contrast, preserve some readable edges. No loose gravel objects, outlines, engraved grid, cube faces, boulders, giant cracks, pictorial composition, shiny spots, sun shadows, directional light gradient, moss, foliage, gems, metals, tools, text, sample labels or borders. All four edges must wrap naturally to their opposite side. Full bleed material only, no other content.
 
 </details>
+
+## Night Observatory visual candidate
+
+Night Observatory imagines the expedition was built by astronomers. Menus are indigo enamel, and the primary action is the one silver plate on each screen. The reticle is a telescope finder, and research reads as a star atlas. Each of the nine tools has its own silhouette and working head. Hand tools, drills and energy tools each move differently on contact. The sky holds a dark eclipsed planet, and metal and crystal seams shine only where the terrain holds that mineral. Its four layers can be mixed with the original or Fieldworks.
+
+![Night Observatory: the plasma excavator on Vesper](visual-observatory/powered-tool.png)
+
+[Night Observatory notes, captures and file map](visual-lab/night-observatory.md)

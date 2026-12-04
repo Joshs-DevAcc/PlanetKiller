@@ -16,7 +16,7 @@ const OFFERS := 3
 
 
 ## Makes a fresh set of offers. depth = deepest you've been (m).
-static func make_offers(depth: float, has_splitter: bool, rng: RandomNumberGenerator) -> Array:
+static func make_offers(depth: float, has_splitter: bool, rng: RandomNumberGenerator, legacy := false) -> Array:
 	var kinds := ["sell", "sell", "deliver", "cave", "kill"]
 	if has_splitter:
 		kinds.append("split")
@@ -24,7 +24,7 @@ static func make_offers(depth: float, has_splitter: bool, rng: RandomNumberGener
 	var used := {}
 	while offers.size() < OFFERS:
 		var kind: String = kinds[rng.randi() % kinds.size()]
-		var c := make(kind, depth, rng)
+		var c := make(kind, depth, rng, legacy)
 		var key := "%s:%d" % [c["kind"], c["id"]]
 		if used.has(key):
 			continue
@@ -33,12 +33,12 @@ static func make_offers(depth: float, has_splitter: bool, rng: RandomNumberGener
 	return offers
 
 
-static func make(kind: String, depth: float, rng: RandomNumberGenerator) -> Dictionary:
-	var reach := maxf(depth, 8.0) + 6.0
+static func make(kind: String, depth: float, rng: RandomNumberGenerator, legacy := false) -> Dictionary:
+	var reach := maxf(depth, 8.0) + 6.0 if legacy else maxf(depth, 1.0) + 3.0
 	var c := {"kind": kind, "id": 0, "target": 1.0, "progress": 0.0, "reward": 0, "text": ""}
 	match kind:
 		"sell":
-			var id := _pick_ore(reach, rng)
+			var id := _pick_ore(reach, rng, legacy)
 			var n := float(rng.randi_range(6, 14)) * (1.0 + depth / 40.0)
 			n = roundf(n * 20.0 / maxf(Blocks.value(id), 8.0))
 			n = maxf(n, 3.0)
@@ -48,9 +48,9 @@ static func make(kind: String, depth: float, rng: RandomNumberGenerator) -> Dict
 			c["text"] = "Sell %d %s" % [n, Blocks.block_name(id)]
 		"deliver":
 			var items := [Blocks.LOG, Blocks.PLANKS, Blocks.STONE_BRICK]
-			if depth >= 10.0:
+			if depth >= (10.0 if legacy else 4.0):
 				items.append(Blocks.IRON_BAR)
-			if depth >= 22.0:
+			if depth >= (22.0 if legacy else 7.0):
 				items.append(Blocks.GOLD_BAR)
 			var id: int = items[rng.randi() % items.size()]
 			var n := float(rng.randi_range(2, 5))
@@ -62,6 +62,8 @@ static func make(kind: String, depth: float, rng: RandomNumberGenerator) -> Dict
 			c["text"] = "Deliver %d %s to the board" % [n, Blocks.block_name(id)]
 		"cave":
 			var d := roundi(clampf(depth + rng.randf_range(0.0, 12.0), 8.0, 85.0))
+			if not legacy:
+				d = roundi(clampf(depth + rng.randf_range(0.0, 3.0), 5.0, 14.0))
 			c["id"] = d
 			c["reward"] = 60 + d * 8
 			c["text"] = "Explore a natural cave %dm deep" % d
@@ -71,7 +73,7 @@ static func make(kind: String, depth: float, rng: RandomNumberGenerator) -> Dict
 			c["reward"] = roundi(n * 30.0 * (1.0 + depth / 30.0))
 			c["text"] = "Defeat %d monsters" % n
 		"split":
-			var id := _pick_ore(reach, rng)
+			var id := _pick_ore(reach, rng, legacy)
 			var n := float(rng.randi_range(2, 5))
 			c["id"] = id
 			c["target"] = n
@@ -81,9 +83,9 @@ static func make(kind: String, depth: float, rng: RandomNumberGenerator) -> Dict
 
 
 ## A random ore you can reach by now.
-static func _pick_ore(reach: float, rng: RandomNumberGenerator) -> int:
+static func _pick_ore(reach: float, rng: RandomNumberGenerator, legacy: bool) -> int:
 	var choices: Array[int] = []
-	for ore in WorldConfig.ORES:
+	for ore in (WorldConfig.LEGACY_ORES if legacy else WorldConfig.ORES):
 		if ore["min_depth"] <= reach:
 			choices.append(ore["id"])
 	return choices[rng.randi() % choices.size()]

@@ -1,8 +1,57 @@
 # Planet Killer gameplay roadmap
 
-## What you can play today
+## Solar Frontier expedition
 
-You start with a rusty pickaxe and a 40 m³ backpack. Deeper layers introduce better ore, caves and monsters. You can sell a load, keep materials for crafting, build a base, buy a drill and use a jetpack to get back up a shaft. Excavations survive a reload. The current world is an 80 × 96 × 80 m volume with a protected base and core. Reaching the core is a goal. Breaking it and winning are proposed additions.
+The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route through the nine worlds to Ilyra. Each fresh save generates a different layout and geology.
+
+The Skimrunner is a level-3 investment. Its starting cutter is weaker than the pick and its starting speed is below walking speed. A player can invest in lift and speed for broken ground, or in cut radius and spoil discharge for sustained excavation. The branches meet at the Resonance array. Only the shuttle handles station visits and interplanetary flight.
+
+Claim the atlas after visiting and sampling all nine worlds and finding a prism. From the shuttle, confirm breakup of each exposed core. The station and its editable workshop bays survive. Start another expedition at any time. The library keeps each voyage and its manual save points together.
+
+A starter bore holds 16 units and cycles every 3.6 seconds. Research can improve its motor, battery, cutting head and hopper. **B** opens the construction palette. Equip a fabricated kit, aim at rock or an existing socket, rotate with **R**, then click to place. Stairs rise one story and accept a landing at their upper end. Mining away a foundation removes any pieces it supports.
+
+For a first freight line, put an intake within 3.5 m of a bore. Point its arrow toward the next conveyor, attach a collection unit, and place a central stockpile beside the collector. A standard belt carries two units per second shared among all its feeders. A junction turns a corner, a splitter serves multiple branches, and a merger combines lines. Right-click an assay filter to select its mineral. Right-click the stockpile to collect ore or deposit supplies. Full containers and disconnected lines leave ore in the bore. The field workbench can fabricate directly from adjacent stockpiles.
+
+A charging pedestal refills the suit and equipped tools. After researching phase transit, visit a second planet by shuttle and install a phase pad at each base. Right-click either pad to choose the destination. An obstructed landing blocks the trip, and a destroyed pad drops off the destination list.
+
+## Expansion checklist and playtest notes
+
+- [x] Add independent active expeditions, legacy imports, browsable previews, checkpoints and confirmed deletion.
+- [x] Balance sustained equipment audio, add category controls, stabilize the skimmer and give the jetpack directional thrust and braking.
+- [x] Connect eleven research branches to field equipment, cargo, vehicle storage, energy, fabrication and base services.
+- [x] Build stacked bases, working freight networks and two-ended interplanetary travel. Cover congestion, terrain loss and saved installations.
+- [x] Give specialists six optional commissions. Deliver ore over a real freight line, work with different cutter profiles, complete a return trip between pads and unlock rewards for outer-world fieldwork.
+- [x] Append four worlds with regional ore and terrain-backed vegetation. Preserve the original five worlds' IDs and density generation on old seeds.
+- [ ] Measure time to each milestone with first-time players over complete campaigns. The dozens-of-hours target needs long-session playtests.
+
+On seed 32918, opening Rime takes 6,942 removed solid samples. Opening Ilyra takes 98,726 across the preceding worlds. Sixteen cuts on fresh faces averaged roughly 10 samples with the pick, 58 with the industrial drill and 108 with plasma. Record travel, prospecting, selling and building time separately when tuning the campaign.
+
+### Verification
+
+The Windows builds of Godot 4.3 and 4.7.2 each passed all 492 checks in the headless smoke suite after importing a clean archive. An additional process-restart check resumed the selected expedition with both saves still in the library. A simulated unwritable save kept the native window open on a close request. Returning storage to service allowed the next close request to save and exit.
+
+On this Windows machine, eight 40-belt lines with 352 total fittings delivered two units per line each second. Rebuilding the connections took about 4 ms and a steady dispatch took under 1 ms. These figures describe the logistics tick in the headless test. Full-session frame pacing and campaign duration still need player measurements.
+
+## Features to develop after this expedition
+
+- **A hanging iron shelf on Vesper.** Let players identify two load-bearing feet, cut them in either order and watch the shelf fall into an open chamber. The exposed seam gives a reason to plan a cut. Start with one authored shelf and verify a save made while it is falling.
+- **Freight routes and an orbital foundry.** Give the hovercraft a cargo socket, let players mark a pickup bay, and have a hauler deliver mined material to a real stockpile. A refinery could turn low-value basalt into window glass while the pilot drills on Rime. Show input, output and storage limits on the machine.
+- **A different mining problem on each world.** On Rime, tether ice slabs before cutting them free in weak gravity. On Cinder, scan for a cooling vent and park the hovercraft inside its shadow before starting a long bore. Telegraph the hazard with blue fractures or glowing vents.
+- **Salvage after breakup.** Fly through the debris to tow a rare core fragment home. Make a heavier fragment harder to brake with. Let the player mount their best specimen at their next base alongside a record of the old planet.
+- **Expedition prestige with a meaningful choice.** Let a returning pilot keep one tool schematic, one specimen or one surveyed landing coordinate. Pair the choice with a new body modifier and a different starting route.
+- **A second ship class with a job.** A gantry barge could deploy a surface drill from orbit and lift a loaded rover. Give it a third-person approach camera and a timed cooling cycle so the light shuttle continues to be the better scouting craft.
+
+A first-time pilot is walked through one loop by the optional **First Shift** guide: deploy, mine 8 ore, claim the first contract, spend the earnings on a skill or a recipe, and fly the shuttle home. Docking ends the shift with the Skimrunner's live shortfall as the next goal. Press H to hide it; the handbook (F1) brings it back.
+
+For the first human playtest, watch whether a new player can identify the deploy button, return to their station, and explain which node will improve the Skimrunner. Time the first vehicle purchase and the 50% Vesper permit across several seeds. Use those observations to tune the unlock cost and pace.
+
+## Original quarry campaign
+
+You start with a rusty pickaxe and a 40 m³ backpack on a planet about 44 m across. Walk around to choose a landing site for a new shaft, or dig inward from the north base. Quartz is shallow, amethyst appears farther in, and heliodor rewards a trip toward the protected core. Seed 1337 starts with 42,655.5 m³ of mineable material. Reaching the core region is a goal. A core-break sequence and win screen are future work.
+
+Press **N** to toggle the live survey while mining. Press **M** on foot to orbit the globe, zoom in on a cut, or browse a cross-section and check how much terrain remains.
+The survey highlights hand-tool cuts, veins extracted with the Seam Splitter, and Drill Tank tunnels, including cuts made in clear passage mode.
+New planets also track the percentage cleared. Worlds saved before the survey begin recording cuts with the next dig.
 
 ## The opening 15 minutes
 
@@ -14,11 +63,11 @@ These are targets for a first-time playtest. Time real players before setting pr
 
 ## A three-act campaign
 
-**Act I · Learn to read the ground.** Give stone, ore and hollow rock distinct responses to the same pick. A listening spike returns a rough bearing to a cavity when driven into a wall. A seam splitter peels a short run of connected ore, rewarding players who uncover its direction. Early contracts can ask for a particular discovery, such as exposing daylight in a cave, alongside the existing purchase goals.
+**Act I · Learn to read the ground.** The Listening Spike marks nearby natural caves, and its upgraded models locate ore. The Seam Splitter already follows a vein, and the board offers contracts for cave exploration and splitting ore. Give stone, ore and hollow rock distinct responses to the same pick. A new contract could ask the player to open a natural cave to daylight.
 
-**Act II · Build a working quarry.** Give the drill tank a cutter that opens a passage wide enough for a hauler. Let players mark a stockpile, then watch a robot collect loose spoil while they explore. The first factory could sift common spoil for traces of ore. Base recall is already free, and the mine beacon can take players back underground. Hauling should pay for itself through work done while the player is elsewhere. A full backpack currently stops digging. Offer a deliberate “clear passage” mode that discards spoil, previews what will be lost and grants no sale proceeds.
+**Act II · Build a working quarry.** The Drill Tank can already discard spoil to keep boring with a full hopper. Add a preview of what the next cut would discard. The Hauler Bot already ferries backpack loads to base. Give it a marked stockpile to service while the player explores. A first factory could sift common spoil from that stockpile for traces of ore.
 
-**Act III · Take the planet apart.** Reaching the core reveals three fracture sites around it. Players can bore a route with the tank, hollow a chamber from below, or strip overburden from the ship. A cross-section records how much of the originally mineable terrain remains. Protect the base as an evacuation platform. Once the three sites are exposed, board the ship and choose when to break the core. Show exactly how much rock the final breakup will clear. Finish with a view of the player's scarred quarry coming apart and a summary of what they mined versus what the breakup consumed. This gives the finite map a finish before you commit to a spherical world.
+**Act III · Take the planet apart.** Reaching the core could reveal three fracture sites around it. Players could bore a route with the tank, hollow a chamber from below, or strip overburden from the proposed ship. Use the live survey to mark each fracture as it is exposed and show how much rock the final breakup would clear. The north base can serve as the evacuation platform. Finish with a view of the player's own planet coming apart and a summary of what they mined versus what the breakup consumed.
 
 ## Give the next planet a different problem
 
