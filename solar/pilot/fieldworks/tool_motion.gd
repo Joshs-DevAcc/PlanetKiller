@@ -79,6 +79,9 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 	tool.rotation = rot+Vector3(0,0,sin(walk)*step_size*1.2)
 
 func _spindle(head: Node3D,id: String,delta: float,age: float,charge: float) -> void:
+	# Tool families can mount their cutter at different depths along the barrel.
+	if not head.has_meta(&"fieldworks_spindle_rest_z"):
+		head.set_meta(&"fieldworks_spindle_rest_z",head.position.z)
 	var drive := maxf(charge,exp(-age*8.5))
 	var target_speed := 0.0
 	match id:
@@ -95,5 +98,5 @@ func _spindle(head: Node3D,id: String,delta: float,age: float,charge: float) -> 
 		travel = -.027*exp(-age*10.0)*sin(minf(age*36.0,PI))
 	elif id == "industrial_drill":
 		travel += sin(spindle_angle*3.0)*drive*.005
-	head.position.z = travel
+	head.position.z = float(head.get_meta(&"fieldworks_spindle_rest_z")) + travel
 
