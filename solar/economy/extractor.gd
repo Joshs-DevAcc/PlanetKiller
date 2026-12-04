@@ -80,29 +80,8 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	collider.shape = hull
 	collider.position.y = 0.80
 	rig.add_child(collider)
-	# Four outriggers anchor beyond the cutter radius so the bore cannot excavate its own feet.
-	for side in [-1.0,1.0]:
-		for end in [-1.0,1.0]:
-			_box(rig,Vector3(1.48,.09,.14),Vector3(side*1.16,.13,end*.70),_metal)
-			_box(rig,Vector3(.36,.14,.36),Vector3(side*1.86,.03,end*.70),_dark)
-	# The twin rails, traveling chuck and offset assay bin make the drive legible at a distance.
-	for x in [-0.50, 0.50]:
-		_box(rig, Vector3(0.20, 0.17, 1.17), Vector3(x,0.08,0), _dark)
-		_box(rig, Vector3(0.13, 1.72, 0.13), Vector3(x,0.86,0.12), _ochre)
-		_box(rig, Vector3(0.05, 1.53, 0.05), Vector3(x,0.80,-0.02), _metal)
-	_box(rig, Vector3(1.17, 0.19, 0.43), Vector3(0,1.67,0.10), _dark)
-	_box(rig, Vector3(0.74, 0.40, 0.40), Vector3(0,0.50,0.41), _ochre)
-	_box(rig, Vector3(0.80, 0.08, 0.47), Vector3(0,0.72,0.41), _metal)
-	var rotor := Node3D.new()
-	rig.add_child(rotor)
-	rotor.position = Vector3(0,0.96,0.02)
-	_cylinder(rotor, 0.21,0.16,0.45,Vector3.ZERO,_dark)
-	_cylinder(rotor, 0.14,0.05,0.70,Vector3(0,-0.51,0),_metal)
-	for i in 4:
-		var fin := _box(rotor, Vector3(0.31,0.07,0.075), Vector3(0,-0.29-i*0.11,0), _ochre)
-		fin.rotation.y = float(i)*0.82
-	var lamp := _box(rig, Vector3(0.44,0.085,0.05), Vector3(0,1.68,-0.14), _running)
-	var site := {"rig":rig, "rotor":rotor, "lamp":lamp, "body":body, "pos":pos, "depth":depth,
+	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
+	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
 		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1}
 	_sites.append(site)
 	_status(site)
@@ -189,9 +168,12 @@ func _physics_process(delta: float) -> void:
 			_check_footing(site)
 		if outposts:
 			outposts.validate_supports()
-			outposts.network.dispatch(outposts.pieces,_sites)
+	if outposts:
+		outposts.network.step(delta,outposts.pieces,_sites)
 	for site in _sites:
-		site.power = minf(8.0, float(site.power) + delta * .22 * maxf(1.0,_economy.stat("bore_efficiency")))
+		site.power = minf(8.0, float(site.power) + delta * _economy.stat("bore_recharge") * maxf(1.0,_economy.stat("bore_efficiency")))
+		if site.stop == "Open cavity reached" and site.skips < int(_economy.stat("bore_void_limit")):
+			site.stop = ""
 		_status(site)
 		if not site.stop.is_empty() or _count(site.hopper) >= _capacity():
 			continue
@@ -235,10 +217,12 @@ func _stroke(site: Dictionary) -> void:
 	site.depth += STROKE
 	if obtained.is_empty():
 		site.skips += 1
-		if site.skips >= 3:
+		if site.skips >= int(_economy.stat("bore_void_limit")):
 			site.stop = "Open cavity reached"
 	else:
 		site.skips = 0
+		_economy.record_excavation(body, _world.progress(body))
+		site.feed.cut(obtained)
 		for id in obtained:
 			site.hopper[id] = int(site.hopper.get(id, 0)) + int(obtained[id])
 	_status(site)
@@ -263,7 +247,6 @@ func interact(collider: Object) -> String:
 		var left := _count(site.hopper)
 		if left == before:
 			return "Cargo full · %d units in hopper" % left
-		_economy.record_excavation(site.body, _world.progress(site.body))
 		_status(site)
 		if not site.stop.is_empty() and left == 0:
 			return "Collected %d · RMB again to recover bore kit" % (before - left)
@@ -309,4 +292,4 @@ func restore(data: Array) -> void:
 					hopper[id] = quantity
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
-			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,3),clampf(float(entry.get("power",8)),0,8))
+			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8))

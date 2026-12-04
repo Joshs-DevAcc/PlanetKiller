@@ -43,36 +43,42 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	filter.set_meta("filter","iron")
 	var inputs := [{"pos":start+Vector3.RIGHT,"body":0,"hopper":{"iron":7,"stone":3}},{"pos":start+Vector3.LEFT,"body":0,"hopper":{"iron":3}}]
 	var network = build.network
-	network.dispatch(build.pieces,inputs)
-	check.call(depot.get_meta("freight").get("iron",0)==2 and inputs[0].hopper.stone==3,"two drills share the belt's two-unit throughput and the assay filter blocks stone")
-	network.dispatch(build.pieces,inputs)
-	check.call(inputs[1].hopper.iron==1 and depot.get_meta("freight").iron==4,"a second bore gets its turn on a congested feeder")
+	network.step(1.0,build.pieces,inputs)
+	check.call(network.lots.size()==2 and depot.get_meta("freight").is_empty() and inputs[0].hopper.stone==3,"two actual ore parcels leave the hoppers before any stockpile or commission credit")
+	check.call(inputs[0].hopper.iron==6 and inputs[1].hopper.iron==2 and state.metric("freight_units")==0,"two bores alternate at a shared intake while the assay filter keeps stone in the hopper")
+	var first_pos: Vector3 = network.lots[0].pos
+	network.step(.25,build.pieces,inputs)
+	check.call(first_pos.distance_to(network.lots[0].pos)>.05,"a freight parcel moves between the bore and intake during a subsecond update")
 	depot.get_meta("deposited")["stone"] = network.capacity()-5
-	network.dispatch(build.pieces,inputs)
-	check.call(depot.get_meta("freight").iron==5 and network.free_space(depot)==0,"a nearly full stockpile accepts its last unit without spilling or duplicating ore")
-	var held := inputs.duplicate(true)
-	network.dispatch(build.pieces,inputs)
-	check.call(inputs==held and depot.get_meta("status")=="Stockpile full","full storage backpressures the entire upstream network")
-	check.call(state.metric("freight_units")==5,"specialist freight progress counts only resources that reached the stockpile")
+	check.call(network.free_space(depot)==3,"two in-flight units reserve their destination against a manual deposit")
 	var saved := build.serialize()
+	var traffic: Dictionary = network.serialize()
 	build.restore(saved)
-	check.call(build.serialize()==saved,"filters, stockpiles, sockets and stable machine IDs round trip")
+	network.restore(traffic)
+	network.step(0,build.pieces,inputs)
+	check.call(build.serialize()==saved and network.serialize()==traffic,"fittings, filters, stockpiles and the exact positions of paid freight round trip during delivery")
 	depot = build.sites[depot.get_meta("site")]
 	collector = build.sites[collector.get_meta("site")]
 	belt = build.sites[belt.get_meta("site")]
 	filter = build.sites[filter.get_meta("site")]
 	inlet = build.sites[inlet.get_meta("site")]
+	network.step(14.0,build.pieces,inputs)
+	check.call(depot.get_meta("freight").get("iron")==5 and network.free_space(depot)==0 and network.lots.is_empty(),"a nearly full stockpile receives exactly five units and all remaining ore stays in the hoppers")
+	var held := inputs.duplicate(true)
+	network.step(1.0,build.pieces,inputs)
+	check.call(inputs==held and depot.get_meta("status")=="Stockpile full","full storage backpressures the entire upstream network")
+	check.call(state.metric("freight_units")==5,"only five completed freight deliveries count towards the commission")
 	depot.get_meta("deposited").clear()
 	build.reclaim(belt)
-	network.dispatch(build.pieces,inputs)
+	network.step(1.0,build.pieces,inputs)
 	check.call(inputs==held and inlet.get_meta("status").begins_with("No route"),"reclaiming a belt breaks its line and preserves buffered ore")
 	belt = put(build,"belt",start+Vector3.FORWARD*2.8,0,Basis(Vector3.UP,PI))
-	network.dispatch(build.pieces,inputs)
+	network.step(1.0,build.pieces,inputs)
 	check.call(inputs==held,"a backwards belt cannot export against its arrow")
 	build.reclaim(belt)
 	put(build,"junction",start+Vector3.FORWARD*2.8)
 	filter.set_meta("filter","")
-	network.dispatch(build.pieces,inputs)
+	network.step(12.0,build.pieces,inputs)
 	check.call(depot.get_meta("freight").get("stone",0)==3,"reconnecting a junction and opening its filter resumes mixed ore export")
 	check.call(build.reclaim(depot).is_empty(),"stockpiles containing resources must be emptied before reclamation")
 
@@ -119,7 +125,11 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	for i in 12: rigs._physics_process(4.0)
 	var yield_count: int = network.quantity(central.get_meta("freight"))
 	var in_bore: int = network.quantity(rigs.serialize()[0].hopper)
-	check.call(yield_count>0 and prior-world.bodies[0].remaining==yield_count+in_bore,"finite ore cut by a running ground drill reaches a base with exact mass conservation")
+	var riding := 0
+	for lot in network.lots: riding += int(lot.amount)
+	check.call(yield_count>0 and prior-world.bodies[0].remaining==yield_count+in_bore+riding,"finite ore from a working ground drill is accounted for on belts, in the hopper and in delivered freight")
+	_routes_and_recovery(build,state,check)
+	_manual_feed(build,state,check)
 	# A sizeable installation uses one shared visual mesh per fitting type and
 	# builds its spatial graph once. Time the rebuild separately from dispatch.
 	var branch_count := 8
@@ -137,11 +147,136 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	network.rebuild(build.pieces)
 	var build_us := Time.get_ticks_usec()-begin
 	begin = Time.get_ticks_usec()
-	for i in 10: network.dispatch(build.pieces,loads)
+	network.step(10.0,build.pieces,loads)
 	var dispatch_us := Time.get_ticks_usec()-begin
+	var traveling := 0
+	for lot in network.lots:
+		if lot.ore == "copper": traveling += lot.amount
+	check.call(traveling==160 and vaults[0].get_meta("freight").is_empty(),"eight 40-belt lines each carry 20 physical copper units after ten seconds of travel")
+	network.step(56.0,build.pieces,loads)
 	var delivered := true
-	for depot_piece in vaults: delivered = delivered and int(depot_piece.get_meta("freight").get("copper",0))==20
-	check.call(delivered,"eight 40-belt lines simultaneously export at their two-unit limit")
-	print("  freight benchmark · %d fittings · rebuild %.1f ms · steady one-second dispatch %.2f ms" % [network.nodes.size(),build_us/1000.0,dispatch_us/10000.0])
+	for stockpile in vaults: delivered = delivered and int(stockpile.get_meta("freight").get("copper",0))==40
+	check.call(delivered and network.lots.is_empty(),"all 320 units arrive at their selected stockpiles after crossing 40 segments")
+	print("  freight benchmark · %d fittings · rebuild %.1f ms · admission and transport %.2f ms/s" % [network.nodes.size(),build_us/1000.0,dispatch_us/10000.0])
 	view.queue_free()
 	await tree.process_frame
+
+static func _routes_and_recovery(build, state, check: Callable) -> void:
+	var network = build.network
+	var origin := Vector3(0,240,0)
+	put(build,"inlet",origin)
+	var split := origin+Vector3.FORWARD*2.8
+	put(build,"splitter",split)
+	var short_bin := put(build,"depot",split+Vector3.RIGHT*2.8)
+	put(build,"belt",split+Vector3.FORWARD*2.8)
+	var long_bin := put(build,"depot",split+Vector3.FORWARD*5.6)
+	var source := {"pos":origin,"body":0,"hopper":{"quartz":8}}
+	network.step(12.0,build.pieces,[source])
+	check.call(short_bin.get_meta("freight").get("quartz",0)==4 and long_bin.get_meta("freight").get("quartz",0)==4,"a splitter alternates between a short branch and a longer viable branch")
+	short_bin.get_meta("deposited")["stone"] = network.capacity()-4
+	source.hopper["gold"] = 2
+	network.step(8.0,build.pieces,[source])
+	check.call(long_bin.get_meta("freight").get("gold",0)==2 and not short_bin.get_meta("freight").has("gold"),"a full split branch yields its turns to the open branch")
+
+	origin = Vector3(0,260,0)
+	var inlet := put(build,"inlet",origin)
+	var belt := put(build,"belt",origin+Vector3.FORWARD*2.8)
+	var stock := put(build,"depot",origin+Vector3.FORWARD*5.6)
+	source = {"pos":origin,"body":0,"hopper":{"iron":1}}
+	network.step(.5,build.pieces,[source])
+	build.reclaim(belt)
+	network.step(0,build.pieces,[source])
+	check.call(source.hopper.get("iron")==1 and network.lots.is_empty() and network.free_space(stock)==network.capacity(),"removing the next belt returns paid ore to its originating hopper and releases stockpile space")
+	belt = put(build,"belt",origin+Vector3.FORWARD*2.8)
+	network.step(.5,build.pieces,[source])
+	build.reclaim(belt)
+	network.step(0,build.pieces,[])
+	var freight_before: int = state.metric("freight_units")
+	var restored: Dictionary = network.serialize()
+	network.restore(restored)
+	var recovered: int = network.recover_salvage(0)
+	check.call(recovered==1 and network.salvage_count(0)==0 and state.metric("freight_units")==freight_before,"a disappeared bore leaves its interrupted ore in saved local recovery, available exactly once")
+	# A bore can make another cut between release and a later belt failure.
+	belt = put(build,"belt",origin+Vector3.FORWARD*2.8)
+	source.hopper = {"iron":1}
+	network.step(.5,build.pieces,[source])
+	source.hopper = {"stone":int(state.stat("bore_capacity"))}
+	build.reclaim(belt)
+	network.step(0,build.pieces,[source])
+	check.call(network.quantity(source.hopper)==int(state.stat("bore_capacity")) and network.recover_salvage(0)==1,"a refilled bore keeps its physical hopper limit and makes every interrupted unit recoverable")
+	# A genuine bearings upgrade shortens transit time without admitting more
+	# parcels per second. Compare the same saved lot against the same terrain.
+	belt = put(build,"belt",origin+Vector3.FORWARD*2.8)
+	source.hopper = {"iron":3}
+	network.step(.5,build.pieces,[source])
+	var snapshot: Dictionary = network.serialize()
+	var origin_pos: Vector3 = network.lots[0].pos
+	var carry: Dictionary = source.hopper.duplicate()
+	network.step(.2,build.pieces,[source])
+	var standard := origin_pos.distance_to(network.lots[0].pos)
+	network.restore(snapshot)
+	source.hopper = carry
+	var previous: Dictionary = state.serialize()
+	var trained := previous.duplicate(true)
+	trained.research = {"freight_network":true,"belt_bearings":true}
+	state.restore(trained)
+	network.step(.2,build.pieces,[source])
+	var bearing := origin_pos.distance_to(network.lots[0].pos)
+	check.call(bearing>standard*1.2 and network.lots.size()==1 and source.hopper==carry,"Precision belt bearings move a real ore parcel farther before the next dispatch")
+	state.restore(previous)
+	network.step(8.0,build.pieces,[source])
+	check.call(stock.get_meta("freight").get("iron",0)==3 and network.lots.is_empty(),"restoring the original drive still delivers every test parcel")
+
+static func _manual_feed(build, state, check: Callable) -> void:
+	var network = build.network
+	var origin := Vector3(0,280,0)
+	var intake := put(build,"inlet",origin)
+	var belt := put(build,"belt",origin+Vector3.FORWARD*2.8)
+	var filter := put(build,"filter",origin+Vector3.FORWARD*5.6)
+	var stock := put(build,"depot",origin+Vector3.FORWARD*8.4)
+	filter.set_meta("filter","iron")
+	stock.get_meta("deposited")["stone"] = network.capacity()-3
+	state.cargo = {"iron":20,"stone":4}
+	var credit: int = state.metric("freight_units")
+	var xp: int = state.xp
+	var loaded: int = network.load_backpack(intake,build.pieces)
+	check.call(loaded==3 and state.cargo=={"iron":17,"stone":4} and network.free_space(stock)==0,"manual intake accepts only filtered ore with real destination space and leaves the remainder in the backpack")
+	network.step(.5,build.pieces,[])
+	check.call(network.lots.size()==1 and network.lots[0].assayed and network.waiting_at(intake.get_meta("site"))==2,"hand-mined ore enters the visible conveyor at the actual line rate")
+	var transfer: Dictionary = network.serialize()
+	network.restore(transfer)
+	network.step(0,build.pieces,[])
+	check.call(network.serialize()==transfer and network.free_space(stock)==0,"an in-flight and two queued backpack units retain identity and reservations after loading")
+	network.step(8.0,build.pieces,[])
+	check.call(stock.get_meta("deposited").get("iron",0)==3 and stock.get_meta("freight").is_empty() and state.metric("freight_units")==credit and state.xp==xp,"hand-mined ore arrives in the assayed storage compartment and earns zero duplicate rewards")
+	stock.get_meta("deposited").erase("stone")
+	build.storage_transfer(stock,state,false)
+	check.call(state.cargo=={"iron":20,"stone":4} and state.xp==xp,"withdrawing the delivered hand-mined ore restores the original personal stack with no extra XP")
+
+	loaded = network.load_backpack(intake,build.pieces)
+	check.call(loaded==16 and network.waiting_at(intake.get_meta("site"))==16 and state.cargo.iron==4,"an intake has a 16-unit manual buffer even when more stockpile space is available")
+	network.step(.5,build.pieces,[])
+	build.reclaim(belt)
+	network.step(0,build.pieces,[])
+	var recovered: int = network.recover_salvage(0)
+	check.call(recovered==16 and state.cargo.iron==20 and state.xp==xp and network.lots.is_empty() and network.free_space(stock)==network.capacity(),"a broken manual route returns every queued and traveling assayed unit through local recovery")
+	belt = put(build,"belt",origin+Vector3.FORWARD*2.8)
+	state.cargo = {"iron":4}
+	network.load_backpack(intake,build.pieces)
+	var bore := {"pos":origin+Vector3.LEFT,"body":0,"hopper":{"iron":2}}
+	var second := {"pos":origin+Vector3.RIGHT,"body":0,"hopper":{"iron":2}}
+	network.step(1.0,build.pieces,[bore,second])
+	var hand_count := 0
+	for lot in network.lots:
+		if lot.assayed: hand_count += 1
+	check.call(network.lots.size()==2 and hand_count==1,"a full manual feeder and a working bore share a conveyor without starving either source")
+	network.step(1.0,build.pieces,[bore,second])
+	check.call(bore.hopper.get("iron")==1 and second.hopper.get("iron")==1,"a constantly loaded manual feeder gives each of two real bores its turn")
+	network.step(11.0,build.pieces,[bore,second])
+	check.call(stock.get_meta("freight").get("iron",0)==4 and stock.get_meta("deposited").get("iron",0)==4 and state.metric("freight_units")==credit+4,"only the four true bore exports count towards contracts on a mixed-input conveyor")
+	build._remove_piece(stock)
+	var loose: Dictionary = network.serialize().salvage
+	check.call(loose.get(0,{}).get("fresh",{}).get("iron",0)==4 and loose.get(0,{}).get("assayed",{}).get("iron",0)==4,"a lost stockpile preserves distinct assayed and unassayed stacks for recovery")
+	var xp_before: int = state.xp
+	var returned: int = network.recover_salvage(0)
+	check.call(returned==8 and state.xp==xp_before+4 and state.metric("freight_units")==credit+4,"recovering a fallen stockpile grants XP only on the four previously unassayed ore units")

@@ -58,9 +58,18 @@ func open(game, part: StaticBody3D) -> bool:
 	var ui = game.ui
 	var page := _page(game,Plans.label(kind),Plans.RECIPES[kind].desc)
 	var list := _list(ui,page)
+	var displays := {}
 	if kind in Plans.LINKS:
-		ui._txt(list,part.get_meta("status","Scanning connections…"),18,ui.MINT,true,true)
+		displays.status = ui._txt(list,"",18,ui.MINT,true,true)
+		var drive: float = game.outposts.network.rate()
+		ui._txt(list,"Line capacity %.0f ore/s · conveyor speed %.1f m/s" % [2*drive,2.8*drive*maxf(1.0,game.economy.stat("freight_velocity"))],16,ui.MUTED,false,true)
+		if kind in ["inlet","depot"]:
+			displays.recover = ui._cmd(list,"Recover loose freight","recover_freight","",true)
 	match kind:
+		"inlet":
+			displays.hopper = ui._txt(list,"",17,ui.TEXT,true)
+			ui._txt(list,"Loads your highest-value accepted ore first. Backpack and bore ore share the belt. Anything the filter or stockpile cannot accept stays in your backpack.",16,ui.MUTED,false,true)
+			ui._cmd(list,"Load backpack onto belt","feed_backpack","",true)
 		"teleporter":
 			var destinations: Array = game.outposts.destinations(part)
 			if destinations.is_empty(): ui._txt(list,"Visit another world by shuttle and build a second phase pad.",18,ui.TEXT,false,true)
@@ -72,11 +81,8 @@ func open(game, part: StaticBody3D) -> bool:
 			ui._cmd(list,"Accept all minerals","set_filter","",part.get_meta("filter")=="")
 			for ore in Catalog.ORES: ui._cmd(list,Catalog.ORES[ore].name,"set_filter",ore,part.get_meta("filter")==ore,true)
 		"depot":
-			var stock := PackedStringArray()
-			for ore in Catalog.ORES:
-				var n := int(part.get_meta("freight").get(ore,0))+int(part.get_meta("deposited").get(ore,0))
-				if n > 0: stock.append("%s ×%d" % [Catalog.ORES[ore].name,n])
-			ui._txt(list,"%d of %d units · %s" % [game.outposts.network.capacity()-game.outposts.network.free_space(part),game.outposts.network.capacity()," / ".join(stock) if not stock.is_empty() else "Empty"],18,ui.TEXT,false,true)
+			displays.stored = ui._txt(list,"",18,ui.TEXT,false,true)
+			displays.minerals = ui._txt(list,"",16,ui.MUTED,false,true)
 			ui._cmd(list,"Collect ore","stock_move","take",true)
 			ui._cmd(list,"Deposit backpack","stock_move","deposit")
 		"workbench":
@@ -91,8 +97,38 @@ func open(game, part: StaticBody3D) -> bool:
 				ui._txt(list,row.detail,14,ui.MUTED,false,true)
 				ui._rule(list)
 		_:
-			ui._txt(list,"Place segments within 3.5 m. Face arrows toward a collection unit, then attach a stockpile. A junction turns a line.",16,ui.TEXT,false,true)
+			ui._txt(list,"Place the intake within 3.5 m of a bore. Snap the next belt to its output and the stockpile to the end. A splitter alternates between open branches.",16,ui.TEXT,false,true)
+	if not displays.is_empty():
+		_refresh_readouts(game,target_id,displays)
+		var timer := Timer.new()
+		timer.wait_time = .3
+		list.add_child(timer)
+		timer.timeout.connect(_refresh_readouts.bind(game,target_id,displays))
+		timer.start()
 	return true
+
+func _refresh_readouts(game, id: int, displays: Dictionary) -> void:
+	var part := game.outposts.sites.get(id) as StaticBody3D
+	if not is_instance_valid(part):
+		displays.status.text = "Installation removed"
+		if displays.has("recover"): displays.recover.hide()
+		return
+	var network = game.outposts.network
+	displays.status.text = part.get_meta("status","Scanning connections…")
+	if displays.has("recover"):
+		var recoverable: int = network.salvage_count(part.get_meta("home_body"))
+		displays.recover.visible = recoverable > 0
+		displays.recover.text = "Recover loose freight · %d units" % recoverable
+	if displays.has("hopper"):
+		displays.hopper.text = "%d / %d units in the loading hopper" % [network.waiting_at(id),network.INTAKE_CAPACITY]
+	if displays.has("stored"):
+		displays.stored.text = "%d stored · %d incoming · %d capacity" % [network.stored(part),network.reserved.get(id,0),network.capacity()]
+		var goods := PackedStringArray()
+		for ore in Catalog.ORES:
+			var n := int(part.get_meta("freight").get(ore,0))+int(part.get_meta("deposited").get(ore,0))
+			if n > 0: goods.append("%s ×%d" % [Catalog.ORES[ore].name,n])
+		displays.minerals.text = " / ".join(goods)
+		displays.minerals.visible = not goods.is_empty()
 
 func _depots(game, bench: StaticBody3D) -> Array:
 	var depots := []
@@ -154,7 +190,7 @@ func command(game, action: String, arg: String) -> bool:
 				game.slot = game.SLOTS.find(arg)
 				game.turns = 0
 				game._play()
-		"stock_move","set_filter","charge_suit","pad_jump","field_craft":
+		"stock_move","set_filter","charge_suit","pad_jump","field_craft","recover_freight","feed_backpack":
 			var part := _target(game)
 			if not part:
 				game._play()
@@ -164,8 +200,15 @@ func command(game, action: String, arg: String) -> bool:
 			var result := ""
 			if action == "stock_move" and kind == "depot":
 				result = game.outposts.storage_transfer(part,game.economy,arg=="deposit")
+			elif action == "feed_backpack" and kind == "inlet":
+				var loaded: int = game.outposts.network.load_backpack(part,game.outposts.pieces)
+				result = "%d backpack units queued for delivery" % loaded if loaded else "Nothing loaded. Check backpack ore, belt direction, filter and free storage."
+			elif action == "recover_freight" and kind in ["inlet","depot"]:
+				var taken: int = game.outposts.network.recover_salvage(part.get_meta("home_body"))
+				result = "Recovered %d units" % taken if taken > 0 else "Backpack full or recovery bin empty"
 			elif action == "set_filter" and kind == "filter" and (arg=="" or Catalog.ORES.has(arg)):
 				part.set_meta("filter",arg)
+				game.outposts.network.dirty = true
 				result = "Filter set"
 			elif action == "charge_suit" and kind == "charger":
 				game.pilot.fuel = 100

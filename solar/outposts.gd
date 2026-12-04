@@ -2,6 +2,8 @@ extends Node3D
 ## Pieces use a radial frame. A floor supplies the common grid for its walls and neighbours.
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
+const BeltSnap = preload("res://solar/industry/belt_snap.gd")
+const BeltPreview = preload("res://solar/industry/belt_preview.gd")
 const Freight = preload("res://solar/industry/freight.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 const KITS := Plans.KITS
@@ -17,6 +19,7 @@ var checked_mass := {}
 var online: StandardMaterial3D
 var standby: StandardMaterial3D
 var warning: StandardMaterial3D
+var belt_preview := BeltPreview.new()
 var guide_arrow: MeshInstance3D
 var preview: MeshInstance3D
 var steel: StandardMaterial3D
@@ -39,6 +42,9 @@ func _ready() -> void:
 	network.online = online
 	network.standby = standby
 	network.busy = warning
+	var freight_display := preload("res://solar/industry/freight_display.gd").new()
+	freight_display.network = network
+	add_child(freight_display)
 	preview = MeshInstance3D.new()
 	var ghost := _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -55,6 +61,8 @@ func _ready() -> void:
 	guide_arrow.mesh = arrow_mesh
 	preview.add_child(guide_arrow)
 	guide_arrow.rotation.x = -PI/2
+	add_child(belt_preview)
+	belt_preview.setup()
 
 func _material(tint: Color, metal: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -66,6 +74,9 @@ func _material(tint: Color, metal: float) -> StandardMaterial3D:
 func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, turns: int, deck_up := Vector3.ZERO) -> Dictionary:
 	if kind not in KITS or hit.is_empty():
 		return {}
+	if kind in Plans.LINKS:
+		var snap: Variant = BeltSnap.layout(self, kind, hit, center, turns, deck_up)
+		if snap is Dictionary: return snap
 	var point: Vector3 = hit.position
 	var normal := (point - center).normalized() if deck_up.is_zero_approx() else deck_up
 	var direction := heading.slide(normal)
@@ -132,11 +143,18 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 		if forward.length_squared() < .01: return {}
 		axes = Basis.looking_at(forward.normalized(),radial)
 	if kind == "teleporter" and body_id < 0: return {}
-	return {"kind":kind,"pose":Transform3D(axes.orthonormalized(),point),"body":body_id,
-		"parent":parent_id,"anchored":parent_id == 0 and body_id >= 0}
+	var pose := Transform3D(axes.orthonormalized(), point)
+	var plan := {"kind":kind,"pose":pose,"body":body_id,"parent":parent_id,"anchored":parent_id == 0 and body_id >= 0}
+	if kind in Plans.LINKS:
+		if not BeltSnap.footprint_free(pieces, kind, pose, body_id, parent_id): return {}
+		plan.port_version = 1
+	return plan
 
 func show_preview(plan: Dictionary) -> void:
-	preview.visible = not plan.is_empty()
+	var belt: bool = not plan.is_empty() and plan.get("kind", "") in Plans.LINKS
+	belt_preview.visible = belt
+	preview.visible = not plan.is_empty() and not belt
+	if belt: belt_preview.update_shape(self, plan)
 	if not preview.visible: return
 	var size := Fittings.dimensions(plan.kind)
 	(preview.mesh as BoxMesh).size = size
@@ -153,6 +171,10 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	sites[id] = body
 	network.dirty = true
 	body.set_meta("kit", kind)
+	if kind in Plans.LINKS and plan.get("port_version", 0) == 1:
+		body.set_meta("port_version", 1)
+	if kind == "belt" and int(plan.get("bend", 0)) in [-1, 1]:
+		body.set_meta("bend", int(plan.bend))
 	body.set_meta("site",id)
 	body.set_meta("parent",int(plan.get("parent",0)))
 	body.set_meta("anchored",bool(plan.get("anchored",false)))
@@ -253,6 +275,7 @@ func _stock(raw: Variant) -> Dictionary:
 	return result
 
 func _remove_piece(part: StaticBody3D) -> void:
+	if part.get_meta("kit") == "depot": network.salvage_depot(part)
 	sites.erase(part.get_meta("site"))
 	pieces.erase(part)
 	part.collision_layer = 0
@@ -308,7 +331,7 @@ func serialize() -> Array:
 	for p in pieces:
 		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
 			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
-		for key in ["freight","deposited","filter"]:
+		for key in ["freight","deposited","filter","port_version","bend"]:
 			if p.has_meta(key):
 				var value: Variant = p.get_meta(key)
 				record[key] = value.duplicate() if value is Dictionary else value
@@ -324,8 +347,13 @@ func restore(data: Array) -> void:
 	checked_mass.clear()
 	next_site = 1
 	network.dirty = true
-	for p in data:
-		if p is Dictionary and p.get("kind") in KITS and p.get("pose") is Transform3D and p.pose.is_finite():
+	for record in data:
+		if not record is Dictionary: continue
+		var p: Dictionary = record
+		if p.get("kind") == "pipe":
+			p = p.duplicate()
+			p.kind = "belt"
+		if p.get("kind") in KITS and p.get("pose") is Transform3D and p.pose.is_finite():
 			var home := int(p.get("body",world.nearest_body(p.pose.origin)))
 			if home >= -1 and home < world.body_count() and (home < 0 or not world.is_fractured(home)):
 				place(p,bool(p.get("open",false)))
