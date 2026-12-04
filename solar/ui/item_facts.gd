@@ -11,7 +11,12 @@ const Extractor = preload("res://solar/economy/extractor.gd")
 ## Up to seven 1 m lattice samples fit inside one bore stroke (extractor.gd).
 const BORE_STROKE_UNITS := 7
 ## extractor.gd: the accumulator gains 0.22 strokes per second times bore efficiency.
+## A positive "bore_recharge" stat replaces this base when the catalog defines one.
 const BORE_CHARGE := 0.22
+## extractor.gd stops a bore after three empty strokes. A "bore_void_limit" stat replaces it.
+const BORE_VOID_LIMIT := 3
+## Ore moves along a belt at this speed times a "freight_velocity" stat, when one exists.
+const BELT_TRAVEL := 2.8
 ## freight.gd: per-second throughput of a belt, a pipe and every other fitting.
 const BELT_UNITS := 2
 const PIPE_UNITS := 5
@@ -65,8 +70,11 @@ const METRICS := {
 	"bore_rate": ["Sustained strokes per minute", "", 1, false],
 	"bore_ups": ["Bore output, full yield", "units/s", 2, false],
 	"bore_capacity": ["Bore hopper", "units", 0, false],
+	"bore_charge": ["Accumulator charge", "strokes/s", 2, false],
+	"bore_void_limit": ["Empty strokes before a bore stops", "", 0, false],
 	"bore_limit": ["Bores you can run", "", 0, false],
 	"belt": ["Belt throughput", "units/s", 0, false],
+	"travel": ["Ore travel speed on a belt", "m/s", 1, false],
 	"pipe": ["Pipe throughput", "units/s", 0, false],
 	"fitting": ["Intake and junction throughput", "units/s", 0, false],
 	"bores_per_belt": ["Bores one belt keeps up with", "", 0, false],
@@ -129,6 +137,7 @@ const ADVICE := {
 	"charge_bundle": ["Four charges from one batch, cheaper per charge than buying them.", "One batch gives 4 charges of {blast_radius} radius each."],
 	"extractor": ["An automatic bore. Select slot 7 and click clear rock at least 5 m from another bore. It cuts straight down while you work elsewhere.", "It strokes every {bore_interval}, or about {bore_rate} strokes a minute once its accumulator has drained, filling a hopper that holds {bore_capacity}. Right-click it to empty the hopper into cargo, or feed it into a line: bore → intake → belt → stockpile."],
 	"hovercraft": ["A surface vehicle with its own cutter. Press V on a planet to board, and cross broken ground without the jetpack.", "Starts at {hover_speed} with a {hover_radius} cutter and {hover_height} ride height. Hovercraft research raises each of these."],
+	"first_line": ["Everything for a first freight line in one batch. Deploy the bore, put the intake within 3.5 m of it and lay belts toward the stockpile.", "bore → intake → belt → belt → belt → belt → stockpile. Each belt carries {belt}, more than the {bore_ups} a bore cuts at full yield."],
 	"inlet": ["Starts a freight line. Place it within 3.5 m of a bore and point its arrow down the line.", "bore → intake → belt → belt → stockpile carries the hopper home. An intake passes up to {fitting}."],
 	"belt": ["Carries ore one grid bay toward its arrow. Everything feeding a belt shares its throughput.", "A bore produces up to {bore_ups}. One {belt} belt keeps up with {bores_per_belt} bore(s) at full yield. Feed a third bore into the same belt and the hoppers back up: add a second line or Belt overdrive."],
 	"junction": ["Turns a line or joins lines on any of its four sides.", "bore → intake → belt → junction → belt runs the line around a corner to a stockpile behind the bore."],
@@ -207,10 +216,16 @@ static func metrics(eco) -> Dictionary:
 	out.bore_interval = eco.stat("bore_interval")
 	out.bore_output = float(maxi(1, int(eco.stat("bore_output"))))
 	var timed: float = 60.0 / maxf(0.1, out.bore_interval) * out.bore_output
-	var charged: float = 60.0 * BORE_CHARGE * maxf(1.0, eco.stat("bore_efficiency"))
+	# Until the catalog defines these stats they read as 0, and the extractor constants apply.
+	var base_charge: float = eco.stat("bore_recharge") if eco.stat("bore_recharge") > 0.0 else BORE_CHARGE
+	out.bore_charge = base_charge * maxf(1.0, eco.stat("bore_efficiency"))
+	var charged: float = 60.0 * out.bore_charge
 	out.bore_rate = minf(timed, charged)
 	out.bore_ups = out.bore_rate * BORE_STROKE_UNITS / 60.0
 	out.bore_capacity = eco.stat("bore_capacity")
+	out.bore_void_limit = eco.stat("bore_void_limit") if eco.stat("bore_void_limit") > 0.0 else float(BORE_VOID_LIMIT)
+	if eco.stat("freight_velocity") > 0.0:
+		out.travel = BELT_TRAVEL * eco.stat("freight_velocity")
 	out.bore_limit = float(bore_limit(eco))
 	var rate: float = maxf(1.0, eco.stat("freight_rate"))
 	out.belt = float(maxi(1, int(rate * BELT_UNITS)))
@@ -218,13 +233,44 @@ static func metrics(eco) -> Dictionary:
 	out.fitting = float(maxi(1, int(rate * FITTING_UNITS)))
 	out.bores_per_belt = float(maxi(1, floori(out.belt / maxf(0.01, out.bore_ups))))
 	out.storage = float(maxi(1, roundi(eco.stat("storage_capacity"))))
+	# Any other stat in the catalog still appears, under its own name, so a new
+	# bonus is never invisible in the inspector.
+	for key in raw_stats():
+		out["stat:" + key] = eco.stat(key)
 	return out
+
+## Raw stat keys that the metrics above already present in player terms.
+const COVERED := ["radius", "reach", "cooldown", "penetration", "tool_capacity", "tool_recharge", "tool_efficiency", "recovery",
+	"cargo_capacity", "vehicle_capacity", "sale_bonus", "walk_speed", "sprint_bonus", "jump_bonus", "jet_efficiency",
+	"jet_speed", "jet_turn", "jet_brake", "jet_stability", "jet_vector", "jet_hover", "jet_force", "jet_capacity",
+	"jet_recharge", "ship_speed", "ship_brake", "hover_speed", "hover_height", "hover_accel", "hover_radius",
+	"hover_reach", "hover_cycle", "blast_radius", "blast_depth", "blast_stages", "bore_interval", "bore_output",
+	"bore_efficiency", "bore_capacity", "bore_recharge", "bore_void_limit", "freight_rate", "freight_velocity",
+	"storage_capacity", "stack_bonus", "compression"]
+
+## Every stat named by BASE_STATS or a bonus anywhere in the catalog, minus COVERED.
+static func raw_stats() -> Array:
+	var keys := {}
+	for key in Catalog.BASE_STATS:
+		keys[key] = true
+	for table in [Catalog.RESEARCH, Catalog.RECIPES, Catalog.TOOLS, Catalog.CONTRACTS]:
+		for id in table:
+			for key in table[id].get("bonus", {}):
+				keys[key] = true
+	var result: Array = []
+	for key in keys:
+		if not key in COVERED:
+			result.append(key)
+	result.sort()
+	return result
 
 ## Mirrors Extractor.max_rigs(), which needs a live scene node.
 static func bore_limit(eco) -> int:
 	return Extractor.MAX_RIGS + (6 if eco.installed("freight_network") else 0) + (12 if eco.installed("sortation") else 0)
 
 static func format(key: String, value: float) -> String:
+	if key.begins_with("stat:"):
+		return String.num(value, 2)
 	var spec: Array = METRICS.get(key, ["", "", 2, false])
 	var unit: String = spec[1]
 	if unit == "flag":
@@ -243,21 +289,26 @@ static func format(key: String, value: float) -> String:
 ## Rows of [label, current, next, improved] for keys whose value differs, or all keys when forced.
 static func compare(before: Dictionary, after: Dictionary, keys: Array, include_same := false) -> Array:
 	var rows: Array = []
-	for key in keys if not keys.is_empty() else METRICS.keys():
-		if not METRICS.has(key) or not before.has(key):
+	var order: Array = keys if not keys.is_empty() else METRICS.keys() + raw_stats().map(func(k): return "stat:" + k)
+	for key in order:
+		var generic: bool = key.begins_with("stat:")
+		if not (METRICS.has(key) or generic) or not before.has(key) or not after.has(key):
 			continue
 		var a: float = before[key]
 		var b: float = after[key]
 		var same := absf(a - b) < 0.0005
 		if same and not include_same:
 			continue
-		var lower: bool = METRICS[key][3]
-		rows.append({"key": key, "label": METRICS[key][0], "now": format(key, a), "next": format(key, b), "same": same, "better": (b < a) == lower if not same else false})
+		var lower: bool = false if generic else METRICS[key][3]
+		var label: String = key.trim_prefix("stat:").capitalize() if generic else METRICS[key][0]
+		rows.append({"key": key, "label": label, "now": format(key, a), "next": format(key, b), "same": same, "better": (b < a) == lower if not same else false})
 	return rows
 
 static func _tokens(before: Dictionary, after: Dictionary) -> Dictionary:
 	var vals := {}
 	for key in after:
+		if not before.has(key):
+			continue
 		var spec_key: String = key if METRICS.has(key) else ""
 		vals[key] = format(spec_key, after[key]) if spec_key != "" else _plain(key, float(after[key]))
 		vals["now_" + key] = format(spec_key, before[key]) if spec_key != "" else _plain(key, float(before[key]))
@@ -362,6 +413,9 @@ const KEY_USE := [
 	["bore_interval", "Applies to every automatic bore, including ones already deployed."],
 	["bore_capacity", "Applies to every automatic bore, including ones already deployed."],
 	["belt", "Applies to every freight line you have built."],
+	["travel", "Applies to every freight line you have built."],
+	["bore_charge", "Applies to every automatic bore, including ones already deployed."],
+	["bore_void_limit", "Applies to every automatic bore, including ones already deployed."],
 	["storage", "Applies to every stockpile you have built."],
 	["cargo", "Applies the moment it is installed. More room means fewer trips to sell."],
 ]
@@ -383,6 +437,10 @@ static func change_example(before: Dictionary, after: Dictionary, title: String)
 		return "Belt {now_belt} → {belt}. One belt now keeps up with {bores_per_belt} bore(s) instead of {now_bores_per_belt} before the hoppers back up.".format(vals)
 	if _changed(before, after, "storage"):
 		return "Every stockpile holds {now_storage} → {storage}, so a line runs longer before a full stockpile stops it.".format(vals)
+	if _changed(before, after, "travel"):
+		return "Ore moves along a belt at {now_travel} → {travel}, so it reaches a distant stockpile sooner. Each belt still carries {belt}.".format(vals)
+	if _changed(before, after, "bore_void_limit"):
+		return "A bore that breaks into a cave keeps cutting for {now_bore_void_limit} → {bore_void_limit} empty strokes before it stops, so it can bore through to the rock below.".format(vals)
 	if _changed(before, after, "bore_rate"):
 		return "Sustained strokes per minute {now_bore_rate} → {bore_rate}: up to {now_bore_ups} → {bore_ups} of ore from each bore.".format(vals)
 	if _changed(before, after, "bore_interval") or _changed(before, after, "bore_output"):
@@ -425,18 +483,27 @@ static func _recipe(eco, id: String) -> Dictionary:
 			facts.compare_label = "Equipped %s → %s" % [eco.tool_name(), rec.name]
 	if id == "hovercraft":
 		keys = ["hover_speed", "hover_height", "hover_accel", "hover_radius", "hover_reach", "hover_cycle"]
+	elif outputs(id).has("extractor") and outputs(id).size() > 1:
+		keys = BORE_METRICS + LINE_METRICS
 	elif id == "extractor":
 		keys = BORE_METRICS
-	elif Catalog.RECIPES.has(id) and rec.get("group", "") == "Industry" and id in ["inlet", "belt", "junction", "splitter", "merger", "outlet", "depot", "pipe", "filter", "collector"]:
+	elif rec.get("group", "") == "Industry" and _carries_freight(id):
 		keys = LINE_METRICS
 	var forced: bool = not keys.is_empty() and (not rec.get("equipment", false) or id == "hovercraft")
 	facts.stats = compare(before, after, keys, forced or Catalog.TOOLS.has(id))
 	if not rec.get("equipment", false):
-		var product: String = rec.get("product", id)
-		var held := int(eco.items.get(product, 0))
-		facts.stats.push_front({"key": "stock", "label": "Kits on hand", "now": str(held), "next": str(held + int(rec.get("count", 1))), "same": false, "better": true})
-	var advice := _advice(id if ADVICE.has(id) else str(rec.get("product", id)), before, after)
+		var made := outputs(id)
+		var index := 0
+		for product in made:
+			var held := int(eco.items.get(product, 0))
+			var name := "Kits on hand" if made.size() == 1 else "%s on hand" % Catalog.RECIPES.get(product, {"name": str(product).capitalize()}).name
+			facts.stats.insert(index, {"key": "stock", "label": name, "now": str(held), "next": str(held + int(made[product])), "same": false, "better": true})
+			index += 1
+	var made_ids: Array = outputs(id).keys()
+	var advice := _advice(id if ADVICE.has(id) or made_ids.size() != 1 else str(made_ids[0]), before, after)
 	var keyed := _key_use(facts.stats)
+	if made_ids.size() > 1 and advice[0] == "":
+		advice = ["A set of kits from one batch: %s. Press B to place each one." % _bundle_text(outputs(id)), "Fabricate it once and the whole set is in your kit locker, ready to place."]
 	facts.use = advice[0] if advice[0] != "" else (keyed if keyed != "" else str(GROUP_USE.get(group, GROUP_USE.Equipment)))
 	facts.example = advice[1] if advice[1] != "" else change_example(before, after, facts.title)
 	if group == "Components":
@@ -466,6 +533,31 @@ static func _recipe(eco, id: String) -> Dictionary:
 	if needs != "":
 		facts.requires.append(("✓ " if eco._equipment.has(needs) else "Fabricate ") + str(Catalog.RECIPES[needs].name))
 	return facts
+
+## What one batch of a recipe adds to the kit locker. Recipes may name a single
+## product and count, or an "outputs" table of several kits.
+static func outputs(id: String) -> Dictionary:
+	var rec: Dictionary = Catalog.RECIPES.get(id, {})
+	if rec.get("outputs") is Dictionary and not rec.outputs.is_empty():
+		var made := {}
+		for product in rec.outputs:
+			made[str(product)] = maxi(1, int(rec.outputs[product]))
+		return made
+	return {str(rec.get("product", id)): maxi(1, int(rec.get("count", 1)))}
+
+const FREIGHT_KITS := ["inlet", "belt", "junction", "splitter", "merger", "outlet", "depot", "pipe", "filter", "collector"]
+
+static func _carries_freight(id: String) -> bool:
+	for product in outputs(id):
+		if product in FREIGHT_KITS:
+			return true
+	return false
+
+static func _bundle_text(made: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for product in made:
+		parts.append("%d × %s" % [int(made[product]), Catalog.RECIPES.get(product, {"name": str(product).capitalize()}).name])
+	return ", ".join(parts)
 
 static func _group(id: String) -> String:
 	var rec: Dictionary = Catalog.RECIPES.get(id, {})
@@ -604,7 +696,9 @@ static func _stock(eco, item: String) -> Dictionary:
 		var ore_value := 0
 		for ore in rec.cost:
 			ore_value += int(rec.cost[ore]) * int(Catalog.ORES[ore].price)
-		var batch := maxi(1, int(rec.get("count", 1)))
+		var batch := 0
+		for product in outputs(item):
+			batch += int(outputs(item)[product])
 		facts.notes.append("Fabricating it instead costs ore worth about %d cr per unit at base prices." % roundi(float(ore_value) / batch))
 	if int(article.get("level", 1)) > 1:
 		facts.requires.append("Level %d (you are level %d)" % [int(article.level), eco.level])
