@@ -184,6 +184,40 @@ static func _open_pit(tree: SceneTree, check: Callable) -> void:
 		await tree.physics_frame
 	var start: int = world.bodies[0].remaining
 	rigs.set_active(true)
+	# Start in the short feed to the first uncut cell. Saving mid-travel
+	# must preserve both the physical tool position and its credit balance.
+	var before_head: Vector3 = site.cutter.global_position
+	var initial_rock := PackedVector3Array()
+	for cell in cells:
+		if world.bodies[0].solid_at(cell): initial_rock.append(cell)
+	var bounded := true
+	var contact := false
+	for frame in 1200:
+		var before_mass: int = world.bodies[0].remaining
+		rigs._physics_process(1.0/60)
+		var head: Vector3 = site.cutter.global_position
+		bounded = bounded and head.distance_to(before_head) <= 4.0/60+.001
+		before_head = head
+		if world.bodies[0].remaining < before_mass:
+			for cut_point in initial_rock:
+				if not world.bodies[0].solid_at(cut_point):
+					contact = head.distance_to(center+cut_point+cut_point.normalized()*1.15) < 4.0/60+.002
+					break
+			break
+	check.call(bounded and contact,"a pit cut changes terrain only on arrival and the head never jumps between samples")
+	var partial := rigs.serialize()
+	var terrain_mass: int = world.bodies[0].remaining
+	rigs.restore(partial)
+	site = rigs._sites[0]
+	check.call(site.cutter.global_position.is_equal_approx(before_head) and rigs.serialize() == partial,
+		"the pit cutter resumes at the saved physical position with its remaining motor contacts")
+	var old := partial.duplicate(true)
+	for key in ["head","spin","contacts","sweep_version"]: old[0].erase(key)
+	rigs.restore(old)
+	check.call(rigs._sites[0].step == 0 and world.bodies[0].remaining == terrain_mass and rigs._sites[0].hopper == partial[0].hopper,
+		"a PR 16 pit keeps its terrain and ore and rescans the old angular cursor for remaining rock")
+	rigs.restore(partial)
+	site = rigs._sites[0]
 	var mined := 0
 	var resumed := false
 	var held := false

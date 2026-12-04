@@ -14,6 +14,6 @@ static func expedition() -> Dictionary:
 			"research":{"pannier":true,"chutes":true,"freight_network":true,"sortation":true},
 			"items":{"extractor":1,"inlet":2,"belt":12,"depot":2,"filter":2,"splitter":2,"merger":1,"junction":2}},
 		"structures": Layout.PIECES.duplicate(true),
-		"extractors": [{"pos":Layout.BORE_POSITION,"body":Layout.BODY,"depth":0.65,"timer":0.35,"hopper":{}}],
+		"extractors": [{"pos":Layout.BORE_POSITION,"body":Layout.BODY,"depth":0.65,"route":3,"width":8.0,"sweep_version":1,"timer":0.35,"hopper":{}}],
 		"freight":{}, "slot_kind":"tool", "survey":false
 	}

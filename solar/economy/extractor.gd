@@ -58,34 +58,38 @@ func set_active(value: bool) -> void:
 static func route_for(turns: int) -> int:
 	return ROUTE_CYCLE[posmod(turns, ROUTE_CYCLE.size())]
 
-func deploy(pos: Vector3, body: int, route := 0) -> bool:
+# The preview and the click use the same ground probe and discharge frame.
+func deployment(pos: Vector3, body: int, route: int, front := Vector3.ZERO, attached: StaticBody3D = null) -> Dictionary:
 	if _world == null or not pos.is_finite() or body < 0 or body >= _world.body_count() or _world.is_fractured(body) or not _world.can_land(body):
-		return false
-	if _sites.size() >= max_rigs() or _economy.items.get("extractor", 0) < 1:
-		return false
-	var from_center: Vector3 = pos - _world.center_of(body)
-	if absf(from_center.length() - _world.radius_of(body)) > 3.5:
-		return false
+		return {}
+	if _sites.size() >= max_rigs(): return {}
+	var center: Vector3 = _world.center_of(body)
+	var up := pos.direction_to(center)*-1.0
+	var hit := _ray(pos+up*1.8,pos-up*2.4)
+	if hit.is_empty() or hit.collider.get_meta("solar_body",-1) != body or hit.normal.dot(up) < .35: return {}
+	var foot: Vector3 = hit.position
+	if absf(foot.distance_to(center)-_world.radius_of(body)) > 3.5: return {}
+	var frame := _frame(foot,body,front)
+	var planned := _pit_center_for(foot,body,pit_width(),front)
 	for site in _sites:
-		if site.pos.distance_squared_to(pos) < SEPARATION * SEPARATION:
-			return false
-		# A rig never stands in another bore's pit, and a new pit never
-		# undercuts an existing rig.
-		if site.route == PIT and _pit_center(site).distance_to(pos) < float(site.width) + 2.0:
-			return false
-	var up := from_center.normalized()
-	if route == PIT:
-		var planned := _pit_center_for(pos, body, pit_width())
-		for site in _sites:
-			if site.pos.distance_to(planned) < pit_width() + 2.0:
-				return false
-	var hit := _ray(pos + up*0.9, pos - up*0.8)
-	if hit.is_empty() or hit.collider.get_meta("solar_body", -1) != body or hit.normal.dot(up) < 0.48:
-		return false
-	if not _economy.consume("extractor"):
-		return false
-	_add_site(hit.position, body, 0.65, {}, 1.0, "", 0, 8.0, route, 0, pit_width())
+		if site.body != body: continue
+		if site.pos.distance_to(foot) < SEPARATION: return {}
+		if site.route == PIT and _pit_center(site).distance_to(foot) < float(site.width)+2.0: return {}
+		if route == PIT and site.pos.distance_to(planned) < pit_width()+2.0: return {}
+	if outposts and not outposts.BeltSnap.footprint_free(outposts.pieces,"extractor",frame,body,0,0,attached): return {}
+	return {"kind":"extractor","pose":frame,"body":body,"route":route,"front":front,"pit_center":planned,"pit_width":pit_width()}
+
+func deploy(pos: Vector3, body: int, route := 0, front := Vector3.ZERO, attached: StaticBody3D = null) -> bool:
+	var plan := deployment(pos,body,route,front,attached)
+	if plan.is_empty() or not _economy.consume("extractor"): return false
+	_add_site(plan.pose.origin,body,.65,{},1.0,"",0,8.0,route,0,pit_width(),-1,front)
 	return true
+
+func _frame(pos: Vector3, body: int, front: Vector3) -> Transform3D:
+	var up := (pos-Vector3(_world.center_of(body))).normalized()
+	var axis := (Vector3.BACK if front.is_zero_approx() else front).slide(up)
+	if axis.length_squared() < .01: axis = Vector3.RIGHT.slide(up)
+	return Transform3D(Basis.looking_at(axis.normalized(),up),pos)
 
 func pit_width() -> float:
 	return maxf(3.0, _economy.stat("bore_width"))
@@ -93,18 +97,14 @@ func pit_width() -> float:
 func max_rigs() -> int:
 	return MAX_RIGS + (6 if _economy.installed("freight_network") else 0) + (12 if _economy.installed("sortation") else 0)
 
-func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0, route := 0, step := 0, width := 8.0, deferred := -1) -> void:
+func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0, route := 0, step := 0, width := 8.0, deferred := -1, front := Vector3.ZERO) -> void:
 	var rig := StaticBody3D.new()
 	rig.name = "AutomaticBore"
 	rig.set_meta("solar_bore", true)
 	rig.collision_layer = 1
 	rig.collision_mask = 0
 	add_child(rig)
-	var up := (pos - Vector3(_world.center_of(body))).normalized()
-	var front := Vector3.BACK.slide(up)
-	if front.length_squared() < 0.01:
-		front = Vector3.RIGHT.slide(up)
-	rig.global_transform = Transform3D(Basis.looking_at(front.normalized(), up), pos)
+	rig.global_transform = _frame(pos,body,front)
 	var collider := CollisionShape3D.new()
 	var hull := CylinderShape3D.new()
 	hull.radius = 0.70
@@ -114,7 +114,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	rig.add_child(collider)
 	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
-		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1, "route":clampi(route,0,PIT),
+		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1,"front":front, "route":clampi(route,0,PIT),
 		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred)}
 	if site.route == PIT:
 		_add_cutter(site)
@@ -208,11 +208,15 @@ func _physics_process(delta: float) -> void:
 	if outposts:
 		outposts.network.step(delta,outposts.pieces,_sites)
 	for site in _sites:
-		if site.has("cutter"): _move_cutter(site, delta)
+
 		site.power = minf(8.0, float(site.power) + delta * _economy.stat("bore_recharge") * maxf(1.0,_economy.stat("bore_efficiency")))
 		if site.route != PIT and site.stop == "Open cavity reached" and site.skips < int(_economy.stat("bore_void_limit")):
 			site.stop = ""
 		_status(site)
+		if site.route == PIT:
+			_advance_pit(site, delta)
+			_pose_cutter(site)
+			continue
 		if not site.stop.is_empty() or _count(site.hopper) >= _capacity():
 			continue
 		var interval: float = _economy.stat("bore_interval")
@@ -223,10 +227,6 @@ func _physics_process(delta: float) -> void:
 			site.timer = interval
 			for pass_index in maxi(1,int(_economy.stat("bore_output"))):
 				if site.power < 1.0 or not site.stop.is_empty() or _count(site.hopper) >= _capacity(): break
-				if site.route == PIT:
-					if not _pit_stroke(site): break
-					site.power -= 1.0
-					continue
 				site.power -= 1.0
 				_stroke(site)
 
@@ -284,12 +284,11 @@ func _stroke(site: Dictionary) -> void:
 
 # --- Open pit -------------------------------------------------------------
 
-func _pit_center_for(pos: Vector3, body: int, width: float) -> Vector3:
+func _pit_center_for(pos: Vector3, body: int, width: float, heading := Vector3.ZERO) -> Vector3:
 	var center: Vector3 = _world.center_of(body)
-	var up := (pos - center).normalized()
-	var front := Vector3.BACK.slide(up)
-	if front.length_squared() < 0.01:
-		front = Vector3.RIGHT.slide(up)
+	var frame := _frame(pos,body,heading)
+	var up := frame.basis.y
+	var front := -frame.basis.z
 	# The rig faces the pit along its -Z axis. Its assay bin and intake are on
 	# +Z, so belts lead away from the excavation.
 	var behind := front.normalized()
@@ -299,7 +298,7 @@ func _pit_center_for(pos: Vector3, body: int, width: float) -> Vector3:
 	return center + up.rotated(axis, arc) * reach
 
 func _pit_center(site: Dictionary) -> Vector3:
-	return _pit_center_for(site.pos, site.body, site.width)
+	return _pit_center_for(site.pos, site.body, site.width, site.front)
 
 # Every lattice sample of the finished pit in planet-local coordinates, in
 # digging order: top layer first, each layer swept along the ramp. Only the
@@ -341,11 +340,20 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 					var lap := maxi(0, ceili(depth / RAMP_PITCH - turn))
 					var floor_depth := (turn + lap) * RAMP_PITCH
 					if lap > 0 and floor_depth - depth >= RAMP_HEADROOM: continue
-				rows.append([floori(depth), turn, cell])
-	rows.sort_custom(func(first, second): return first[0] < second[0] or (first[0] == second[0] and first[1] < second[1]))
+				# Sweep concentric benches, then start the next layer at the
+				# same edge. The angular seam is beside the previous lap.
+				var layer := floori(depth)
+				var ring := floori(rho / 1.25)
+				var band := ring if posmod(layer,2) == 0 else -ring
+				rows.append([layer,band,turn,cell])
+	rows.sort_custom(func(a,b):
+		if a[0] != b[0]: return a[0] < b[0]
+		if a[1] != b[1]: return a[1] < b[1]
+		if a[2] != b[2]: return a[2] < b[2]
+		return a[3] < b[3])
 	var cells := PackedVector3Array()
 	for row in rows:
-		cells.append(row[2])
+		cells.append(row[3])
 	site.cells = cells
 	return cells
 
@@ -360,53 +368,66 @@ func _cut_blocked(site: Dictionary, point: Vector3) -> bool:
 		if hit.collider.get_meta("solar_body", -1) != site.body: return true
 	return false
 
-# Cut up to PIT_SAMPLES solid samples along the plan. Air (caves, the player's
-# own digging, the pit's open side) is skipped without spending a charge, and
-# samples next to buildings, belts, other rigs or the player are left in place.
-func _pit_stroke(site: Dictionary) -> bool:
-	var body: int = site.body
-	if _world.is_fractured(body):
+# The head must physically reach a solid cell before the terrain or hopper
+# changes. A motor stroke pays for seven contacts, spread across its interval.
+func _advance_pit(site: Dictionary, delta: float) -> void:
+	if not site.stop.is_empty() or _count(site.hopper) >= _capacity(): return
+	if _world.is_fractured(site.body):
 		site.stop = "Core boundary reached"
-		return false
+		return
 	var cells := _pit_cells(site)
-	var terrain = _world.bodies[body]
-	var center: Vector3 = _world.center_of(body)
-	var room := _capacity() - _count(site.hopper)
-	var points := PackedVector3Array()
-	var scanned := 0
-	while site.step < cells.size() and points.size() < mini(PIT_SAMPLES, room) and scanned < PIT_SCAN:
-		var cell: Vector3 = cells[site.step]
-		site.step += 1
-		scanned += 1
-		if not terrain.solid_at(cell): continue
-		if _cut_blocked(site, center + cell):
-			# Remember the earliest skipped sample and come back for it.
-			if site.deferred < 0 or site.step - 1 < site.deferred: site.deferred = site.step - 1
+	var terrain = _world.bodies[site.body]
+	var center: Vector3 = _world.center_of(site.body)
+	var cadence: float = _economy.stat("bore_interval") / (PIT_SAMPLES * maxf(1.0,_economy.stat("bore_output")))
+	var speed := maxf(4.0,1.5 / cadence)
+	var head: MeshInstance3D = site.cutter
+	var left := delta
+	for scan in PIT_SCAN:
+		if left <= 0 or _count(site.hopper) >= _capacity(): return
+		if site.step >= cells.size():
+			if site.deferred >= 0:
+				site.step = site.deferred
+				site.deferred = -1
+				site.stop = PIT_BLOCKED
+			else:
+				site.stop = "Open pit complete"
+			return
+		var cell := cells[int(site.step)]
+		if not terrain.solid_at(cell):
+			site.step += 1
 			continue
-		points.append(center + cell)
-	if site.step >= cells.size() and points.is_empty():
-		if site.deferred >= 0:
-			# Something still stands in the pit. Retry from the first skipped
-			# sample once it moves.
-			site.step = site.deferred
-			site.deferred = -1
-			site.stop = PIT_BLOCKED
-		else:
-			site.stop = "Open pit complete"
-		_status(site)
-		return false
-	if points.is_empty(): return false
-	var obtained: Dictionary = _world.mine_stroke(body, points, 0.76, {})
-	var focus := Vector3.ZERO
-	for p in points: focus += p
-	site.target = focus / points.size()
-	if not obtained.is_empty():
-		_economy.record_excavation(body, _world.progress(body))
+		if site.contacts == 0 and site.power < 1.0: return
+		var point := center + cell
+		var aim := point + cell.normalized() * 1.15
+		var travel := head.global_position.distance_to(aim) / speed
+		var duration := maxf(travel,site.timer)
+		var elapsed := minf(left,duration)
+		# Use the whole motor interval for short feeds instead of arriving
+		# early and visibly stopping at every individual lattice sample.
+		if duration > 0:
+			head.global_position = head.global_position.lerp(aim,elapsed/duration)
+		site.spin = fmod(float(site.spin)+elapsed*9.0,TAU)
+		site.rotor.rotate_y(elapsed*4.0)
+		site.timer = maxf(0,site.timer-elapsed)
+		left -= elapsed
+		if head.global_position.distance_squared_to(aim) > .0001 or site.timer > .0001: return
+		site.step += 1
+		if _cut_blocked(site,point):
+			if site.deferred < 0: site.deferred = site.step-1
+			continue
+		var obtained: Dictionary = _world.mine(site.body,point,.76)
+		if obtained.is_empty(): continue
+		if site.contacts == 0:
+			site.power -= 1.0
+			site.contacts = PIT_SAMPLES
+		site.contacts -= 1
+		site.timer = cadence
+		_economy.record_excavation(site.body,_world.progress(site.body))
 		site.feed.cut(obtained)
-		for id in obtained:
-			site.hopper[id] = int(site.hopper.get(id, 0)) + int(obtained[id])
-	_status(site)
-	return true
+		site.dust.restart()
+		site.dust.emitting = true
+		for ore in obtained:
+			site.hopper[ore] = int(site.hopper.get(ore,0))+int(obtained[ore])
 
 func pit_progress(site: Dictionary) -> float:
 	var cells := _pit_cells(site)
@@ -431,30 +452,66 @@ func _add_cutter(site: Dictionary) -> void:
 	cable.material = _dark
 	line.mesh = cable
 	add_child(line)
+	# A telescoping jib follows the carriage above the lip. Its short drop
+	# line hangs over the cutter instead of passing through the hillside.
+	var boom := MeshInstance3D.new()
+	var tube := CylinderMesh.new()
+	tube.height = 1
+	tube.top_radius = .10
+	tube.bottom_radius = .14
+	tube.radial_segments = 8
+	tube.rings = 1
+	tube.material = _ochre
+	boom.mesh = tube
+	add_child(boom)
+	site.boom = boom
+	_cylinder(head,.25,.26,.07,Vector3.UP*.16,_running)
+	var dust := CPUParticles3D.new()
+	dust.one_shot = true
+	dust.emitting = false
+	dust.amount = 8
+	dust.lifetime = .36
+	dust.explosiveness = .9
+	dust.spread = 60
+	dust.initial_velocity_min = .7
+	dust.initial_velocity_max = 1.6
+	dust.scale_amount_min = .5
+	dust.gravity = Vector3.ZERO
+	var chip := BoxMesh.new()
+	chip.size = Vector3(.065,.055,.075)
+	chip.material = _ochre
+	dust.mesh = chip
+	head.add_child(dust)
+	dust.position.y = -.62
+	site.dust = dust
 	site.cutter = head
 	site.tether = line
-	site.target = site.rig.global_transform * Vector3(0, 0.5, -2.0)
-	head.global_position = site.target
+	site.contacts = 0
+	site.spin = 0.0
+	head.global_position = site.rig.global_transform * Vector3(0, 0.5, -2.0)
+	_pose_cutter(site)
 
-func _move_cutter(site: Dictionary, delta: float) -> void:
+func _pose_cutter(site: Dictionary) -> void:
 	var head: MeshInstance3D = site.cutter
-	var target: Vector3 = site.target
-	var up: Vector3 = (target - _world.center_of(site.body)).normalized()
-	var aim := target + up * 0.9
-	head.global_position = head.global_position.lerp(aim, clampf(delta * 2.5, 0.0, 1.0))
-	var running: bool = site.stop.is_empty() and _count(site.hopper) < _capacity()
-	var spin := Basis(Vector3.UP, fmod(Time.get_ticks_msec() * 0.009, TAU)) if running else Basis.IDENTITY
+	var up: Vector3 = (head.global_position - _world.center_of(site.body)).normalized()
+	var spin := Basis(Vector3.UP,site.spin)
 	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
 	head.global_basis = Basis(side, up, side.cross(up)).orthonormalized() * spin * Basis.from_scale(Vector3.ONE * 1.6)
 	var anchor: Vector3 = site.rig.global_transform * Vector3(0, 1.75, -0.3)
-	var span := head.global_position - anchor
-	var length := span.length()
-	var line: MeshInstance3D = site.tether
-	line.visible = length > 0.3
-	if not line.visible: return
-	var y := span / length
-	var x := y.cross(Vector3.UP if absf(y.y) < 0.95 else Vector3.RIGHT).normalized()
-	line.global_transform = Transform3D(Basis(x, y, x.cross(y)).orthonormalized() * Basis.from_scale(Vector3(1, length, 1)), anchor + span * 0.5)
+	var rig_up: Vector3 = site.rig.global_basis.y
+	var lift := maxf(1.0,(anchor-head.global_position).dot(rig_up)+1.4)
+	var pulley := head.global_position+rig_up*lift
+	_span(site.boom,anchor,pulley)
+	_span(site.tether,pulley,head.global_position)
+
+func _span(part: MeshInstance3D, start: Vector3, finish: Vector3) -> void:
+	var delta := finish-start
+	var length := delta.length()
+	part.visible = length > .1
+	if not part.visible: return
+	var y := delta/length
+	var x := y.cross(Vector3.UP if absf(y.y)<.95 else Vector3.RIGHT).normalized()
+	part.global_transform = Transform3D(Basis(x,y,x.cross(y)).orthonormalized().scaled_local(Vector3(1,length,1)),(start+finish)*.5)
 
 func interact(collider: Object) -> String:
 	for site in _sites:
@@ -486,6 +543,7 @@ func _remove(site: Dictionary) -> void:
 	if site.has("cutter"):
 		site.cutter.queue_free()
 		site.tether.queue_free()
+		site.boom.queue_free()
 	var rig: StaticBody3D = site.rig
 	rig.collision_layer = 0
 	rig.queue_free()
@@ -501,7 +559,9 @@ func serialize() -> Array:
 	for site in _sites:
 		data.append({"pos":site.pos, "body":site.body, "depth":site.depth, "hopper":site.hopper.duplicate(),
 			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power,"route":site.route,
-			"step":site.step, "width":site.width, "deferred":site.deferred})
+			"step":site.step, "width":site.width, "deferred":site.deferred,"front":site.front})
+		if site.route == PIT:
+			data[-1].merge({"sweep_version":1,"head":site.cutter.global_position,"contacts":site.contacts,"spin":site.spin})
 	return data
 
 func restore(data: Array) -> void:
@@ -526,4 +586,19 @@ func restore(data: Array) -> void:
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
 			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8), int(entry.get("route",0)),
-			int(entry.get("step",0)), float(entry.get("width",pit_width())), int(entry.get("deferred",-1)))
+			int(entry.get("step",0)), float(entry.get("width",pit_width())), int(entry.get("deferred",-1)), entry.get("front",Vector3.ZERO))
+		if int(entry.get("route",0)) == PIT:
+			var site := _sites.back() as Dictionary
+			if entry.get("sweep_version",0) != 1:
+				# The old cursor used a different cell order. Rescan the saved
+				# density field: previously mined rock is skipped for free.
+				site.step = 0
+				site.deferred = -1
+				if site.stop == "Open pit complete": site.step = _pit_cells(site).size()
+			else:
+				var head_pos: Variant = entry.get("head")
+				if head_pos is Vector3 and head_pos.is_finite() and head_pos.distance_to(pos) <= site.width*3+16:
+					site.cutter.global_position = head_pos
+				site.contacts = clampi(int(entry.get("contacts",0)),0,PIT_SAMPLES-1)
+				site.spin = float(entry.get("spin",0))
+				_pose_cutter(site)
