@@ -265,7 +265,7 @@ func _environment() -> void:
 	# Night Observatory lighting: a cool starlit fill, a pale sun and restrained bloom.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#a3a5e6")
-	env.ambient_light_energy = 0.46
+	env.ambient_light_energy = 0.42
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 4.4
@@ -282,7 +282,7 @@ func _environment() -> void:
 	env.ssao_light_affect = 0.18
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 0.96
+	env.adjustment_saturation = 1.02
 	env_node.environment = env
 	add_child(env_node)
 	var sun := DirectionalLight3D.new()
@@ -361,7 +361,7 @@ func _rock_material(tint: Color, rare: bool) -> StandardMaterial3D:
 	if rare:
 		mat.emission_enabled = true
 		mat.emission = tint.darkened(0.35)
-		mat.emission_energy_multiplier = 0.55
+		mat.emission_energy_multiplier = 0.45
 	return mat
 
 

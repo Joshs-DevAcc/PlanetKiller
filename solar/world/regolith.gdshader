@@ -143,6 +143,6 @@ void fragment() {
 	EMISSION = pigment*gemstone*fleck*0.15 + ore_lin*glint*seam*gemstone*1.6 + glow;
 	SPECULAR = 0.32 + 0.2*seam;
 	// Starlight rim: a faint silver-violet edge on silhouettes facing the light.
-	RIM = 0.22;
+	RIM = 0.12;
 	RIM_TINT = 0.55;
 }
