@@ -26,6 +26,10 @@ The pick’s tapered end reaches the reticle as the rock breaks. The grip stays 
 
 The copper outriggers and moving chuck identify the bore even when the hopper is empty. Chevron treads and an open-sided bend show where ore is headed. Each visible stone follows its actual shipment position. The receipt and stockpile fill follow deliveries. Installation lights distinguish movement, standby and a blocked line. The green placement outline joins the two sockets before the player spends a kit.
 
+The amber boom follows the cutting head above each open-pit bench. A vertical cable lowers the teeth onto the rock and short bursts of chips mark actual ore removal. The belt ghost marks coupled ends with amber rings. A bore preview shows the housing and the perimeter of a planned open pit.
+
+[Watch the Vesper pit open, including a pass at normal cutter speed](fieldworks-industry/open-pit-sweep.mp4)
+
 ![The working bore, conveyor bend and stockpile on Vesper](fieldworks-industry/conveyor-trial.png)
 
 [Watch ore travel from the bore to storage](fieldworks-industry/ore-in-transit.gif)

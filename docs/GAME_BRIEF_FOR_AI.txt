@@ -12,12 +12,14 @@ Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_
 FIELDWORKS INDUSTRY
 -------------------
 
-Fieldworks bores support straight, zigzag and spiral cuts. Saved rigs retain their chosen path and stroke. The Skimrunner keeps its lift aligned to the planet while the pilot aims in any direction.
+Fieldworks bores default to a broad terraced pit with a helical access ramp. R also offers straight, zigzag and spiral shafts. Saved rigs retain their chosen path and stroke. The Skimrunner keeps its lift aligned to the planet while the pilot aims in any direction.
 The pick samples the rock under the reticle at contact. On a steep downward hovercraft aim, the hull fades so the pilot can see the cutter target.
 Fieldworks is the chosen art direction. Normal new expeditions begin at the station.
 New conveyor trial creates a separate expedition beside a functioning factory on
 Vesper (seed 15731). The bore starts with an empty hopper. Each visible load is
 excavated from finite terrain or explicitly loaded from the player's backpack.
+The pit carriage clears concentric benches in alternating radial order and cuts only on contact. A PR 16 pit keeps its width, hopper and terrain, then rescans intact cells in the new order. New saves also keep cutter position and paid contacts.
+Belt previews search open sockets near the ground hit and the visible aiming ray. Connecting a bare belt directly to a bore uses one intake kit. Reclaiming the coupled belt returns both kits.
 Belt sockets follow planetary curvature. Ore is assayed once. Bore freight counts
 toward commissions on receipt. The stockpile reserves space for outstanding loads.
 Version 3 saves record ore in flight, queues, recoverable cargo and the equipped

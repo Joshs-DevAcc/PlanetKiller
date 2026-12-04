@@ -2,7 +2,7 @@
 
 ## Fieldworks industry playtest
 
-Equip a bore with **7**, then press **R** before placing it to cycle **Straight**, **Zigzag** and **Spiral**. A straight bore reaches depth fastest. The other two descend more slowly to expose more of each layer while the intake stays connected at the surface.
+Equip a bore with **7**. Its default **Open pit** sweeps concentric benches around a spiral access ramp. Before placement, the rim shows which side of the machine will be excavated. **R** cycles to the straight, zigzag and spiral shaft modes. Sweep boom research increases the width of newly placed pits.
 
 Fieldworks is the selected art direction. **New conveyor trial** starts a separate expedition with a working line on Vesper. Watch one load from the bore to the bin, test a right-hand bend, load hand-mined ore at the intake, then open a stockpile while a delivery is approaching. Check whether a new player can explain the difference between faster bearings and a higher dispatch rate. The two original art editions remain available in the [Visual Lab](visual-lab/PLAYTEST.md).
 
@@ -18,7 +18,7 @@ Claim the atlas after visiting and sampling all nine worlds and finding a prism.
 
 A starter bore holds 16 units and cycles every 3.6 seconds. Research can improve its motor, battery, cutting head and hopper. **B** opens the construction palette. Equip a fabricated kit, aim at rock or an existing socket, rotate with **R**, then click to place. Stairs rise one story and accept a landing at their upper end. Mining away a foundation removes any pieces it supports.
 
-For a first freight line, research **Freight connections** and fabricate **First conveyor line** for 16 stone, 10 iron and 6 copper. It supplies a bore, intake, four belts and a stockpile. Press **7** to place the bore. In **B → Industry**, choose the intake and aim at its discharge. Aim a belt near an open socket. **R** cycles automatic fitting, right, left and straight. The placement ghost shows the shape and travel direction. Snap the stockpile to the final output.
+For a first freight line, research **Freight connections** and fabricate **First conveyor line** for 16 stone, 10 iron and 6 copper. It supplies a bore, intake, four belts and a stockpile. Press **7** to place the bore. In **B → Industry**, choose the intake and aim at its discharge. Aim a belt near an open socket. **R** cycles automatic fitting, right, left and straight. The placement ghost shows the shape and travel direction. Amber rings identify the sockets that will join. You can also point a belt at the bore itself, or place the bore against a belt you already laid. Fitting that joint uses one intake kit, which comes back when you reclaim the belt. Snap the stockpile to the final output.
 
 A starter line dispatches two units per second at 2.8 m/s. Bearings speed up an individual load. Overdrive also increases how many units the line accepts each second. Splitters alternate between available branches, mergers share their output and filters pass the selected mineral. Right-click an intake to load up to 16 units from the backpack, highest-value accepted mineral first. Incoming loads reserve storage. A broken line returns mined ore to its source where it fits. Right-click a local intake or stockpile to recover overflow and cargo from lost machinery. Existing pipe sections and spare pipe kits each become a belt.
 
