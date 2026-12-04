@@ -22,6 +22,8 @@ The image below combines the Fieldworks tool and motion with the original HUD an
 
 The camera follows the point of each pick as it lifts toward the pilot, drives into the aiming mark and comes free. The shoulder of the head and the glove stay visible behind the point. An auger turns slowly in its bearings at rest. Under load, the exposed flights accelerate and feed forward while the housing stays in the pilot’s grip.
 
+On the Skimrunner, the lift pods tilt and compress in a turn. Dust wash follows the rangefinder and fades over shafts. Shuttle wing tabs deflect in opposite directions while the engine plume grows and decays at the nozzle. Suit jets spool down when thrust is released.
+
 The folded ridges have real openings on both sides. A pilot can walk through the crystal chamber or excavate its roof. Low sun picks out cuts across the bedding. Cool ambient light keeps cave edges legible, and Forward+ adds a short bounce from nearby surfaces. Ilyra’s ice highlands, reef groves and volcanic barrens have distinct ground colors and vegetation or rock silhouettes.
 
 [Watch both pickaxes and the powered auger on Vesper](fieldworks-industry/tool-strokes.mp4)

@@ -720,6 +720,7 @@ func _drive(delta: float, axes: Vector2, _gravity: Vector3, up: Vector3) -> void
 			# A deck above the craft is not its floor.
 			if distance > -0.4:
 				clearance = minf(clearance, distance)
+	_rig.ground_clearance = clearance
 	var climb := minf(6.0, 2.8 + accel * .10)
 	var target_lift := 0.0
 	if not brake and vertical != 0.0:

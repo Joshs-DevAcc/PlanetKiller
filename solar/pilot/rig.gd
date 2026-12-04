@@ -12,10 +12,14 @@ var _models := {}
 var _current_model: Node3D
 var _active_head: Node3D
 var impellers: Array[Node3D] = []
+var fan_jets: Array[Node3D] = []
+var ground_clearance := INF
 var hull_meshes: Array[Node]
 var hull_fade := -1.0
 var held_charge: MeshInstance3D
-var exhaust: Array[MeshInstance3D] = []
+var exhaust: Array[Node3D] = []
+var elevons: Array[Node3D] = []
+var pack_jets: Array[Node3D] = []
 var suit_thrusters: Node3D
 var bronze: StandardMaterial3D
 var steel: StandardMaterial3D
@@ -30,7 +34,8 @@ var swing_heavy := false
 var walking_phase := 0.0
 var lean := Vector2.ZERO ## pitch (x) and roll (y) the vehicle hull should lean towards
 var _lean_now := Vector3.ZERO
-var _hover_time := 0.0
+var _flight_clock := 0.0
+var _throttle := 0.0
 var _charge_draw := 0.0
 var _charge := 0.0
 var wash: CPUParticles3D
@@ -143,6 +148,16 @@ func _make_tools() -> void:
 	tool.add_child(drill)
 	equip("pick")
 
+# The length changes around the nozzle lip, so the base of a spooling jet
+# always touches its engine, including during ignition and shutdown.
+func _jet(parent: Node3D, nozzle: Vector3, direction: Vector3, length: float, radius: float) -> Node3D:
+	var axis := Node3D.new()
+	parent.add_child(axis)
+	axis.position = nozzle
+	axis.quaternion = Quaternion(Vector3.UP,direction)
+	_strut(axis,Vector3.ZERO,Vector3.UP*length,radius,radius*.035,exhaust_material,12)
+	return axis
+
 func _make_hovercraft() -> void:
 	# A low split-nose skiff with four horizontal, powered ducted fans.
 	_shell(hovercraft,Vector3.ZERO,[Vector3(.18,.11,-1.43),Vector3(.52,.23,-.60),Vector3(.60,.28,.80),Vector3(.51,.19,1.29)],bronze)
@@ -152,28 +167,31 @@ func _make_hovercraft() -> void:
 		for z in [-.78,.79]:
 			var hub := Vector3(side*.91,-.08,z)
 			_strut(hovercraft,Vector3(side*.36,-.05,z*.63),hub,.073,.095,steel)
+			var swivel := Node3D.new()
+			hovercraft.add_child(swivel)
+			swivel.position = hub
+			_strut(hovercraft,hub-Vector3.RIGHT*.16,hub+Vector3.RIGHT*.16,.068,.068,bronze,8)
 			var duct := TorusMesh.new()
 			duct.inner_radius = .29
 			duct.outer_radius = .46
 			duct.rings = 24
 			duct.ring_segments = 8
-			_part(hovercraft,duct,hub,graphite)
+			_part(swivel,duct,Vector3.ZERO,graphite)
 			var lip := TorusMesh.new()
 			lip.inner_radius = .345
 			lip.outer_radius = .37
 			lip.rings = 24
 			lip.ring_segments = 6
-			_part(hovercraft,lip,hub+Vector3.UP*.07,turquoise)
+			_part(swivel,lip,Vector3.UP*.07,turquoise)
 			var rotor := Node3D.new()
-			hovercraft.add_child(rotor)
-			rotor.position = hub
+			swivel.add_child(rotor)
 			impellers.append(rotor)
 			for blade_index in 4:
 				var angle := blade_index * TAU/4.0
 				var blade := _box(rotor,Vector3(.17,0,0).rotated(Vector3.UP,angle),Vector3(.27,.025,.09),steel)
 				blade.rotation.y = angle
-			_strut(hovercraft,hub-Vector3.UP*.055,hub+Vector3.UP*.078,.082,.094,bronze,12)
-			_strut(hovercraft,hub-Vector3.UP*.09,hub-Vector3.UP*.38,.20,.08,exhaust_material,12)
+			_strut(swivel,Vector3.DOWN*.055,Vector3.UP*.078,.082,.094,bronze,12)
+			fan_jets.append(_jet(swivel,Vector3.DOWN*.09,Vector3.DOWN,.65,.18))
 		_strut(hovercraft,Vector3(side*.46,-.04,-1.10),Vector3(side*.33,-.06,-1.54),.10,.025,steel,7)
 		_box(hovercraft,Vector3(side*.32,.01,1.27),Vector3(.17,.045,.052),warm)
 		var fin := _shell(hovercraft,Vector3(side*.48,.14,.88),[Vector3(.045,.08,-.22),Vector3(.05,.27,.30),Vector3(.045,.17,.41)],enamel)
@@ -236,7 +254,7 @@ func _make_suit_thrusters(camera: Camera3D) -> void:
 		var direction := Vector3(side*.25,-1.0,-.14).normalized()
 		_strut(suit_thrusters,nozzle-direction*.055,nozzle,.033,.047,graphite)
 		_strut(suit_thrusters,nozzle,nozzle+direction*.015,.047,.043,bronze)
-		_strut(suit_thrusters,nozzle+direction*.015,nozzle+direction*.23,.039,.003,exhaust_material)
+		pack_jets.append(_jet(suit_thrusters,nozzle+direction*.015,direction,.29,.039))
 
 func _make_shuttle() -> void:
 	_shell(shuttle,Vector3.ZERO,[Vector3(.17,.11,-2.7),Vector3(.64,.37,-1.7),Vector3(.85,.51,-.15),Vector3(.76,.46,1.6),Vector3(.54,.31,2.04)],enamel)
@@ -252,10 +270,17 @@ func _make_shuttle() -> void:
 		wing.rotation.y = side*.23
 		var pod := Vector3(side*1.42,-.05,.6)
 		_shell(shuttle,pod,[Vector3(.13,.12,-1.24),Vector3(.28,.25,-.84),Vector3(.27,.29,1.01),Vector3(.21,.22,1.21)],graphite)
-		_strut(shuttle,pod+Vector3(0,0,1.15),pod+Vector3(0,0,1.28),.205,.24,steel,12)
-		_strut(shuttle,pod+Vector3(0,0,1.28),pod+Vector3(0,0,1.295),.188,.187,turquoise,12)
-		var plume := _strut(shuttle,pod+Vector3(0,0,1.30),pod+Vector3(0,0,2.01),.15,.004,exhaust_material,12)
-		exhaust.append(plume)
+		var bell := Node3D.new()
+		shuttle.add_child(bell)
+		bell.position = pod + Vector3.BACK*1.15
+		_strut(bell,Vector3.ZERO,Vector3.BACK*.13,.205,.24,steel,12)
+		_strut(bell,Vector3.BACK*.13,Vector3.BACK*.145,.188,.187,turquoise,12)
+		exhaust.append(_jet(bell,Vector3.BACK*.147,Vector3.BACK,1.46,.173))
+		var tab := Node3D.new()
+		shuttle.add_child(tab)
+		tab.position = Vector3(side*.99,.00,1.49)
+		_shell(tab,Vector3.ZERO,[Vector3(.33,.045,-.035),Vector3(.38,.043,.080),Vector3(.31,.017,.35)],enamel)
+		elevons.append(tab)
 		var fin := _shell(shuttle,Vector3(side*.65,.39,1.28),[Vector3(.04,.07,-.56),Vector3(.078,.42,.30),Vector3(.055,.42,.58)],bronze)
 		fin.rotation.z = -side*.39
 		_box(shuttle,Vector3(side*.44,.458,.61),Vector3(.064,.028,.72),graphite)
@@ -266,6 +291,9 @@ func _make_shuttle() -> void:
 			_box(shuttle,pod+Vector3(0,.265,.49+k*.17),Vector3(.24,.036,.047),steel)
 
 func set_mode(value: String) -> void:
+	_throttle = 0.0
+	_lean_now = Vector3.ZERO
+	ground_clearance = INF
 	held_charge.hide()
 	tool.visible = value == "foot"
 	hovercraft.visible = value == "hovercraft"
@@ -310,6 +338,9 @@ var tool_motion := preload("res://solar/pilot/fieldworks/tool_motion.gd").new()
 
 ## charge (0..1) raises the tool while the mine button is held between strikes.
 func animate(delta: float, speed: float, grounded: bool, engine: float, hovercraft_distance: float, charge := 0.0) -> void:
+	if not is_zero_approx(engine) or not is_zero_approx(_throttle):
+		_throttle = lerpf(_throttle,engine,1.0-exp(-delta*(9.0 if engine>_throttle else 5.0)))
+	_flight_clock = fmod(_flight_clock+delta,3600.0)
 	swing_time += delta
 	walking_phase += delta * minf(speed, 8.0) * (1.65 if grounded else 0.16)
 	_charge = lerpf(_charge, charge, 1.0 - exp(-delta*9.0))
@@ -324,29 +355,45 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 		_charge_draw = 0.0
 	sleeve.visible = tool.visible
 	if tool.visible:
-		suit_thrusters.visible = engine > .01
+		suit_thrusters.visible = _throttle > .025
+		for plume in pack_jets:
+			plume.scale.y = .16 + _throttle*(.88+.05*sin(_flight_clock*33.0))
 		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
 				walking_phase,speed,grounded,engine)
 		var wrist := tool.transform * ToolModel.wrist(equipment)
 		var arm := Vector3(.64,-.54,-.12) - wrist
-		var sleeve_basis := Basis.looking_at(-arm,Vector3.UP).scaled_local(Vector3(1.0,1.0,arm.length()))
+		var sleeve_basis := Basis.looking_at(-arm,Vector3.UP) * Basis.from_scale(Vector3(1.0,1.0,arm.length()))
 		sleeve.transform = Transform3D(sleeve_basis,wrist)
 	if hovercraft.visible:
+		_lean_now = _lean_now.lerp(Vector3(lean.x,0,lean.y),1.0-exp(-delta*6.0))
+		hovercraft.rotation = _lean_now
+		hovercraft.position.y = sin(_flight_clock*2.3)*.035 + sin(_flight_clock*3.7)*.012
 		for i in impellers.size():
-			# Diagonally opposed fans turn together to cancel the yaw torque.
+			var swivel := impellers[i].get_parent_node_3d()
+			var side := signf(swivel.position.x)
+			var end := signf(swivel.position.z)
+			var balance := -side*_lean_now.z + end*_lean_now.x
+			swivel.rotation = Vector3(_lean_now.x*1.15,0,_lean_now.z*.85)
+			swivel.position.y = -.08 + clampf(balance*.19,-.055,.055)
+			var fan_power := clampf(.28 + _throttle*.78 + balance*.68,.19,1.18)
 			var direction := 1.0 if i in [0,3] else -1.0
-			impellers[i].rotate_y(direction*(delta*(16.0+30.0*engine)+hovercraft_distance*1.5))
-		_hover_time += delta
-		var target := Vector3(lean.x, 0, lean.y)
-		_lean_now = _lean_now.lerp(target, 1.0 - exp(-delta*6.0))
-		hovercraft.rotation = Vector3(_lean_now.x, 0, _lean_now.z)
-		# Lift fans never hold perfectly still; the hull floats on its cushion.
-		hovercraft.position.y = sin(_hover_time*2.3)*.035 + sin(_hover_time*3.7)*.012
-		wash.emitting = engine > .4
+			impellers[i].rotate_y(direction*(delta*(12.0+32.0*fan_power)+hovercraft_distance*1.5))
+			fan_jets[i].scale.y = fan_power*(1.0+.045*sin(_flight_clock*23.0+i*1.7))
+		# The suspension already probes the ground. Wash originates there and
+		# disappears when the pilot flies over a deep shaft or climbs out of reach.
+		wash.emitting = ground_clearance < 2.3 and _throttle > .29
+		if wash.emitting:
+			wash.global_position = global_position - global_basis.y*maxf(.1,ground_clearance-.12)
+			wash.gravity = -global_basis.y*1.5
 	if shuttle.visible:
-		var target := Vector3(lean.x, 0, lean.y)
-		_lean_now = _lean_now.lerp(target, 1.0 - exp(-delta*4.0))
-		shuttle.rotation = Vector3(_lean_now.x, 0, _lean_now.z)
-		for plume in exhaust:
-			plume.visible = engine > .035
-			plume.scale.y = .26 + .74*engine*(1.0 + .08*sin(Time.get_ticks_msec()*.05))
+		_lean_now = _lean_now.lerp(Vector3(lean.x,0,lean.y),1.0-exp(-delta*4.0))
+		shuttle.rotation = _lean_now
+		for i in exhaust.size():
+			var plume := exhaust[i]
+			var bell := plume.get_parent_node_3d()
+			var side := signf(bell.position.x)
+			bell.rotation = Vector3(-_lean_now.x*.9,-_lean_now.z*.43,0)
+			elevons[i].rotation.x = clampf(-_lean_now.x*1.45 + side*_lean_now.z*.93,-.48,.48)
+			plume.visible = _throttle > .028
+			var beat := 1.0 + .05*sin(_flight_clock*26.0+i*1.7)
+			plume.scale.y = maxf(.05,_throttle*(1.0-side*_lean_now.z*.25)*beat)

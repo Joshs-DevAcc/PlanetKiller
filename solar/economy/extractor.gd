@@ -528,7 +528,7 @@ func _span(part: MeshInstance3D, start: Vector3, finish: Vector3) -> void:
 	if not part.visible: return
 	var y := delta/length
 	var x := y.cross(Vector3.UP if absf(y.y)<.95 else Vector3.RIGHT).normalized()
-	part.global_transform = Transform3D(Basis(x,y,x.cross(y)).orthonormalized().scaled_local(Vector3(1,length,1)),(start+finish)*.5)
+	part.global_transform = Transform3D(Basis(x,y,x.cross(y)).orthonormalized() * Basis.from_scale(Vector3(1,length,1)),(start+finish)*.5)
 
 func interact(collider: Object) -> String:
 	for site in _sites:

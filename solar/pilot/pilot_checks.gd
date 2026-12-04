@@ -3,6 +3,7 @@ extends RefCounted
 
 static func run(tree: SceneTree, pilot, economy, check: Callable) -> void:
 	_check_tool_strokes(check)
+	_check_flight_rig(pilot._rig,check)
 	var start: Dictionary = pilot.serialize()
 	var prior_economy: Dictionary = economy.serialize()
 	var ground_height: float = pilot.altitude()
@@ -113,6 +114,34 @@ static func _check_tool_strokes(check: Callable) -> void:
 		check.call(rotating and idle>1.0 and absf(motion.spindle_speed)>idle*1.8,
 			"the %s spins continuously at idle and accelerates under load" % id)
 	mount.free()
+
+static func _check_flight_rig(rig, check: Callable) -> void:
+	rig.set_mode("hovercraft")
+	rig.ground_clearance = 1.35
+	rig.lean = Vector2(-.12,-.24)
+	for i in 35:
+		rig.animate(1.0/60.0,4.0,false,.8,.04)
+	var left: Node3D = rig.impellers[0].get_parent_node_3d()
+	var right: Node3D = rig.impellers[2].get_parent_node_3d()
+	check.call(absf(left.rotation.x)>.10 and absf(left.position.y-right.position.y)>.045 and rig.wash.emitting,
+		"Skimrunner fan pods vector and share lift independently close to the ground")
+	rig.ground_clearance = INF
+	rig.animate(1.0/60.0,4.0,false,.8,.04)
+	check.call(not rig.wash.emitting,"fan wash stops when the suspension has no nearby ground echo")
+	rig.set_mode("shuttle")
+	rig.lean = Vector2(0,.33)
+	var plume: Node3D = rig.exhaust[0]
+	var lip := plume.position
+	for i in 40:
+		rig.animate(1.0/60.0,30,false,.8,0)
+	var lit := plume.visible and plume.scale.y>.65
+	var rudders := signf(rig.elevons[0].rotation.x) != signf(rig.elevons[1].rotation.x)
+	for i in 75:
+		rig.animate(1.0/60.0,30,false,0.0,0)
+	check.call(lit and rudders and not plume.visible and plume.position == lip,
+		"shuttle steering deflects opposite wing tabs and the plume spools down at its nozzle")
+	rig.lean = Vector2.ZERO
+	rig.set_mode("foot")
 
 static func _check_mixer(pilot, check: Callable) -> void:
 	var mixer = pilot.get_node("/root/Sfx")
