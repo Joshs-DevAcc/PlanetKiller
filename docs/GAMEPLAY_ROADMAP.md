@@ -26,6 +26,12 @@ A charging pedestal refills the suit and equipped tools. After researching phase
 
 On seed 32918, opening Rime takes 6,942 removed solid samples. Opening Ilyra takes 98,726 across the preceding worlds. Sixteen cuts on fresh faces averaged roughly 10 samples with the pick, 58 with the industrial drill and 108 with plasma. Record travel, prospecting, selling and building time separately when tuning the campaign.
 
+### Verification
+
+The Windows builds of Godot 4.3 and 4.7.2 each passed all 492 checks in the headless smoke suite after importing a clean archive. An additional process-restart check resumed the selected expedition with both saves still in the library. A simulated unwritable save kept the native window open on a close request. Returning storage to service allowed the next close request to save and exit.
+
+On this Windows machine, eight 40-belt lines with 352 total fittings delivered two units per line each second. Rebuilding the connections took about 4 ms and a steady dispatch took under 1 ms. These figures describe the logistics tick in the headless test. Full-session frame pacing and campaign duration still need player measurements.
+
 ## Features to develop after this expedition
 
 - **A hanging iron shelf on Vesper.** Let players identify two load-bearing feet, cut them in either order and watch the shelf fall into an open chamber. The exposed seam gives a reason to plan a cut. Start with one authored shelf and verify a save made while it is falling.
