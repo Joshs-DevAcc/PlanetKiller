@@ -765,6 +765,7 @@ func _update_camera(delta: float) -> void:
 		var full := Vector3(0,1.85,3.65) if mode == "hovercraft" else Vector3(0,1.7,5.8)
 		var pivot := Vector3(0,.55,0)
 		if mode == "hovercraft":
+			_rig.set_mining_view(-sin(_pitch))
 			full = pivot + Basis(Vector3.RIGHT,_pitch) * Vector3(0,.45,3.65)
 		var hit := _ray(to_global(pivot),to_global(full))
 		var wanted := full
@@ -814,6 +815,19 @@ func cutter_sound() -> String:
 
 func play_strike(heavy := false) -> void:
 	_rig.swing(heavy)
+	strike_feedback(heavy)
+
+func show_charge(selected: bool, available: bool) -> void:
+	_rig.held_charge.visible = mode == "foot" and not _on_station and selected and available
+	_rig.tool.visible = mode == "foot" and not _on_station and not selected
+
+func charge_pose() -> Transform3D:
+	return _rig.held_charge.global_transform
+
+func begin_swing() -> void:
+	_rig.swing()
+
+func strike_feedback(heavy := false) -> void:
 	_sound.strike()
 	add_shake(.55 if heavy else (.16 if mode == "hovercraft" else .12))
 

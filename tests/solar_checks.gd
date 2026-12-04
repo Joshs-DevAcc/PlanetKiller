@@ -59,8 +59,14 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._update_instruments()
 	check.call(game.ui.hud_fx.aim in ["rock","ore"], "the reticle shows that the ground under it can be mined")
 	await load("res://solar/pilot/pilot_checks.gd").run(tree, pilot, game.economy, check)
+	var prior_mass: int = system.bodies[0].remaining
 	game._primary()
-	check.call(system.progress(0) > 0 and game.economy.cargo_used() > 0, "the equipped pick modifies the live planet and puts ore in cargo")
+	check.call(system.bodies[0].remaining == prior_mass,"pick wind-up leaves the aimed surface intact until contact")
+	await tree.create_timer(.09,false,true).timeout
+	var rig = pilot._rig
+	var tip: Vector3 = pilot.camera.to_local(rig.pick.to_global(rig.tool_motion.PICK_TIP))
+	check.call(Vector2(tip.x,tip.y).length() < .015 and tip.z < -.6,"the sharp end of the pick reaches the reticle on contact")
+	check.call(system.bodies[0].remaining < prior_mass and game.economy.cargo_used() > 0, "the equipped pick modifies the live planet and puts ore in cargo")
 	check.call(not game.ui.hud_fx._pickups.is_empty() and game.ui.hud_cargo.value > 0.0, "a strike floats its pickups by the reticle and fills the cargo bar")
 	var cash: int = game.economy.credits
 	game._desk("market")
@@ -81,6 +87,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	pilot.camera.look_at(patch+outward*0.02,pilot.basis.z)
 	check.call(not game._target().is_empty(), "the charge is aimed at an intact surface")
 	game.slot = 1
+	game._update_instruments()
+	check.call(pilot._rig.held_charge.visible and not pilot._rig.tool.visible,"selecting dynamite puts the charge in hand")
 	game.strike_left = 0.0
 	game._primary()
 	check.call(system.progress(0) == cleared_before and is_instance_valid(game.fuse_marker),"a planted charge is visible before it excavates")

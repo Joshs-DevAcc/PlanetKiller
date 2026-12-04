@@ -10,6 +10,9 @@ var _models := {}
 var _current_model: Node3D
 var _active_head: Node3D
 var impellers: Array[Node3D] = []
+var hull_meshes: Array[Node]
+var hull_fade := -1.0
+var held_charge: MeshInstance3D
 var exhaust: Array[MeshInstance3D] = []
 var suit_thrusters: Node3D
 var bronze: StandardMaterial3D
@@ -42,11 +45,17 @@ func build(camera: Camera3D) -> void:
 	tool = Node3D.new()
 	camera.add_child(tool)
 	_make_tools()
+	held_charge = preload("res://solar/pilot/fieldworks/flux_charge.tscn").instantiate()
+	camera.add_child(held_charge)
+	held_charge.position = Vector3(.24,-.21,-.54)
+	held_charge.rotation = Vector3(-.30,.12,-.22)
+	held_charge.hide()
 	_make_suit_thrusters(camera)
 	hovercraft = Node3D.new()
 	hovercraft.name = "Skimrunner"
 	add_child(hovercraft)
 	_make_hovercraft()
+	hull_meshes = hovercraft.find_children("*","MeshInstance3D",true,false)
 	shuttle = Node3D.new()
 	shuttle.name = "KestrelShuttle"
 	add_child(shuttle)
@@ -254,6 +263,7 @@ func _make_shuttle() -> void:
 			_box(shuttle,pod+Vector3(0,.265,.49+k*.17),Vector3(.24,.036,.047),steel)
 
 func set_mode(value: String) -> void:
+	held_charge.hide()
 	tool.visible = value == "foot"
 	hovercraft.visible = value == "hovercraft"
 	shuttle.visible = value == "shuttle"
@@ -276,6 +286,15 @@ func equip(value: String) -> void:
 	_current_model = _models[value]
 	_current_model.visible = true
 	_active_head = _current_model.get_node("Spindle")
+
+func set_mining_view(downward: float) -> void:
+	# Keep the overhead cutter sight clear as the camera crosses the roof.
+	var fade := smoothstep(.68,.95,downward)
+	if is_equal_approx(fade,hull_fade): return
+	hull_fade = fade
+	for part: MeshInstance3D in hull_meshes:
+		part.visible = fade < .995
+		part.transparency = fade
 
 func swing(heavy := false) -> void:
 	swing_time = 0.0

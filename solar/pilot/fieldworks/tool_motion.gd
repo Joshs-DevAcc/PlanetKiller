@@ -4,8 +4,12 @@ const PICK_REST := Vector3(.33,-.245,-.55)
 const PICK_ANGLE := Vector3(-.10,-.65,-.10)
 const MACHINE_REST := Vector3(.335,-.218,-.55)
 const MACHINE_ANGLE := Vector3(.065,.23,-.09)
-const CONTACT_POS := Vector3(.18,-.16,-.71)
-const CONTACT_ANGLE := Vector3(-.36,-1.48,.12)
+# Camera-local end of the tapered forging in tool_model._pick().
+const PICK_TIP := Vector3(-.337,.083,-.215)
+const CONTACT_ANGLE := Vector3(.36,-.87,-.12)
+
+static func contact_time(id: String) -> float:
+	return .083 if id == "alloy_pick" else .075
 var last_tool := ""
 var last_swing := 10.0
 var equip_age := 1.0
@@ -52,17 +56,18 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		# visible hand position, even on rapidly upgraded picks.
 		pos += Vector3(.037,.078,.055)*charge
 		rot += Vector3(.48,.19,-.17)*charge
-		var impact := .066 if id == "alloy_pick" else .057
+		var impact := contact_time(id)
 		var contact := CONTACT_ANGLE + (Vector3(-.12,.035,.035) if heavy else Vector3.ZERO)
+		var contact_pos := Vector3(0,0,-.88) - Basis.from_euler(contact) * PICK_TIP
 		if strike_time < impact:
 			var t := clampf(strike_time/impact,0.0,1.0)
 			var drive := t*t*(3.0-2.0*t)
-			pos = from_pos.lerp(CONTACT_POS,drive)
+			pos = from_pos.lerp(contact_pos,drive) + Vector3.UP*.045*sin(t*PI)
 			rot = from_angle.lerp(contact,drive)
 		else:
-			var age := strike_time - impact
+			var age := maxf(0.0,strike_time-impact-.034)
 			var settle := exp(-age*13.0)*cos(age*13.8)
-			pos += (CONTACT_POS-pos)*settle
+			pos += (contact_pos-pos)*settle
 			rot += (contact-rot)*settle
 	# The incoming tool rises from below the grip and settles into its latch.
 	var draw_t := clampf(equip_age/.32,0.0,1.0)

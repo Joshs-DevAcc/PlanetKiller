@@ -58,6 +58,7 @@ var dragging := false
 var refresh_left := 0.0
 var autosave_left := 12.0
 var fuse_marker: MeshInstance3D
+var pick_contact: SceneTreeTimer
 var strike_left := 0.0
 var latched := false
 var fader: ColorRect
@@ -155,6 +156,7 @@ func _cancel_fuse() -> void:
 	fuse_marker = null
 
 func _title() -> void:
+	pick_contact = null
 	_cancel_fuse()
 	if started and not _save():
 		return
@@ -563,10 +565,12 @@ func _plan(hit: Dictionary) -> Dictionary:
 
 const ExcavationHead = preload("res://solar/economy/excavation_head.gd")
 
-func _primary() -> void:
-	if ui.screen != "play" or pilot.mode == "shuttle" or strike_left > 0 or (slot > 0 and latched):
+func _primary(at_contact := false) -> void:
+	if ui.screen != "play" or pilot.mode == "shuttle" or (strike_left > 0 and not at_contact) or (slot > 0 and latched):
 		return
-	if slot == 0 and _station_terminal():
+	if pick_contact != null and not at_contact:
+		return
+	if slot == 0 and not at_contact and _station_terminal():
 		return
 	var hit := _target()
 	if hit.is_empty():
@@ -602,7 +606,22 @@ func _primary() -> void:
 			_notice("Cutter recharging. Equip the survey pick in the workshop for an unpowered cut.")
 			strike_left = 0.45
 			return
-		if not blast:
+		var tool_id: String = economy.tool_id()
+		if not blast and pilot.mode == "foot" and tool_id in ["pick","alloy_pick"]:
+			if not at_contact:
+				pilot.begin_swing()
+				strike_left = economy.stat("cooldown")
+				var delay := preload("res://solar/pilot/fieldworks/tool_motion.gd").contact_time(tool_id)
+				var timer := get_tree().create_timer(delay,false,true)
+				pick_contact = timer
+				await timer.timeout
+				if pick_contact == timer:
+					pick_contact = null
+					if slot == 0 and pilot.mode == "foot" and economy.tool_id() == tool_id:
+						_primary(true)
+				return
+			pilot.strike_feedback()
+		elif not blast:
 			pilot.play_strike()
 		var point: Vector3 = hit.position - hit.normal * 0.30
 		var id: int = world.nearest_body(point)
@@ -614,25 +633,16 @@ func _primary() -> void:
 		if blast:
 			if is_instance_valid(fuse_marker):
 				return
-			var charge := MeshInstance3D.new()
-			var shell := CylinderMesh.new()
-			shell.top_radius = .095
-			shell.bottom_radius = .095
-			shell.height = .36
-			var paint := StandardMaterial3D.new()
-			paint.albedo_color = Color("#b94728")
-			paint.emission_enabled = true
-			paint.emission = Color("#ff842f")
-			shell.material = paint
-			charge.mesh = shell
+			var charge: MeshInstance3D = preload("res://solar/pilot/fieldworks/flux_charge.tscn").instantiate()
+			var paint: StandardMaterial3D = charge.get_node("Indicator").material_override
 			add_child(charge)
-			charge.quaternion = Quaternion(Vector3.UP,Vector3(hit.normal).normalized())
+			charge.global_transform = pilot.charge_pose()
+			pilot.show_charge(true,false)
+			var final_rotation := Quaternion(Vector3.UP,Vector3(hit.normal).normalized())
 			var planted := Vector3(hit.position) + Vector3(hit.normal)*.13
-			charge.global_position = pilot.camera.to_global(Vector3(.19,-.17,-.5))
-			charge.scale = Vector3.ONE*.4
 			var pulse := charge.create_tween()
 			pulse.tween_property(charge,"global_position",planted,.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			pulse.parallel().tween_property(charge,"scale",Vector3.ONE,.08)
+			pulse.parallel().tween_property(charge,"quaternion",final_rotation,.08)
 			for flash in 3:
 				pulse.tween_property(paint,"emission_energy_multiplier",3.0,.08)
 				pulse.tween_property(paint,"emission_energy_multiplier",.2,.08)
@@ -657,7 +667,8 @@ func _primary() -> void:
 		var first_offer_before: bool = first_jobs[0].enabled
 		var accepted: Dictionary = economy.collect(removed, id)
 		economy.record_excavation(id, world.progress(id))
-		strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
+		if not at_contact:
+			strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
 		_sound("split" if blast else pilot.cutter_sound())
 		_impact(hit.position, hit.normal, blast, removed, id)
 		var pickup := PackedStringArray()
@@ -729,6 +740,7 @@ func _interact() -> void:
 			_sound("ping")
 
 func _update_instruments() -> void:
+	pilot.show_charge(slot == 1, not is_instance_valid(fuse_marker) and int(economy.items.get("dynamite",0)) > 0)
 	var id: int = pilot.body_id
 	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
 	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
@@ -978,6 +990,7 @@ func snapshot() -> Dictionary:
 		"cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
 
 func _load_state(data: Dictionary) -> void:
+	pick_contact = null
 	_cancel_fuse()
 	world.restore(data.world)
 	if int(data.get("version",1)) == 1:

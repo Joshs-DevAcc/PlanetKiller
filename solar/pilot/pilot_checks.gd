@@ -142,6 +142,13 @@ static func _check_core_controls(tree: SceneTree, pilot, center: Vector3, check:
 	pilot._look_pending = Vector2(0,PI/2.0/pilot.LOOK_SPEED)
 	pilot._apply_mouse()
 	check.call((-pilot.camera.global_basis.z).dot(-pilot.basis.y) > .999,"hovercraft mouse aim reaches directly beneath the hull")
+	pilot._update_camera(.1)
+	check.call(not pilot._rig.hull_meshes[0].visible,"the roof clears the downward mining sight")
+	pilot._pitch = 0
+	pilot._apply_mouse()
+	pilot._update_camera(.1)
+	check.call(pilot._rig.hull_meshes[0].visible,"returning to forward flight restores the Skimrunner hull")
+	pilot._pitch = -PI/2
 	pilot._look_pending = Vector2(0,TAU/pilot.LOOK_SPEED)
 	pilot._apply_mouse()
 	check.call(absf(pilot._pitch+PI/2) < .001,"vertical hovercraft orbit completes a full revolution")
