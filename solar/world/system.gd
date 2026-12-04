@@ -319,7 +319,10 @@ func _environment() -> void:
 	env.ssao_intensity = 1.5
 	env.ssao_light_affect = 0.20
 	# A short bounce picks up warm ledges around cave mouths and equipment.
-	if OS.has_feature("forward_plus"):
+	var renderer := str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method"))
+	if RenderingServer.has_method("get_current_rendering_method"):
+		renderer = str(RenderingServer.call("get_current_rendering_method"))
+	if renderer == "forward_plus":
 		env.ssil_enabled = true
 		env.ssil_radius = 2.25
 		env.ssil_intensity = 0.60
