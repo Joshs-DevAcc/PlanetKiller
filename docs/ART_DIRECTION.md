@@ -6,17 +6,23 @@ The station frames Vesper through the forward observation window. The amber cent
 
 ![Standing on the station deck](solar/station-deck.png)
 
-Five silhouettes and surface treatments distinguish destinations in orbit. Vesper has red sediment towers, Rime has bright ice fields, Cinder has tilted rings, Verdance has folded green mineral ridges, and Aurelia has gold dunes. The same meshes show cuts from the surface and the orbital survey.
+Vesper has red sediment towers, Rime has bright ice fields, Cinder has tilted rings, Verdance has folded green ridges, and Aurelia has gold dunes. The outer route adds Ferrum’s stepped nickel escarpments, Canopy’s forest floor, Obsidia’s volcanic ridges and Ilyra’s fluted aether reefs. Canopy and Verdance share clumps of grass and branching crowns. Each clump follows a terrain sample, so mining away its roots clears it from both the ground view and the orbital survey.
 
-![The five-world star chart](solar/solar-system.png)
+![Tree canopy above the mineral ridges on Canopy](solar/canopy-surface.png)
 
 The Skimrunner's four ducted lift fans leave open space beneath the hull. Its shadow shows the gap to the ground. Progression preserves the vehicle silhouette while changing clearance, handling and cutter reach.
+
+Industrial lines use amber arrows to show flow. A cyan lamp marks a connected line at rest, mint marks a transfer, and orange marks full or disconnected equipment. Right-click a fitting to read the same status in words. The construction preview carries a direction marker for stairs and machinery.
 
 ![Skimrunner hovering on Vesper](solar/surface-hovercraft.png)
 
 The skill screen puts prerequisites and effects beside the selected node. Connected paths reveal the next upgrades after a purchase. The zoom controls and **Fit** button stay in place when the player pans between branches. The flight HUD shows a local prompt and a short navigation strip.
 
-![The hovercraft upgrade tree](solar/solar-research.png)
+![Jetpack research in the expanded skill map](solar/jetpack-research.png)
+
+The expedition browser shows the last location, playtime and technology count on each card. **Manage** opens the actions and manual save points for that expedition.
+
+![Three active expeditions in the save browser](solar/expedition-library.png)
 
 ### Feel and feedback
 

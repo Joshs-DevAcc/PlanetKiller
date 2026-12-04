@@ -4,7 +4,7 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated: 2026-12-02.
+roadmap. Last updated December 3, 2026.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
@@ -17,15 +17,19 @@ and windows in the two workshop bays. The shuttle can return to the berth manual
 or via the star chart. The station uses deck gravity and independent construction
 ownership. Planet breakup retires planetary structures and preserves the home base.
 
-One seed generates Vesper, Rime, Cinder, Verdance and Aurelia. New expeditions vary
+One seed generates Vesper, Rime, Cinder, Verdance, Aurelia, Ferrum, Canopy, Obsidia
+and Ilyra. The four outer worlds add nickel, amber, iridium and aether. Expeditions vary
 their orbital coordinates, radii, craters, ore seams and geodes. The starting planet
 has a radius of 15–18 metres. Vesper opens immediately. Each following landing permit
 requires 50% of its predecessor's originally solid terrain to be excavated. The
 ledger uses actual density loss from all tools and machines. Both assisted travel and
 manual flight enforce permits. New saves carry a layout version, seed and inherited
 permits. V1 saves retain the previous generator coordinates/sizes, terrain bytes and
-previously visited worlds. Title → New expedition archives the active slot before
-generating a new system.
+previously visited worlds. New expedition opens a separate active slot. The expedition
+library imports earlier active saves, backups and voyage archives. A small binary
+preview precedes the world state so the browser can list large saves cheaply. F5
+records a manual point. The browser can load points and rename, archive, restore
+or delete expeditions. The in-game quit button is available in desktop builds.
 
 The surface Skimrunner replaces the rover. At level 3 the pilot can fabricate it
 from materials available on Vesper or spend 800 credits. Its five terrain probes
@@ -47,16 +51,24 @@ guide load with it hidden. Code: solar/guide/first_shift.gd, checks in
 solar/guide/shift_checks.gd.
 
 solar/station owns the deck, collision and terminals. solar/pilot owns locomotion
-and docking. solar/world owns the five density fields, permit rule and procedural
-system. solar/economy owns 34 upgrades, 10 recipes, eight ores and 11 contracts.
+and docking. The jetpack thrusts along the camera aim. X brakes and, once researched,
+holds position. The hovercraft keeps a stable frame when crossing the core and
+holds altitude over deep excavations. Tools, machinery, vehicles, world sounds and
+interface sounds have separate gain controls under Audio settings.
+solar/world owns nine density fields, regional biomes, permit rules and procedural
+orbits. solar/economy owns 86 research nodes across eleven disciplines, 53 workshop
+recipes, nine selectable tools, twelve raw resources and 17 contracts. Six specialist
+commissions track actual cuts, freight deliveries, travel and outer-world assays.
+solar/industry owns freight routing, field workshops and phase pads.
+solar/saves manages expeditions. The legacy quarry retains its own save system.
 solar/ui/skill_map.gd lays out the connected research graph from catalog prerequisites.
 solar/ui/hud_fx.gd draws the field reticle (rock / ore with price / terminal / build
 spot), floating pickups and the jet fuel arc; frontier.gd tells it what is under the
 aim. solar/pilot/rig.gd animates the tool swing and vehicle lean; pilot.gd adds camera
 bob, landing dip and shake. ART_DIRECTION.md "Feel and feedback" lists the rules.
 solar/console.gd handles menus and inspectors. solar/frontier.gd integrates the
-campaign, survey, building and save recovery. The atlas needs all five worlds and
-a prism. Confirming all five exposed-core breakups completes the campaign. The original
+campaign, survey, building and save recovery. The atlas needs all nine worlds and
+a prism. Confirming every exposed-core breakup completes the campaign. The original
 quarry and its own saves remain accessible from the title. See GAMEPLAY_ROADMAP.md
 for the next playtest questions. The root smoke suite exercises both games.
 

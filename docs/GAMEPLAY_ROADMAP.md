@@ -2,13 +2,29 @@
 
 ## Solar Frontier expedition
 
-The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route to Cinder, Verdance and Aurelia. Each fresh save generates a different layout and geology.
+The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route through the nine worlds to Ilyra. Each fresh save generates a different layout and geology.
 
 The Skimrunner is a level-3 investment. Its starting cutter is weaker than the pick and its starting speed is below walking speed. A player can invest in lift and speed for broken ground, or in cut radius and spoil discharge for sustained excavation. The branches meet at the Resonance array. Only the shuttle handles station visits and interplanetary flight.
 
-Claim the atlas after visiting and sampling all five worlds and finding a prism. From the shuttle, confirm breakup of each exposed core. The station and its editable workshop bays survive. A player can archive a voyage and generate a fresh system from the title.
+Claim the atlas after visiting and sampling all nine worlds and finding a prism. From the shuttle, confirm breakup of each exposed core. The station and its editable workshop bays survive. Start another expedition at any time. The library keeps each voyage and its manual save points together.
 
-An automatic bore holds 16 units and cuts every 3.6 seconds. At full research it holds 52 and cuts every 1.6 seconds. Returning to collect a full hopper gives the player a reason to revisit a previous site.
+A starter bore holds 16 units and cycles every 3.6 seconds. Research can improve its motor, battery, cutting head and hopper. **B** opens the construction palette. Equip a fabricated kit, aim at rock or an existing socket, rotate with **R**, then click to place. Stairs rise one story and accept a landing at their upper end. Mining away a foundation removes any pieces it supports.
+
+For a first freight line, put an intake within 3.5 m of a bore. Point its arrow toward the next conveyor, attach a collection unit, and place a central stockpile beside the collector. A standard belt carries two units per second shared among all its feeders. A junction turns a corner, a splitter serves multiple branches, and a merger combines lines. Right-click an assay filter to select its mineral. Right-click the stockpile to collect ore or deposit supplies. Full containers and disconnected lines leave ore in the bore. The field workbench can fabricate directly from adjacent stockpiles.
+
+A charging pedestal refills the suit and equipped tools. After researching phase transit, visit a second planet by shuttle and install a phase pad at each base. Right-click either pad to choose the destination. An obstructed landing blocks the trip, and a destroyed pad drops off the destination list.
+
+## Expansion checklist and playtest notes
+
+- [x] Add independent active expeditions, legacy imports, browsable previews, checkpoints and confirmed deletion.
+- [x] Balance sustained equipment audio, add category controls, stabilize the skimmer and give the jetpack directional thrust and braking.
+- [x] Connect eleven research branches to field equipment, cargo, vehicle storage, energy, fabrication and base services.
+- [x] Build stacked bases, working freight networks and two-ended interplanetary travel. Cover congestion, terrain loss and saved installations.
+- [x] Give specialists six optional commissions. Deliver ore over a real freight line, work with different cutter profiles, complete a return trip between pads and unlock rewards for outer-world fieldwork.
+- [x] Append four worlds with regional ore and terrain-backed vegetation. Preserve the original five worlds' IDs and density generation on old seeds.
+- [ ] Measure time to each milestone with first-time players over complete campaigns. The dozens-of-hours target needs long-session playtests.
+
+On seed 32918, opening Rime takes 6,942 removed solid samples. Opening Ilyra takes 98,726 across the preceding worlds. Sixteen cuts on fresh faces averaged roughly 10 samples with the pick, 58 with the industrial drill and 108 with plasma. Record travel, prospecting, selling and building time separately when tuning the campaign.
 
 ## Features to develop after this expedition
 

@@ -1,27 +1,27 @@
 # Planet Killer
 
-**Solar Frontier** begins aboard your orbital station, with Vesper in the observation window. Five destructible worlds share the system. Each new expedition generates its own routes, planet sizes, terrain and mineral deposits. The station stays in orbit as you reclaim the planets beneath it.
+**Solar Frontier** begins aboard your orbital station, with Vesper in the observation window. Nine destructible worlds share the system. Each new expedition generates its own routes, planet sizes, terrain and mineral deposits. The station stays in orbit as you reclaim the planets beneath it.
 
 ![The station deployment console overlooking Vesper](docs/solar/station-home.png)
 
 ### Your first expedition
 
-1. Choose **Begin at orbital station**. **Deploy to Vesper** lands you beside mineable rock. **Build on station** equips a floor kit. The bays on either side of the center aisle are yours to build in. Use **3–6** for floors, walls, doors and windows, **R** to rotate, and **E** to reclaim a piece.
+1. Choose **New expedition**, then **Deploy to Vesper**. **Build on station** opens the construction palette. Equip a kit, aim at a surface or socket, use **R** to rotate, and click to place it. **E** reclaims a piece.
 2. Mine with the left mouse button. Once you have eight units of ore, open **Tab → Contracts** for the first payout. **Workshop** fabricates items and **Market** buys or sells them. **F1** opens the controls.
 3. Select **Skill tree**. Drag to pan and scroll to zoom. Select a skill to read what it does, what it costs and which upgrades it needs. Use the purchase button to spend credits. More nodes appear along the branches as you research.
 4. Reach **level 3** to fabricate the **Skimrunner** from 20 basalt, 12 iron, 8 copper and 4 rose quartz, or buy it for **800 credits**. **V** deploys or stows it on the surface. Its light cutter and slow starting speed improve through a dedicated eight-skill branch.
-5. Excavate **50% of Vesper** to open Rime. The same rule takes you on to Cinder, Verdance and Aurelia. Your expedition measures the terrain actually removed by tools, charges and automatic bores. **M** shows what you have unlocked and how far away the next permit is.
+5. Excavate **50% of Vesper** to open Rime. The route runs on through Cinder, Verdance, Aurelia, Ferrum, Canopy, Obsidia and Ilyra. Each outer world has a mineral used in advanced fabrication.
 6. To leave a planet, stow the hovercraft and press **F** under open sky to board the shuttle. Open **M → Fly home to the station** to dock. Your construction and mining progress persist between visits.
 
-![The hovercraft research branch with a skill selected](docs/solar/solar-research.png)
+![Jetpack technology on the expanded skill map](docs/solar/jetpack-research.png)
 
-Older expeditions resume with their terrain and previous landing permits. An owned rover becomes a Skimrunner. Choose **New expedition** from the title to archive the current voyage and begin at the station with a freshly generated system.
+**Load expedition** shows active and archived voyages with their location, playtime, level, research and last visit. Open **Manage** to rename, archive, restore or delete one, or to resume a manual save point. **F5** makes a point while playing. The game also autosaves every 12 seconds of play. Starting a second expedition keeps the first active. Previous single saves and voyage archives are imported on launch. Loading an older point keeps the newer autosave under **Before checkpoint restore**.
 
 ### Campaign and mining equipment
 
-The desk offers 34 research upgrades, 10 recipes, eight tradable materials and 11 contracts. Craft an **Automatic bore** and select **7** to place it on exposed ground. Right-click its hopper to collect ore. Up to six bores can work while you play.
+The skill map has 11 disciplines. Build powered augers, tunneling drills and laser or plasma heads in the workshop. Equip a fabricated head to change the shape of the next cut. Cargo research increases pack space and adds compression and vehicle storage. Open **B → Industry** to build a line from an automatic bore through an intake, conveyor and collector to a central stockpile. Right-click equipment to operate it.
 
-Visit and sample all five worlds, recover a solar prism and claim the atlas contract. Bore to within four metres of each core, evacuate and confirm breakup from the shuttle. The station survives the final breakup.
+Visit and sample all nine worlds, recover a solar prism and claim the atlas contract. Bore to within four metres of each core, evacuate and confirm breakup from the shuttle. The station survives the final breakup.
 
 ## Original quarry
 
