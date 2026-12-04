@@ -1,0 +1,236 @@
+extends RefCounted
+## Exercise the same title, flight, exchange, terrain, construction and save paths used in play.
+
+static func run(tree: SceneTree, check: Callable) -> bool:
+	var Scene = load("res://solar/frontier.tscn")
+	var Frontier = load("res://solar/frontier.gd")
+	var old_saves: bool = Frontier.use_saves
+	Frontier.use_saves = false
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.size = Vector2i(960,540)
+	tree.root.add_child(viewport)
+	var game = Scene.instantiate()
+	viewport.add_child(game)
+	var system = game.world
+	var pilot = game.pilot
+	check.call(system.expedition_seed > 0 and system.layout_version == 1, "a first expedition receives a new procedural system seed")
+	await preload("res://solar/world/world_checks.gd").run(system, check)
+	await preload("res://solar/station/station_checks.gd").run(game.station,check)
+	check.call(game.ui.screen == "title" and ProjectSettings.get_setting("application/run/main_scene") == "res://solar/frontier.tscn", "a fresh launch opens the Solar Frontier title")
+	var menu_labels := PackedStringArray()
+	for button in game.ui.find_children("*","Button",true,false):
+		menu_labels.append(button.text)
+	check.call("New expedition" in menu_labels and "Load expedition" in menu_labels and ("Exit game" in menu_labels) == game.ui.supports_quit(),"the main menu offers new and saved voyages and a platform-appropriate exit")
+	game._command("chart","")
+	game._command("select","2")
+	check.call(game.selected == 2 and game.orbit.current and not pilot.active, "the orbital chart can inspect Cinder before starting")
+	game._command("close","")
+	game._command("play","")
+	check.call(game.ui.screen == "station" and pilot.at_station(), "Begin opens the flight console aboard the orbital station")
+	game._command("tab","research")
+	game._command("close","")
+	check.call(game.ui.screen == "station", "closing the skill map returns to the station menu")
+	game._command("deploy","1")
+	check.call(pilot.at_station() and game.ui.screen == "station", "the station prevents deploying to Rime before the first excavation milestone")
+	game._command("close","")
+	for i in 12:
+		await tree.physics_frame
+	check.call(game.ui.screen == "play" and pilot.is_on_floor() and pilot.at_station(), "leaving the console puts the pilot on the physical deck")
+	var deck: Vector3 = game.station.to_global(Vector3(-4.5,0,3.0))
+	var normal: Vector3 = game.station.up_axis()
+	var query := PhysicsRayQueryParameters3D.create(deck+normal*2,deck-normal,1)
+	var deck_hit: Dictionary = pilot.get_world_3d().direct_space_state.intersect_ray(query)
+	game.slot = 2
+	var deck_plan: Dictionary = game._plan(deck_hit)
+	check.call(not deck_plan.is_empty() and deck_plan.get("body", 0) == -1 and deck_plan.pose.basis.y.dot(normal) > 0.99,"player kit placement aligns to the station's own deck")
+	if not deck_plan.is_empty() and game.economy.consume("floor"):
+		game.outposts.place(deck_plan)
+	game.slot = 0
+	game._command("home","")
+	# Use a reproducible expedition for input and collision regressions.
+	system.regenerate(15731)
+	game._command("deploy","0")
+	for i in 35:
+		await tree.physics_frame
+	check.call(game.ui.screen == "play" and pilot.camera.current and pilot.active and pilot.is_on_floor() and not pilot.at_station(), "Deploy lands the pilot on Vesper under local gravity")
+	var hit: Dictionary = game._target()
+	check.call(not hit.is_empty(), "the starting camera points at mineable ground in range")
+	game._update_instruments()
+	check.call(game.ui.hud_fx.aim in ["rock","ore"], "the reticle shows that the ground under it can be mined")
+	await load("res://solar/pilot/pilot_checks.gd").run(tree, pilot, game.economy, check)
+	game._primary()
+	check.call(system.progress(0) > 0 and game.economy.cargo_used() > 0, "the equipped pick modifies the live planet and puts ore in cargo")
+	check.call(not game.ui.hud_fx._pickups.is_empty() and game.ui.hud_cargo.value > 0.0, "a strike floats its pickups by the reticle and fills the cargo bar")
+	var cash: int = game.economy.credits
+	game._desk("market")
+	for row in game.economy.rows("market"):
+		if row.enabled and str(row.id).begins_with("sell"):
+			game._command("perform", row.id)
+			break
+	check.call(game.economy.credits > cash, "an available exchange action sells the actual mining proceeds")
+	game._command("close","")
+	var cleared_before: float = system.progress(0)
+	var charges_before: int = game.economy.items.dynamite
+	# Aim at a fresh, supported patch away from the first excavated pocket.
+	var outward := Vector3.RIGHT
+	var patch: Vector3 = system.surface_point(0,outward)
+	pilot.global_transform = Transform3D(Basis.looking_at(Vector3.FORWARD,outward),patch + outward*1.2)
+	pilot.velocity = Vector3.ZERO
+	for i in 5: await tree.physics_frame
+	pilot.camera.look_at(patch+outward*0.02,pilot.basis.z)
+	check.call(not game._target().is_empty(), "the charge is aimed at an intact surface")
+	game.slot = 1
+	game.strike_left = 0.0
+	game._primary()
+	check.call(system.progress(0) > cleared_before and int(game.economy.items.get("dynamite",0)) == charges_before - 1,"a flux charge removes real ground and spends one charge")
+	game.slot = 0
+	pilot.land_at(0)
+	for i in 10:
+		await tree.physics_frame
+	var away := Vector3.DOWN
+	var base: Vector3 = system.surface_point(1, away)
+	var plan: Dictionary = game.outposts.layout("floor", {"position":base, "normal":away}, system.center_of(1), Vector3.FORWARD, 0)
+	check.call(not plan.is_empty() and plan.pose.basis.y.dot(away) > 0.99, "a southern hemisphere foundation follows the local vertical")
+	if not plan.is_empty():
+		var floor_piece = game.outposts.place(plan)
+		var door_plan: Dictionary = game.outposts.layout("door", {"collider":floor_piece,"position":floor_piece.global_transform * Vector3(0,0.18,1.25),"normal":away},system.center_of(1),Vector3.FORWARD,0)
+		check.call(not door_plan.is_empty(), "door frame snaps to a floor edge")
+		if not door_plan.is_empty():
+			var door = game.outposts.place(door_plan)
+			check.call(game.outposts.operate(door) and door.get_meta("open"), "a constructed airlock responds to interaction")
+	check.call(pilot.launch_shuttle(), "the starter shuttle deploys under open sky")
+	game._open_chart()
+	game._command("select","1")
+	game._command("transfer","1")
+	check.call(not pilot.transfer_active() and game.ui.screen == "chart", "the orbital map blocks a locked destination")
+	system.mine(0,system.center_of(0),system.radius_of(0)*0.86)
+	check.call(system.progress(0) >= 0.5 and system.can_land(1) and not system.can_land(2), "real excavation licenses Rime and leaves the next gate closed")
+	game._command("transfer","1")
+	for i in 480:
+		await tree.physics_frame
+		if not pilot.transfer_active():
+			break
+	check.call(not pilot.transfer_active() and pilot.body_id == 1 and pilot.mode == "shuttle", "the chart flies an approach to Rime")
+	pilot.land_at(1)
+	for i in 30:
+		await tree.physics_frame
+	check.call(pilot.is_on_floor() and pilot.body_id == 1, "the arrival pilot stands on the new planet")
+	check.call(pilot.launch_shuttle() and pilot.dispatch_station(),"an unlocked world can return its shuttle to the station")
+	for i in 600:
+		await tree.physics_frame
+		if not pilot.transfer_active(): break
+	check.call(pilot.at_station() and game.outposts.pieces[0].get_meta("home_body") == -1,"the return trip docks at the player's constructed base")
+	var state: Dictionary = game.snapshot()
+	game._load_state(state)
+	check.call(game.economy.credits == state.economy.credits and game.outposts.pieces.size() == 3 and game.outposts.pieces[2].get_meta("open") and system.serialize() == state.world and pilot.at_station(), "restoring retains the home deck, cut terrain, airlock, credits and station location")
+	game.save_path = "user://solar-test-%d/legacy.save" % Time.get_ticks_usec()
+	game.library.root = game.save_path + ".slots"
+	game.library.legacy = game.save_path
+	game.library.open_library()
+	Frontier.use_saves = true
+	for i in 3:
+		game._save()
+	var id: String = game.expedition_id
+	var elapsed: float = game.play_seconds
+	game.autosave_left = 0.1
+	game._process(0.2)
+	check.call(game.library.read_state(id).preview.seconds >= elapsed+0.19,"the play clock and periodic autosave advance together")
+	var primary: String = game.library.root.path_join(id).path_join("autosave")
+	check.call(game.library.read_state(id).data.world == state.world and FileAccess.file_exists(primary+".bak"),"repeated disk saves round-trip exact terrain and retain a backup")
+	var resumed = Scene.instantiate()
+	resumed.save_path = game.save_path
+	viewport.add_child(resumed)
+	check.call(resumed.has_save and resumed.ui.screen == "title" and resumed.economy.credits == game.economy.credits and resumed.world.serialize() == state.world,"a fresh game instance discovers the expedition and resumes the saved terrain")
+	resumed.free()
+	var saved_pilot: Dictionary = game.library.read_state(id).data.pilot
+	var broken := FileAccess.open(primary,FileAccess.WRITE)
+	broken.store_var({"incomplete":true})
+	broken.close()
+	check.call(game.library.read_state(id).data.pilot == saved_pilot and game.library.recovered,"a damaged primary save recovers the previous flight")
+	game._save()
+	check.call(FileAccess.file_exists(primary + ".bak") and not game.library.recovered,"saving after recovery preserves the valid backup")
+	game._title()
+	game._command("checkpoint","")
+	game._resume()
+	game.economy.credits += 91
+	game._title()
+	game._command("restart","")
+	var second: String = game.expedition_id
+	check.call(second != id and game.library.list_slots(false).size() == 2,"starting another expedition keeps the original active")
+	game._command("library","")
+	game._command("library_select",id)
+	game._command("rename_slot","First survey")
+	game._command("archive_slot",id)
+	game._command("library_tab","archive")
+	game._command("library_select",id)
+	check.call(game.library.list_slots(true)[0].name == "First survey" and game.library.points(id).size() == 1,"renaming and archiving keep the original manual point")
+	game._command("archive_slot",id)
+	game._command("library_tab","active")
+	game._command("library_select",id)
+	game._command("load_point",game.library.points(id)[0].id)
+	check.call(game.expedition_id == id and game.world.serialize() == state.world and game.economy.credits == state.economy.credits,"loading an older expedition's checkpoint restores its terrain and ledger")
+	var newer_balance := 0
+	for saved_point in game.library.points(id):
+		if saved_point.get("label","") == "Before checkpoint restore":
+			newer_balance = int(game.library.read_state(id,saved_point.id).data.economy.credits)
+	check.call(newer_balance == state.economy.credits+91,"restoring a checkpoint preserves the newer autosave as an independently loadable point")
+	game._command("library","")
+	game._command("library_select",second)
+	var delete_button: Button = null
+	for button in game.ui.find_children("*","Button",true,false):
+		if button.text == "Delete…": delete_button = button
+	if delete_button: delete_button.pressed.emit()
+	var confirm: ConfirmationDialog = game.ui.get_child(-1) as ConfirmationDialog
+	check.call(confirm != null and game.library.list_slots(false).size() == 2,"clicking Delete opens confirmation and preserves both expeditions")
+	if confirm:
+		confirm.canceled.emit()
+		await tree.process_frame
+	if delete_button: delete_button.pressed.emit()
+	confirm = game.ui.get_child(-1) as ConfirmationDialog
+	if confirm: confirm.confirmed.emit()
+	check.call(game.library.list_slots(false).size() == 1 and not game.library.read_state(id).is_empty(),"confirming deletion removes only the selected expedition")
+	game._command("library_back","")
+	game._resume()
+	preload("res://solar/saves/library_checks.gd").run(game,check)
+	Frontier.use_saves = false
+	game.economy.perform("market","sell_all")
+	for i in system.body_count():
+		game.economy.visit(i)
+		game.economy.collect({"prism":1}, i)
+	game.economy.perform("contracts","atlas")
+	check.call(game.economy.atlas_complete(),"the expedition ledger authorizes breakup after all world samples")
+	game.core_seen.fill(true)
+	for i in system.body_count(): system.inherit_landing(i)
+	pilot.land_at(0)
+	check.call(pilot.launch_shuttle(), "the endgame pilot can evacuate to the shuttle")
+	game._open_chart()
+	for i in system.body_count():
+		game._command("select",str(i))
+		game._command("fracture",str(i))
+		check.call(not system.is_fractured(i),"breakup awaits a separate confirmation on body %d" % i)
+		game._command("fracture",str(i))
+	check.call(game._fractured_count() == system.body_count() and system.gravity_at(Vector3.ONE).is_zero_approx() and system.mine(0,Vector3.UP*20,3).is_empty() and game.outposts.pieces.size() == 1,"all confirmed breakups retire the gravity wells and keep the station base intact")
+	var remains: Dictionary = system.serialize()
+	system.restore({})
+	system.restore(remains)
+	check.call(system.is_fractured(1) and system.progress(2) == 1.0, "breakup survives restoring a slot")
+	game._title()
+	game._command("restart","")
+	game._command("restart","")
+	check.call(game.ui.screen == "station" and game._fractured_count() == 0 and game.economy.level == 1 and system.expedition_seed != state.world.seed and not system.can_land(1), "a completed campaign starts a fresh station expedition with a new seed and reset permits")
+	var legacy: Dictionary = state.duplicate(true)
+	legacy.version = 1
+	legacy.world = {"seed":32918}
+	legacy.economy.landings = {"0":true,"2":true}
+	legacy.pilot.erase("station")
+	legacy.pilot.body = 0
+	game._load_state(legacy)
+	check.call(system.expedition_seed == 32918 and system.layout_version == 0 and system.center_of(2) == Vector3(108,-12,-148) and system.can_land(2) and not system.can_land(1) and not system.can_land(3), "legacy expeditions keep their old orbital coordinates and previously visited destinations")
+	var migrated: Dictionary = game.snapshot()
+	game._load_state(migrated)
+	check.call(migrated.version == 2 and system.can_land(2), "grandfathered landing permits survive subsequent saves")
+	viewport.queue_free()
+	await tree.process_frame
+	Frontier.use_saves = old_saves
+	return true
