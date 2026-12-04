@@ -6,10 +6,24 @@ extends SceneTree
 ## Exits with code 1 on failure.
 
 var _failures := 0
+const SurveyChecks := preload("res://tests/survey_checks.gd")
+const PlanetChecks := preload("res://tests/planet_checks.gd")
+const MineralChecks := preload("res://tests/mineral_checks.gd")
+const GlobeChecks := preload("res://tests/globe_checks.gd")
 
 
 func _initialize() -> void:
+	# Godot 4.3's dummy renderer queries a freed mesh RID at scene teardown.
+	# Release the visual at tree exit, after all the live mesh and physics checks.
+	var version := Engine.get_version_info()
+	if DisplayServer.get_name() == "headless" and version.major == 4 and version.minor == 3:
+		node_added.connect(_prepare_dummy_mesh)
 	_run.call_deferred()
+
+
+func _prepare_dummy_mesh(node: Node) -> void:
+	if node is MeshInstance3D and not node.tree_exiting.is_connected(node.set_mesh.bind(null)):
+		node.tree_exiting.connect(node.set_mesh.bind(null), CONNECT_ONE_SHOT)
 
 
 func _run() -> void:
@@ -39,6 +53,9 @@ func _run() -> void:
 	for id in Blocks.DEFS.size():
 		if id != Blocks.AIR and not Blocks.is_item(id):
 			_check(counts.get(id, 0) > 0, "%s appears in the world (%d)" % [Blocks.block_name(id), counts.get(id, 0)])
+	SurveyChecks.check_initial(world, counts, _check)
+	PlanetChecks.geography(world, _check)
+	MineralChecks.run(world, _check)
 
 	# The terrain has collision: a physics ray straight down hits the base floor.
 	var from: Vector3 = world.base_position + Vector3(0.3, 3.0, 0.3)
@@ -121,23 +138,26 @@ func _run() -> void:
 	var vs: float = world.voxel_size
 	for gz in range(4, world.size.z - 4, 4):
 		for gx in range(4, world.size.x - 4, 4):
-			var ground: float = world.surface_height(gx * vs, gz * vs)
-			for gy in range(int((ground - 12.0) / vs), int(4.0 / vs), -4):
-				if world.get_density(Vector3i(gx, gy, gz)) < VoxelWorld.ISO:
+			for gy in range(4, world.size.y - 4, 4):
+				var point := Vector3i(gx, gy, gz)
+				if world.depth_at(Vector3(point) * vs) > 5.0 and world.get_density(point) < VoxelWorld.ISO:
 					cave_air += 1
-	_check(cave_air > 200, "caves: found %d open air samples deep underground" % cave_air)
+	_check(cave_air > 30, "caves: found %d open air samples inside the planet" % cave_air)
 
 	# Monsters: none at the surface, some when deep.
 	game.backpack.clear()
 	player.respawn()
 	await _frames(2)
 	_check(spawner.spawn_near_player() == null, "no monsters spawn at the surface")
-	player.global_position = Vector3(world.base_position.x + 10, WorldConfig.SURFACE_Y - 30.0, world.base_position.z + 10)
+	player.global_position = world.planet_center() + Vector3.UP * 9.0
+	world.dig(player.global_position, 4.5)
+	while world.is_busy():
+		await process_frame
 	var mon = spawner.spawn_near_player()
-	_check(mon != null, "a monster spawns when you are 30m down (%s)" % (mon.kind["name"] if mon else "none"))
+	_check(mon != null, "a monster spawns in the deep interior (%s)" % (mon.kind["name"] if mon else "none"))
 	if mon:
-		var mdepth: float = WorldConfig.SURFACE_Y - mon.global_position.y
-		_check(mdepth >= Monsters.MIN_DEPTH, "it spawned deep enough (%.0fm)" % mdepth)
+		var mdepth: float = world.depth_at(mon.global_position)
+		_check(mdepth >= spawner.minimum_depth(), "it spawned deep enough (%.0fm)" % mdepth)
 		# Shoot it point blank until it dies.
 		mon.global_position = player.camera.global_position - player.camera.global_basis.z * 3.0
 		var money_before: int = game.money
@@ -195,11 +215,12 @@ func _run() -> void:
 
 	# --- Base building ---------------------------------------------------------------
 	var builder = main.builder
-	player.global_position = world.base_position + Vector3(0, 0.2, 3.0)
+	player.global_position = world.base_position + Vector3(0, 1.0, 3.0)
 	player.velocity = Vector3.ZERO
-	player.rotation.y = 0.0
+	player.global_basis = Basis.IDENTITY
 	player.camera.rotation.x = -0.9 # look down at the floor in front
-	await _frames(3)
+	for i in 12:
+		await physics_frame
 	game.money = 1000
 	game.storage = {}
 	builder.set_building(true)
@@ -209,8 +230,13 @@ func _run() -> void:
 	game.storage = {Blocks.PLANKS: 10}
 	_check(builder.try_place(), "placing a wall in build mode works")
 	_check(builder.pieces.size() == count_before + 1 and game.material_count(Blocks.PLANKS) == 6, "the wall cost 4 planks (%d left)" % game.material_count(Blocks.PLANKS))
-	await _frames(2)
+	if builder.pieces.size() > count_before:
+		var built: Node3D = builder.pieces.back()["node"]
+		player.camera.look_at(built.global_position + built.global_basis.y * 0.8, player.up_direction)
+		await physics_frame
+		await physics_frame
 	_check(builder.try_remove(), "removing the wall works")
+	player.camera.rotation = Vector3.ZERO
 	_check(game.material_count(Blocks.PLANKS) == 10 and game.money == 1000, "removing gives the planks back")
 	builder.set_building(false)
 	_check(not game.building, "build mode turns off")
@@ -267,7 +293,7 @@ func _run() -> void:
 	# Chopping a tree trunk fells the whole tree.
 	_check(world.trees.size() > 20, "the world knows where its %d trees are" % world.trees.size())
 	var tree: Dictionary = world.trees[0]
-	var trunk_spot: Vector3 = Vector3(tree["base"].x, tree["ground"] + 1.0, tree["base"].z)
+	var trunk_spot: Vector3 = tree["foot"] + tree["up"]
 	var felled: Dictionary = world.fell_tree_near(trunk_spot)
 	_check(felled.get(Blocks.LOG, 0.0) > 0.5, "felling a tree gives %.1f logs" % felled.get(Blocks.LOG, 0.0))
 	_check(world.is_air(trunk_spot), "the trunk is gone")
@@ -342,9 +368,9 @@ func _run() -> void:
 	_check(not paused and not game.ui_open, "closing it unpauses")
 
 	# The listening spike.
-	var deep: Vector3 = world.base_position + Vector3(-15, -30, 12)
+	var deep: Vector3 = world.planet_center() + Vector3(-4, 0, 2)
 	var echo: Dictionary = world.echo_scan(deep, 32.0, true)
-	_check(echo["cave"] != Vector3.INF, "a listening spike 30m down hears a cave (%s)" % echo["cave"])
+	_check(echo["cave"] != Vector3.INF, "a listening spike inside the planet hears a cave (%s)" % echo["cave"])
 	_check(echo["ore"] != Vector3.INF, "and rings off %s" % Blocks.block_name(echo["ore_id"]))
 	world.dig(deep + Vector3(4, 0, 0), 2.5)
 	var echo2: Dictionary = world.echo_scan(deep, 32.0, false)
@@ -420,7 +446,7 @@ func _run() -> void:
 	game.storage.erase(Blocks.IRON)
 	_check(game.buy("splitter") and game.splitter_level == 1, "bought a Seam Splitter with raw iron")
 	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
-	var split: float = player.use_splitter()
+	var split := SurveyChecks.strike_seam(world, player, seam_m, _check)
 	_check(split > 0.5 and absf(float(game.backpack.get(Blocks.IRON, 0.0)) - split) < 0.01 and game.backpack.size() == 1, "pressing V peels %.1f blocks of iron, and only iron" % split)
 	_check(world.get_density(seam) == 0, "the seam is cut out of the rock")
 	player.target = {"hit": true, "pos": seam_m, "normal": Vector3.UP, "id": Blocks.IRON}
@@ -560,6 +586,9 @@ func _run() -> void:
 	world.dig(world.base_position + Vector3(8, 0, -8), 2.0)
 	_check(SaveGame.save(world, builder, main.seed_value, dir), "saving writes the files")
 	var state: Dictionary = SaveGame.load_state(dir)
+	_check(state.get("world_shape") == "sphere" and not SaveGame.is_legacy_quarry(state)
+			and SaveGame.is_legacy_quarry({"seed": 1337, "grid": [160, 192, 160]}),
+			"the loader distinguishes an original quarry save from a spherical survey save")
 	_check(int(state.get("game", {}).get("money", -1)) == money_saved, "the save remembers your money")
 	_check(state.get("pieces", []).size() == pieces_saved, "the save remembers %d built pieces" % pieces_saved)
 	var arrays: Array = SaveGame.load_world(world.density.size(), dir)
@@ -588,8 +617,41 @@ func _run() -> void:
 	SaveGame.delete(dir)
 
 	await _check_ground_cover(world)
+	await SurveyChecks.run(main, game, _check)
+	await PlanetChecks.underside(main, _check)
+	await GlobeChecks.run(main, game, _check)
+	load("res://solar/economy/economy_checks.gd").run(_check)
+	await load("res://solar/economy/extractor_checks.gd").run(self, _check)
+	await preload("res://solar/industry/industry_checks.gd").run(self,_check)
+	var ui_ok = await load("res://solar/ui/interface_checks.gd").run(self, _check)
+	_check(ui_ok == true, "station and skill interface checks completed")
+	var facts_ok = await load("res://solar/ui/facts_checks.gd").run(self, _check)
+	_check(facts_ok == true, "item inspector checks completed")
+	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
+	_check(solar_complete == true, "the complete solar campaign integration suite ran")
+	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)
+	_check(shift_complete == true, "the First Shift guide suite ran")
+	await _drain_test_audio()
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
+
+
+func _drain_test_audio() -> void:
+	# The audio mixer releases stopped one-shots asynchronously. Let it finish
+	# while the server is still alive, including when the suite exits on a failure.
+	var pending: Array[WeakRef] = []
+	for voice in root.find_children("*", "AudioStreamPlayer", true, false):
+		if voice.playing:
+			pending.append(weakref(voice.get_stream_playback()))
+		voice.stop()
+		voice.stream = null
+	var deadline := Time.get_ticks_msec() + 4000
+	while not pending.is_empty() and Time.get_ticks_msec() < deadline:
+		for i in range(pending.size()-1, -1, -1):
+			if not pending[i].get_ref():
+				pending.remove_at(i)
+		if not pending.is_empty():
+			await process_frame
 
 
 ## Exercise a real surface chunk after all gameplay checks, away from the base.

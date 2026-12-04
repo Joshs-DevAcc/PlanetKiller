@@ -22,3 +22,16 @@ const LIST := [
 	{"text": "Reach the core (93m)",                   "stat": "depth",      "target": 93,    "reward": 5000},
 	{"text": "Earn $100,000 in total",                 "stat": "earned",     "target": 100000, "reward": 10000},
 ]
+
+const PLANET_DEPTHS := {5: 5, 10: 10, 13: 15, 15: 19}
+
+
+static func for_world(index: int, legacy: bool) -> Dictionary:
+	if index >= LIST.size():
+		return {}
+	if legacy or not PLANET_DEPTHS.has(index):
+		return LIST[index]
+	var goal: Dictionary = LIST[index].duplicate()
+	goal["target"] = PLANET_DEPTHS[index]
+	goal["text"] = "Reach the core region (19 m)" if index == 15 else "Reach %d m deep" % goal["target"]
+	return goal
