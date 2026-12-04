@@ -5,7 +5,7 @@ extends RefCounted
 static func run(world, check: Callable) -> void:
 	var original: Dictionary = world.serialize()
 	world.restore({})
-	check.call(world.body_count() == 5 and world.can_land(0) and not world.can_land(1) and not world.can_land(4),"an untouched five-world system offers only Vesper for deployment")
+	check.call(world.body_count() == 9 and world.can_land(0) and not world.can_land(1) and not world.can_land(8),"an untouched nine-world system offers only Vesper for deployment")
 	var tree: SceneTree = world.get_tree()
 	await tree.physics_frame
 	await tree.physics_frame
@@ -33,7 +33,7 @@ static func run(world, check: Callable) -> void:
 		check.call(after.has("position") and Vector3(after.position).distance_to(center)<holes[i].distance_to(center)-1.4,"planet %d ray now hits the recessed floor of the mined crater" % i)
 		var terrain = world.bodies[i]
 		var walls := 0
-		var expected: String = ["quartz","crystal","prism","crystal","prism"][i]
+		var expected: String = ["quartz","crystal","prism","crystal","prism","nickel","amber","iridium","aether"][i]
 		for c in terrain.geodes.size():
 			var core: Vector3 = terrain.geodes[c]
 			if not terrain.solid_at(core):

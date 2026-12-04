@@ -6,13 +6,13 @@ const Body := preload("res://solar/world/body.gd")
 const SKY_SHADER := preload("res://solar/world/deep_space.gdshader")
 const HALO := preload("res://solar/world/halo.gdshader")
 const RINGS := preload("res://solar/world/rings.gdshader")
-const NAMES := ["Vesper", "Rime", "Cinder", "Verdance", "Aurelia"]
-const GEOLOGY := ["Copper shelves and rose quartz", "Cobalt icefields and crystal geodes", "Volcanic gold and solar prism", "Malachite ridges and crystal-lined hollows", "Golden dunes and buried prism reefs"]
-const CENTERS := [Vector3.ZERO, Vector3(-108,28,-112), Vector3(108,-12,-148), Vector3(-175,16,88), Vector3(157,35,117)]
-const RADII := [22.0,17.0,19.0,18.0,20.0]
-const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4]
-const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772")]
-const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f")]
+const NAMES := ["Vesper", "Rime", "Cinder", "Verdance", "Aurelia", "Ferrum", "Canopy", "Obsidia", "Ilyra"]
+const GEOLOGY := ["Copper shelves and rose quartz", "Cobalt icefields and crystal geodes", "Volcanic gold and solar prism", "Malachite ridges and crystal-lined hollows", "Golden dunes and buried prism reefs", "Bare alloy escarpments · deep nickel lodes", "Cloud forest and buried amber nodules", "Basalt calderas · iridium in the roots of volcanic ridges", "Low-gravity fluted reefs · aether geodes near the core"]
+const CENTERS := [Vector3.ZERO, Vector3(-108,28,-112), Vector3(108,-12,-148), Vector3(-175,16,88), Vector3(157,35,117), Vector3(-340,-38,-210), Vector3(319,70,-242), Vector3(-327,92,338), Vector3(345,-68,300)]
+const RADII := [22.0,17.0,19.0,18.0,20.0, 16.0,19.0,17.0,18.0]
+const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4, 14.4,8.2,12.8,4.3]
+const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772"), Color("#c4d2da"),Color("#90e9b5"),Color("#ff7356"),Color("#b5aaff")]
+const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f"), Color("#697881"),Color("#617e54"),Color("#6a4553"),Color("#8683b6")]
 const ROUTE_THRESHOLD := 0.5
 const SUN_DIR := Vector3(-0.66,0.65,0.36)
 
@@ -318,6 +318,8 @@ func _decorate(i: int) -> void:
 		belt.material_override = dust
 		group.add_child(belt)
 	_outcrops(i)
+	if i in [3,6]:
+		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,i==6)
 
 
 func _ring_mesh(r: float) -> ArrayMesh:

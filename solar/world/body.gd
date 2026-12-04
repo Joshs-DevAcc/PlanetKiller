@@ -5,12 +5,12 @@ extends Node3D
 const CHUNK := 9
 const ISO := 128
 const SPACING := 1.0
-const MATERIALS := ["stone", "iron", "copper", "quartz", "cobalt", "crystal", "gold", "prism"]
+const MATERIALS := ["stone", "iron", "copper", "quartz", "cobalt", "crystal", "gold", "prism", "nickel", "amber", "iridium", "aether"]
 const ORE_COLORS := [Color.WHITE, Color("#a48782"), Color("#d48456"), Color("#e5b3c5"),
-	Color("#528abb"), Color("#84e8e1"), Color("#ecc176"), Color("#e083ca")]
-const SOILS := [Color("#c18365"), Color("#a8c6d0"), Color("#766b78"), Color("#79aa89"), Color("#e2bd75")]
-const ROCKS := [Color("#7d5953"), Color("#506d86"), Color("#4b414f"), Color("#325f50"), Color("#ab7052")]
-const LINING := [3,5,7,5,7]
+	Color("#528abb"), Color("#84e8e1"), Color("#ecc176"), Color("#e083ca"), Color("#bdcfd2"), Color("#ffb651"), Color("#d4bde6"), Color("#8bffee")]
+const SOILS := [Color("#c18365"), Color("#a8c6d0"), Color("#766b78"), Color("#79aa89"), Color("#e2bd75"),Color("#aab7ba"),Color("#719960"),Color("#a4655b"),Color("#9b88b9")]
+const ROCKS := [Color("#7d5953"), Color("#506d86"), Color("#4b414f"), Color("#325f50"), Color("#ab7052"),Color("#4d606f"),Color("#524832"),Color("#48394a"),Color("#51476f")]
+const LINING := [3,5,7,5,7,8,9,10,11]
 const TERRAIN := preload("res://solar/world/regolith.gdshader")
 const STONE_TEXTURE := preload("res://art/cleaved_stone.png")
 
@@ -27,6 +27,7 @@ var veins := FastNoiseLite.new()
 var initial_solid := 0
 var remaining := 0
 var changed := false
+var encoded_density := ""
 var chunks := {}
 var terrain_material := ShaderMaterial.new()
 var body := StaticBody3D.new()
@@ -87,6 +88,14 @@ func shell(normal: Vector3) -> float:
 		h += 1.2 * (1.0 - absf(sin(variation * 5.5 + normal.z * 12)))
 	elif index == 4:
 		h += 0.8 * sin(normal.x * 17 + variation * 2 + normal.z * 5)
+	elif index == 5:
+		h += 1.3 * floor((variation + 0.6) * 3.0) / 3.0
+	elif index == 6:
+		h += 1.4 * smoothstep(-0.3,0.45,variation) - 0.8
+	elif index == 7:
+		h += 1.5 * (1.0 - absf(sin(normal.y*8.0 + variation*4.0)))
+	elif index == 8:
+		h += 1.6 * sin(normal.x*9.0 + normal.z*6.0 + variation*3.0)
 	for crater in craters:
 		var chord := 2.0 - 2.0 * normal.dot(Vector3(crater.x, crater.y, crater.z))
 		var aperture := crater.w * crater.w
@@ -125,6 +134,8 @@ func _ore(p: Vector3, depth: float) -> int:
 			return 7
 		if depth > 1.0 and vein < -0.13:
 			return 6
+	if index >= 5 and depth > 2.5 + (index-5)*0.85 and vein > 0.16 + (index-5)*0.018:
+		return LINING[index]
 	if vein > 0.12:
 		return 2
 	if vein < -0.11:
@@ -243,6 +254,7 @@ func mine(p: Vector3, brush: float) -> Dictionary:
 					continue
 				density[i] = value
 				changed = true
+				encoded_density = ""
 				if old >= ISO and value < ISO:
 					remaining -= 1
 					var key: String = MATERIALS[ores[i]]
@@ -265,7 +277,9 @@ func mine(p: Vector3, brush: float) -> Dictionary:
 func serialize() -> String:
 	if not changed:
 		return ""
-	return Marshalls.raw_to_base64(density.compress(FileAccess.COMPRESSION_DEFLATE))
+	if encoded_density.is_empty():
+		encoded_density = Marshalls.raw_to_base64(density.compress(FileAccess.COMPRESSION_DEFLATE))
+	return encoded_density
 
 
 func reset_volume() -> void:
@@ -273,6 +287,7 @@ func reset_volume() -> void:
 	density.clear()
 	_generate()
 	changed = false
+	encoded_density = ""
 	_mesh_all()
 	_refresh_formations()
 
@@ -287,6 +302,7 @@ func restore(encoded: String) -> void:
 	if loaded.size() != density.size():
 		return
 	density = loaded
+	encoded_density = encoded
 	changed = true
 	remaining = 0
 	for sample in density:

@@ -17,8 +17,8 @@ void vertex() {
 	body_position = VERTEX;
 	body_normal = NORMAL;
 	float id = floor(UV.x + 0.5);
-	metal = float(id == 1.0 || id == 2.0 || id == 4.0 || id == 6.0);
-	gemstone = float(id == 3.0 || id == 5.0 || id == 7.0);
+	metal = float(id == 1.0 || id == 2.0 || id == 4.0 || id == 6.0 || id == 8.0 || id == 10.0);
+	gemstone = float(id == 3.0 || id == 5.0 || id == 7.0 || id == 9.0 || id == 11.0);
 }
 
 void fragment() {
@@ -74,10 +74,21 @@ void fragment() {
 		float bands = smoothstep(0.18,0.76,sin(4.2*warp+upland));
 		pigment = mix(pigment,vec3(0.04,0.26,0.16)*grain,bands*0.69);
 		pigment += vec3(0.09,0.18,0.12)*pow(max(sweep,0.0),6.0);
-	} else {
+	} else if (biome < 4.5) {
 		float dune = smoothstep(-0.40,0.67,sin(phase*1.4+upland));
 		pigment = mix(pigment,vec3(0.52,0.30,0.092)*grain,dune*0.70);
 		pigment += vec3(0.18,0.12,0.046)*bed;
+	} else if (biome < 5.5) {
+		pigment = mix(pigment, vec3(0.24,0.29,0.33)*grain, bed*0.55);
+	} else if (biome < 6.5) {
+		float moss = smoothstep(0.30,0.85,aspect)*smoothstep(-0.5,0.45,upland);
+		pigment = mix(pigment,vec3(0.10,0.25,0.075)*grain,moss*0.7);
+	} else if (biome < 7.5) {
+		float fissure = 1.0-smoothstep(0.02,0.09,abs(sweep));
+		pigment += vec3(0.48,0.085,0.025)*fissure*frequency_fade;
+	} else {
+		float reef = smoothstep(0.32,0.92,sin(phase*2.0+upland));
+		pigment = mix(pigment,vec3(0.085,0.30,0.32)*grain,reef*0.58);
 	}
 	float vein = (1.0 - smoothstep(0.06,0.28,abs(sin(phase*3.5 + fracture*2.5)))) * frequency_fade;
 	float fleck = smoothstep(0.48,0.78,fracture);
