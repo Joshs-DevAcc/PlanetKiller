@@ -8,6 +8,7 @@ const Ink = preload("res://solar/ui/field_ink.gd")
 const SurveyPaper = preload("res://solar/ui/survey_paper.gd")
 const SurveyGlyph = preload("res://solar/ui/survey_glyph.gd")
 const FieldButton = preload("res://solar/ui/field_button.gd")
+const Facts = preload("res://solar/ui/item_facts.gd")
 const INK := Ink.INK
 const CARD := Ink.PLATE
 const TEXT := Ink.PAPER
@@ -49,6 +50,10 @@ var market_mode := "sell"
 var work_mode := "Equipment"
 var recipe_to_show := ""
 var chart_sidebar: PanelContainer
+## The row whose facts the workshop or market inspector shows, per tab.
+var inspected := {"craft": "", "market": ""}
+var fact_box: VBoxContainer
+var row_panels := {}
 var guide := {}
 var guide_card: PanelContainer
 var guide_label: Label
@@ -95,6 +100,8 @@ func _clear(page: String) -> void:
 	toast_label = null
 	guide_card = null
 	chart_sidebar = null
+	fact_box = null
+	row_panels.clear()
 	orbit_tags.clear()
 	for c in get_children():
 		remove_child(c)
@@ -684,32 +691,33 @@ func _describe_skill(id: String) -> void:
 	var item: Dictionary = Catalog.RESEARCH[id]
 	var row: Dictionary = tree_map.rows[id]
 	_readout(inspector,SkillMap.group_for(id).to_upper(),13,MINT)
-	_txt(inspector,item.name,28,TEXT,true,true)
-	_txt(inspector,item.desc,18,TEXT,false,true)
+	_txt(inspector,item.name,26,TEXT,true,true)
+	_txt(inspector,item.desc,17,TEXT,false,true)
 	_rule(inspector)
-	_txt(inspector,"Research cost",15,MUTED)
-	_txt(inspector,"%d credits" % item.cost,25,AMBER,true)
+	var price := _row(inspector,8)
+	_txt(price,"Research cost",15,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_txt(price,"%d credits" % item.cost,22,AMBER,true)
 	var owns: bool = row.action == "Installed"
+	# The purchase stays near the top so it is visible without scrolling at 960×540.
+	var purchase := _cmd(inspector,"Installed" if owns else "Research for %d cr" % item.cost,"perform",id,row.enabled)
+	purchase.disabled = not row.enabled
 	var shortfall: int = maxi(int(item.cost)-eco.credits,0)
 	if not owns:
 		if shortfall > 0:
-			_txt(inspector,"Earn %d more credits." % shortfall,16,MUTED,false,true)
+			_txt(inspector,"Earn %d more credits." % shortfall,15,MUTED,false,true)
 		if eco.level < item.level:
-			_txt(inspector,"Reach level %d (current level %d)." % [item.level,eco.level],16,AMBER,false,true)
+			_txt(inspector,"Reach level %d (current level %d)." % [item.level,eco.level],15,AMBER,false,true)
 		if item.get("equipment","") == "hovercraft" and not eco.has_vehicle("hovercraft"):
-			_txt(inspector,"A hovercraft is required.",16,AMBER,false,true)
+			_txt(inspector,"A hovercraft is required.",15,AMBER,false,true)
 			_act(inspector,"View hovercraft blueprint",_show_vehicle_recipe,false,true)
-		if item.has("sample") and eco.metric(item.sample) == 0:
-			_txt(inspector,"Recover a sample of %s." % Catalog.ORES[item.sample].name,16,AMBER,false,true)
 		var parents: Array = item.get("requires",[])
 		if not parents.is_empty():
-			_txt(inspector,"PREREQUISITES",13,MUTED,true)
+			_readout(inspector,"PREREQUISITES",12,MUTED)
 		for parent in parents:
 			var installed: bool = tree_map.rows[parent].action=="Installed"
 			var dep := _act(inspector,("✓ " if installed else "↗ ")+str(Catalog.RESEARCH[parent].name),tree_map.see_skill.bind(parent),false,true)
 			dep.tooltip_text="Locate this prerequisite in the tree"
-	var purchase := _cmd(inspector,"Installed" if owns else "Research for %d cr" % item.cost,"perform",id,row.enabled)
-	purchase.disabled = not row.enabled
+	_fact_sheet(inspector,Facts.describe(eco,"research",id),false)
 
 func _show_vehicle_recipe() -> void:
 	work_mode = "Equipment"
@@ -732,11 +740,28 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	if tab != "contracts":
 		_txt(page,eco.inventory_text(),15,MINT,false,true)
 		if tab == "craft" and work_mode == "Equipment" and eco.tool_id() != "pick":
-			_cmd(toolbar,"Equip survey pick","equip","pick",false,true).tooltip_text = "Switch to the unpowered starter tool"
+			var starter := _cmd(toolbar,"Equip survey pick","equip","pick",false,true)
+			starter.tooltip_text = "Switch to the unpowered starter tool"
+			starter.focus_entered.connect(func(): _inspect("pick"))
+			starter.mouse_entered.connect(func(): _inspect("pick"))
 	list_scroll=ScrollContainer.new()
 	list_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	list_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	page.add_child(list_scroll)
+	if inspected.has(tab):
+		# Workshop and market rows explain themselves in an inspector beside the list.
+		var content := _row(page,10)
+		content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content.add_child(list_scroll)
+		var side := _panel(content,true,13)
+		side.custom_minimum_size.x = clampf(size.x*0.3,262,372)
+		var facts_scroll := ScrollContainer.new()
+		facts_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		side.add_child(facts_scroll)
+		fact_box = _stack(facts_scroll,7)
+		fact_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		page.add_child(list_scroll)
 	var list:=_stack(list_scroll,6)
 	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var requested: Control
@@ -750,11 +775,13 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		var panel:=_panel(list,true,8)
 		if tab == "craft" and entry.id == recipe_to_show:
 			requested = panel
-			panel.add_theme_stylebox_override("panel",_style(CARD,MINT,11,11))
-		elif _guiding() and entry.id in guide.get("rows",[]):
-			var marked := _style(CARD,AMBER,11,11)
-			marked.set_border_width_all(2)
-			panel.add_theme_stylebox_override("panel",marked)
+			inspected.craft = entry.id
+		if inspected.has(tab):
+			row_panels[entry.id] = panel
+			panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			panel.gui_input.connect(_row_clicked.bind(entry.id))
+			panel.tooltip_text = "Select to read what %s does" % entry.title
+		_row_look(panel,entry.id)
 		var line:=_row(panel,10)
 		var symbol := "contract" if tab == "contracts" else "crystal"
 		if tab == "craft":
@@ -773,8 +800,11 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 			var equipped: bool = eco.tool_id() == entry.id
 			var change := _cmd(line, "Equipped" if equipped else "Equip", "equip", entry.id, false, true)
 			change.disabled = equipped
+			change.focus_entered.connect(_inspect.bind(entry.id))
 			continue
 		var b:=_cmd(line,entry.action,"perform",entry.id,entry.enabled,true)
+		if inspected.has(tab):
+			b.focus_entered.connect(_inspect.bind(entry.id))
 		b.disabled=not entry.enabled
 		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		b.custom_minimum_size.x=120
@@ -783,6 +813,118 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		recipe_to_show = ""
 	else:
 		list_scroll.set_deferred("scroll_vertical",previous)
+	if inspected.has(tab):
+		_inspect(_default_inspection())
+
+## Keep the current choice when it is still listed; otherwise prefer the guide's row,
+## then the first row that can be used now.
+func _default_inspection() -> String:
+	var keep: String = inspected.get(tab,"")
+	if row_panels.has(keep) or (keep == "pick" and tab == "craft" and work_mode == "Equipment"):
+		return keep
+	for id in guide.get("rows",[]) if _guiding() else []:
+		if row_panels.has(id):
+			return id
+	var first := ""
+	for entry in eco.rows(tab):
+		if row_panels.has(entry.id):
+			if entry.enabled:
+				return entry.id
+			if first.is_empty():
+				first = entry.id
+	return first
+
+func _row_clicked(event: InputEvent, id: String) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_inspect(id)
+
+func _row_look(panel: PanelContainer, id: String) -> void:
+	if _guiding() and id in guide.get("rows",[]):
+		var marked := _style(CARD,AMBER,11,11)
+		marked.set_border_width_all(2)
+		panel.add_theme_stylebox_override("panel",marked)
+	elif inspected.get(tab,"") == id and inspected.has(tab):
+		var chosen := _style(CARD,MINT,11,11)
+		chosen.border_width_left = 3
+		panel.add_theme_stylebox_override("panel",chosen)
+	else:
+		var surface := _style(Ink.PANEL,BORDER,8,8)
+		surface.border_width_top = 2
+		panel.add_theme_stylebox_override("panel",surface)
+
+## Show what a workshop recipe or market lot does in the inspector beside the list.
+func _inspect(id: String) -> void:
+	if not inspected.has(tab) or not is_instance_valid(fact_box):
+		return
+	inspected[tab] = id
+	for row_id in row_panels:
+		if is_instance_valid(row_panels[row_id]):
+			_row_look(row_panels[row_id],row_id)
+	for c in fact_box.get_children():
+		fact_box.remove_child(c)
+		c.queue_free()
+	var facts: Dictionary = Facts.describe(eco,tab,id) if id != "" else {}
+	if facts.is_empty():
+		_txt(fact_box,"Select a row to see what it does.",15,MUTED,false,true)
+		return
+	_fact_sheet(fact_box,facts,true)
+
+## The shared item facts layout: what changes, numbers, use, example, cost and unlocks.
+func _fact_sheet(parent: Control, facts: Dictionary, header: bool) -> void:
+	if facts.is_empty():
+		return
+	if header:
+		_readout(parent,str(facts.kind).to_upper(),12,MINT)
+		_txt(parent,facts.title,22,TEXT,true,true)
+		if str(facts.what) != "":
+			_txt(parent,facts.what,15,TEXT,false,true)
+	var stats: Array = facts.stats
+	if not stats.is_empty():
+		_section(parent,str(facts.get("compare_label","Now → next")))
+		for stat in stats:
+			var line := _row(parent,6)
+			var name_label := _txt(line,stat.label,14,MUTED,false,true)
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var reading: String = stat.now if stat.same else "%s → %s" % [stat.now, stat.next]
+			var tint := MINT if stat.same else (AMBER if stat.better else TEXT)
+			var value := _readout(line,reading,14,tint)
+			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if str(facts.use) != "":
+		_section(parent,"How to use it")
+		_txt(parent,facts.use,15,TEXT,false,true)
+	if str(facts.example) != "":
+		_section(parent,"Example")
+		var card := PanelContainer.new()
+		var look := _style(INK,AMBER,10,7)
+		look.set_border_width_all(0)
+		look.border_width_left = 3
+		card.add_theme_stylebox_override("panel",look)
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(card)
+		_txt(card,facts.example,15,TEXT,false,true)
+	var costs: Array = facts.costs
+	if not costs.is_empty():
+		_section(parent,"Cost · in cargo / needed")
+		for cost in costs:
+			var line := _row(parent,6)
+			_txt(line,("✓ " if cost.ok else "· ")+str(cost.label),14,TEXT if cost.ok else MUTED,false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_readout(line,"%d / %d" % [cost.have,cost.need],14,MINT if cost.ok else AMBER)
+	for title_and_key in [["Needs","requires"],["Unlocks","unlocks"]]:
+		var lines: Array = facts.get(title_and_key[1],[])
+		if lines.is_empty():
+			continue
+		_section(parent,title_and_key[0])
+		for line in lines:
+			_txt(parent,line,14,MINT if title_and_key[1] == "unlocks" else TEXT,false,true)
+	for note in facts.notes:
+		_txt(parent,note,14,MUTED,false,true)
+
+func _section(parent: Control, caption: String) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 2
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(gap)
+	_readout(parent,caption.to_upper(),12,Ink.QUIET)
 
 func _contract_filter(id: String) -> void:
 	contract_series = id
