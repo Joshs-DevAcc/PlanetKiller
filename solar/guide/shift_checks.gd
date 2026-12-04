@@ -107,7 +107,10 @@ static func _in_order(tree: SceneTree, check: Callable, seed_value: int) -> void
 	check.call(game.economy.metric("mined") >= 8 and game.ui.guide.title == "Claim the first contract", "seed %d: real mining fills the sample (%d ore)" % [seed_value, game.economy.metric("mined")])
 	# Quit halfway: write the save to disk and resume it in a fresh game.
 	var Frontier = load("res://solar/frontier.gd")
-	game.save_path = "user://shift-test-%d.save" % Time.get_ticks_usec()
+	game.save_path = "user://shift-test-%d/legacy.save" % Time.get_ticks_usec()
+	game.library.legacy = game.save_path
+	game.library.root = game.save_path + ".slots"
+	game.library.open_library()
 	Frontier.use_saves = true
 	game._save()
 	var resumed = load("res://solar/frontier.tscn").instantiate()
@@ -117,9 +120,8 @@ static func _in_order(tree: SceneTree, check: Callable, seed_value: int) -> void
 	resumed._update_shift()
 	check.call(resumed.ui.screen == "play" and resumed.shift.current(resumed.economy) == 2 and not resumed.shift.hidden and resumed.economy.metric("mined") == game.economy.metric("mined"), "seed %d: quitting halfway resumes on the same step with the same ore" % seed_value)
 	resumed.free()
-	for suffix in ["", ".bak", ".new"]:
-		if FileAccess.file_exists(game.save_path + suffix):
-			DirAccess.remove_absolute(game.save_path + suffix)
+	game.library.erase(game.expedition_id)
+	preload("res://solar/saves/library_checks.gd").clean_fixture(game.save_path.get_base_dir())
 	Frontier.use_saves = false
 	# Hide and bring back through the handbook.
 	game._toggle_guide()

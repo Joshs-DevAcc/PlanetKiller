@@ -120,28 +120,62 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	var state: Dictionary = game.snapshot()
 	game._load_state(state)
 	check.call(game.economy.credits == state.economy.credits and game.outposts.pieces.size() == 3 and game.outposts.pieces[2].get_meta("open") and system.serialize() == state.world and pilot.at_station(), "restoring retains the home deck, cut terrain, airlock, credits and station location")
-	game.save_path = "user://solar-test-%d.save" % Time.get_ticks_usec()
+	game.save_path = "user://solar-test-%d/legacy.save" % Time.get_ticks_usec()
+	game.library.root = game.save_path + ".slots"
+	game.library.legacy = game.save_path
+	game.library.open_library()
 	Frontier.use_saves = true
 	for i in 3:
 		game._save()
-	check.call(game._read_save().get("world") == state.world and FileAccess.file_exists(game.save_path + ".bak"), "repeated disk saves round-trip exact terrain and retain a backup")
+	var id: String = game.expedition_id
+	var primary: String = game.library.root.path_join(id).path_join("autosave")
+	check.call(game.library.read_state(id).data.world == state.world and FileAccess.file_exists(primary+".bak"),"repeated disk saves round-trip exact terrain and retain a backup")
 	var resumed = Scene.instantiate()
 	resumed.save_path = game.save_path
 	viewport.add_child(resumed)
 	check.call(resumed.has_save and resumed.ui.screen == "title" and resumed.economy.credits == game.economy.credits and resumed.world.serialize() == state.world,"a fresh game instance discovers the expedition and resumes the saved terrain")
 	resumed.free()
-	var saved_pilot: Dictionary = game._read_save().pilot
-	var broken := FileAccess.open(game.save_path, FileAccess.WRITE)
-	var damaged := state.duplicate()
-	damaged["structures"] = "incomplete"
-	broken.store_var(damaged)
+	var broken := FileAccess.open(primary,FileAccess.WRITE)
+	broken.store_var({"incomplete":true})
 	broken.close()
-	check.call(game._read_save().get("pilot") == saved_pilot and game.recovered_backup, "a damaged primary save recovers the previous flight")
+	check.call(game.library.read_state(id).data.pilot == state.pilot and game.library.recovered,"a damaged primary save recovers the previous flight")
 	game._save()
-	check.call(FileAccess.file_exists(game.save_path + ".bak") and not game.recovered_backup, "saving after recovery preserves the valid backup")
-	for suffix in ["", ".bak", ".new"]:
-		if FileAccess.file_exists(game.save_path + suffix):
-			DirAccess.remove_absolute(game.save_path + suffix)
+	check.call(FileAccess.file_exists(primary + ".bak") and not game.library.recovered,"saving after recovery preserves the valid backup")
+	game._title()
+	game._command("checkpoint","")
+	game._command("restart","")
+	var second: String = game.expedition_id
+	check.call(second != id and game.library.list_slots(false).size() == 2,"starting another expedition keeps the original active")
+	game._command("library","")
+	game._command("library_select",id)
+	game._command("rename_slot","First survey")
+	game._command("archive_slot",id)
+	game._command("library_tab","archive")
+	game._command("library_select",id)
+	check.call(game.library.list_slots(true)[0].name == "First survey" and game.library.points(id).size() == 1,"renaming and archiving keep the original manual point")
+	game._command("archive_slot",id)
+	game._command("library_tab","active")
+	game._command("library_select",id)
+	game._command("load_point",game.library.points(id)[0].id)
+	check.call(game.expedition_id == id and game.world.serialize() == state.world and game.economy.credits == state.economy.credits,"loading an older expedition's checkpoint restores its terrain and ledger")
+	game._command("library","")
+	game._command("library_select",second)
+	var delete_button: Button = null
+	for button in game.ui.find_children("*","Button",true,false):
+		if button.text == "Delete…": delete_button = button
+	if delete_button: delete_button.pressed.emit()
+	var confirm: ConfirmationDialog = game.ui.get_child(-1) as ConfirmationDialog
+	check.call(confirm != null and game.library.list_slots(false).size() == 2,"clicking Delete opens confirmation and preserves both expeditions")
+	if confirm:
+		confirm.canceled.emit()
+		await tree.process_frame
+	if delete_button: delete_button.pressed.emit()
+	confirm = game.ui.get_child(-1) as ConfirmationDialog
+	if confirm: confirm.confirmed.emit()
+	check.call(game.library.list_slots(false).size() == 1 and not game.library.read_state(id).is_empty(),"confirming deletion removes only the selected expedition")
+	game._command("library_back","")
+	game._resume()
+	preload("res://solar/saves/library_checks.gd").run(game,check)
 	Frontier.use_saves = false
 	game.economy.perform("market","sell_all")
 	for i in system.body_count():
@@ -159,7 +193,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 		game._command("fracture",str(i))
 		check.call(not system.is_fractured(i),"breakup awaits a separate confirmation on body %d" % i)
 		game._command("fracture",str(i))
-	check.call(game._fractured_count() == 5 and system.gravity_at(Vector3.ONE).is_zero_approx() and system.mine(0,Vector3.UP*20,3).is_empty() and game.outposts.pieces.size() == 1,"five confirmed breakups retire the gravity wells and keep the station base intact")
+	check.call(game._fractured_count() == system.body_count() and system.gravity_at(Vector3.ONE).is_zero_approx() and system.mine(0,Vector3.UP*20,3).is_empty() and game.outposts.pieces.size() == 1,"all confirmed breakups retire the gravity wells and keep the station base intact")
 	var remains: Dictionary = system.serialize()
 	system.restore({})
 	system.restore(remains)

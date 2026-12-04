@@ -1,0 +1,78 @@
+extends RefCounted
+
+static func time_label(seconds: float) -> String:
+	var minutes := floori(seconds / 60.0)
+	if minutes == 0:
+		return "%ds" % maxi(0,int(seconds))
+	return "%dh %02dm" % [floori(minutes/60.0),minutes%60] if minutes >= 60 else "%dm" % minutes
+
+static func date_label(stamp: int) -> String:
+	return Time.get_datetime_string_from_unix_time(stamp,true).left(16) + " UTC"
+
+static func details(row: Dictionary) -> String:
+	return "%s   ·   %s played   ·   Level %d   ·   %d technologies" % [row.location,time_label(row.seconds),row.level,row.skills]
+
+static func show(ui, library, archived: bool, id: String, current: String) -> void:
+	ui._clear("library")
+	var page: VBoxContainer = ui._page_parent()
+	var top: HBoxContainer = ui._row(page)
+	ui._txt(top,"Load expedition",36,ui.TEXT,true)
+	ui._flex(top)
+	ui._cmd(top,"Back","library_back")
+	var tabs: HBoxContainer = ui._row(page)
+	ui._cmd(tabs,"Active expeditions","library_tab","active",not archived)
+	ui._cmd(tabs,"Archive","library_tab","archive",archived)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var rows: VBoxContainer = ui._stack(scroll,12)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var entries: Array = library.list_slots(archived)
+	if entries.is_empty():
+		ui._txt(rows,"Archived expeditions appear here." if archived else "Begin a new expedition to create your first save.",18,ui.MUTED)
+	for row in entries:
+		var panel: PanelContainer = ui._panel(rows)
+		var card: VBoxContainer = ui._stack(panel)
+		var head: HBoxContainer = ui._row(card)
+		ui._txt(head,row.name,22,ui.TEXT,true,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ui._cmd(head,"Manage" if id != row.id else "Close details","library_select",row.id if id != row.id else "",false,true)
+		ui._txt(card,details(row),16,ui.MUTED,false,true)
+		ui._txt(card,"Last played " + date_label(row.played),14,ui.MUTED)
+		if not archived:
+			ui._cmd(card,"Resume expedition","load_slot",row.id,true,true)
+		if row.id == id:
+			var field := LineEdit.new()
+			field.text = row.name
+			field.placeholder_text = "Expedition name"
+			field.max_length = 60
+			var edit: HBoxContainer = ui._row(card)
+			field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			edit.add_child(field)
+			ui._act(edit,"Rename",func(): ui.command.emit("rename_slot",field.text),false,true)
+			var actions: HBoxContainer = ui._row(card)
+			ui._cmd(actions,"Restore to active" if archived else "Archive expedition","archive_slot",row.id,false,true)
+			var remove: Button = ui._act(actions,"Delete…",func(): _confirm_delete(ui,row),false,true)
+			remove.tooltip_text = "Delete this expedition and all of its save points"
+			if not archived:
+				ui._rule(card)
+				ui._txt(card,"Manual save points",17,ui.TEXT,true)
+				if id == current:
+					ui._cmd(card,"Create save point","checkpoint","",false,true)
+				var points: Array = library.points(id)
+				if points.is_empty():
+					ui._txt(card,"No manual save points yet.",14,ui.MUTED)
+				for point in points:
+					ui._cmd(card,"%s   ·   %s   ·   %s played" % [date_label(point.played),point.location,time_label(point.seconds)],"load_point",point.id,false,true)
+	ui._toasts()
+
+static func _confirm_delete(ui,row: Dictionary) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Delete expedition?"
+	dialog.ok_button_text = "Delete permanently"
+	dialog.dialog_text = "Delete “%s” and all its manual save points? This cannot be undone." % row.name
+	ui.add_child(dialog)
+	dialog.confirmed.connect(func(): ui.command.emit("delete_slot",row.id))
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	dialog.popup_centered()
