@@ -1,0 +1,493 @@
+extends Node3D
+## All gravity wells, terrain volumes and orbits share one coordinate frame.
+## Planet IDs are saved, so the order of these entries is part of the save format.
+
+const Body := preload("res://solar/world/body.gd")
+const SKY_SHADER := preload("res://solar/world/deep_space.gdshader")
+const HALO := preload("res://solar/world/halo.gdshader")
+const RINGS := preload("res://solar/world/rings.gdshader")
+const NAMES := ["Vesper", "Rime", "Cinder", "Verdance", "Aurelia", "Ferrum", "Canopy", "Obsidia", "Ilyra"]
+const GEOLOGY := ["Copper shelves and rose quartz", "Cobalt icefields and crystal geodes", "Volcanic gold and solar prism", "Malachite ridges and crystal-lined hollows", "Golden dunes and buried prism reefs", "Bare alloy escarpments · deep nickel lodes", "Cloud forest and buried amber nodules", "Basalt calderas · iridium in the roots of volcanic ridges", "Low-gravity fluted reefs · aether geodes near the core"]
+const CENTERS := [Vector3.ZERO, Vector3(-108,28,-112), Vector3(108,-12,-148), Vector3(-175,16,88), Vector3(157,35,117), Vector3(-340,-38,-210), Vector3(319,70,-242), Vector3(-327,92,338), Vector3(345,-68,300)]
+const RADII := [22.0,17.0,19.0,18.0,20.0, 16.0,19.0,17.0,18.0]
+const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4, 14.4,8.2,12.8,4.3]
+const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772"), Color("#c4d2da"),Color("#90e9b5"),Color("#ff7356"),Color("#b5aaff")]
+const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f"), Color("#697881"),Color("#617e54"),Color("#6a4553"),Color("#8683b6")]
+const ROUTE_THRESHOLD := 0.5
+const SUN_DIR := Vector3(-0.78,0.42,0.46)
+
+var bodies: Array[Body] = []
+var fractures: Array[bool] = []
+var centers: Array[Vector3] = []
+var radii: Array[float] = []
+var inherited_permits: Array[int] = []
+var layout_version := 0
+var debris: Array[Node3D] = []
+var decorations: Array[Node3D] = []
+var expedition_seed := 0
+
+
+func _ready() -> void:
+	_environment()
+	_build_bodies()
+
+
+func regenerate(seed_value: int, layout := 1) -> void:
+	# Keep the system node alive so a pilot, camera or workbench can hold it
+	# across expeditions. The new volumes and their colliders swap together.
+	for terrain in bodies:
+		terrain.free()
+	for group in decorations:
+		group.free()
+	for field in debris:
+		field.free()
+	bodies.clear()
+	decorations.clear()
+	debris.clear()
+	inherited_permits.clear()
+	layout_version = layout
+	expedition_seed = seed_value
+	_build_bodies()
+
+
+func _build_bodies() -> void:
+	centers.assign(CENTERS)
+	radii.assign(RADII)
+	fractures.resize(body_count())
+	fractures.fill(false)
+	# A fixed starting orbit keeps the station above Vesper. The remaining routes,
+	# body sizes and terrain are reproducible from the expedition's saved seed.
+	if layout_version > 0:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = expedition_seed
+		var rotation_angle := rng.randf_range(-0.46, 0.46)
+		for i in body_count():
+			radii[i] = float(rng.randi_range(15, 18)) if i == 0 else RADII[i] + rng.randi_range(-3, 3)
+			if i > 0:
+				centers[i] = centers[i].rotated(Vector3.UP, rotation_angle + rng.randf_range(-0.18, 0.18)) * rng.randf_range(0.86,1.16)
+				centers[i].y += rng.randf_range(-9.0,9.0)
+	for i in body_count():
+		var terrain := Body.new()
+		terrain.name = NAMES[i]
+		terrain.position = center_of(i)
+		add_child(terrain)
+		var start_ms := Time.get_ticks_msec()
+		terrain.build(i, radius_of(i), expedition_seed)
+		print("Planet generated in %d ms (%s)" % [Time.get_ticks_msec() - start_ms, NAMES[i]])
+		bodies.append(terrain)
+		_decorate(i)
+		var field := Node3D.new()
+		field.name = "%sFragments" % NAMES[i]
+		add_child(field)
+		field.position = center_of(i)
+		debris.append(field)
+
+
+func body_count() -> int:
+	return NAMES.size()
+
+
+func geology(i: int) -> String:
+	return GEOLOGY[clampi(i,0,body_count()-1)]
+
+
+func can_land(i: int) -> bool:
+	if i < 0 or i >= body_count():
+		return false
+	return i == 0 or i in inherited_permits or progress(i-1) >= ROUTE_THRESHOLD
+
+
+func unlock_hint(i: int) -> String:
+	if can_land(i) or i < 1 or i >= body_count():
+		return ""
+	return "%s unlocks at 50%% of %s. You have cleared %.1f%%." % [body_name(i),body_name(i-1),progress(i-1)*100.0]
+
+
+func inherit_landing(i: int) -> void:
+	if i > 0 and i < body_count() and i not in inherited_permits:
+		inherited_permits.append(i)
+
+
+func center_of(i: int) -> Vector3:
+	return centers[clampi(i,0,body_count()-1)]
+
+
+func radius_of(i: int) -> float:
+	return radii[clampi(i,0,body_count()-1)]
+
+
+func body_name(i: int) -> String:
+	return NAMES[clampi(i,0,NAMES.size()-1)]
+
+
+func surface_point(i: int, outward: Vector3) -> Vector3:
+	if i < 0 or i >= bodies.size() or is_fractured(i):
+		return center_of(i)
+	return center_of(i) + bodies[i].surface(outward)
+
+
+func nearest_body(pos: Vector3) -> int:
+	var closest := 0
+	var best := INF
+	for i in body_count():
+		var distance := pos.distance_to(center_of(i)) - radius_of(i)
+		if distance < best:
+			best = distance
+			closest = i
+	return closest
+
+
+func gravity_at(pos: Vector3) -> Vector3:
+	var pull := Vector3.ZERO
+	for i in body_count():
+		if fractures[i]:
+			continue
+		var delta := center_of(i) - pos
+		var distance := delta.length()
+		var r := radius_of(i)
+		var surface_g := float(SURFACE_G[i]) * float(bodies[i].remaining) / maxf(1.0,bodies[i].initial_solid)
+		if distance < r:
+			pull += delta * (surface_g / r)
+		else:
+			pull += delta * (surface_g*r*r / (distance*distance*distance))
+	return pull
+
+
+func mine(i: int, world_pos: Vector3, brush: float) -> Dictionary:
+	if i < 0 or i >= bodies.size() or is_fractured(i):
+		return {}
+	return bodies[i].mine(world_pos - center_of(i), brush)
+
+
+func mine_stroke(i: int, points: PackedVector3Array, brush: float, report: Dictionary) -> Dictionary:
+	if i < 0 or i >= bodies.size() or is_fractured(i):
+		return {}
+	var local := PackedVector3Array()
+	var center := center_of(i)
+	for p in points:
+		local.append(p - center)
+	return bodies[i].mine_stroke(local, brush, report)
+
+
+func scan(pos: Vector3) -> String:
+	var i := nearest_body(pos)
+	if is_fractured(i):
+		return ""
+	return bodies[i].mineral_at(pos - center_of(i))
+
+
+func progress(i: int) -> float:
+	if i < 0 or i >= bodies.size():
+		return 0.0
+	if fractures[i]:
+		return 1.0
+	var body := bodies[i]
+	return clampf(1.0 - float(body.remaining) / maxf(1.0, body.initial_solid), 0.0, 1.0)
+
+
+func is_fractured(i: int) -> bool:
+	return i >= 0 and i < fractures.size() and fractures[i]
+
+
+func fracture(i: int) -> bool:
+	if i < 0 or i >= bodies.size() or fractures[i]:
+		return false
+	fractures[i] = true
+	bodies[i].hide()
+	bodies[i].body.collision_layer = 0
+	bodies[i].body.collision_mask = 0
+	decorations[i].hide()
+	if debris[i].get_child_count() == 0:
+		_fragments(i)
+	debris[i].set_meta("age",0.0)
+	_drift(i,0.0)
+	debris[i].show()
+	return true
+
+
+func serialize() -> Dictionary:
+	var out := {"layout": layout_version, "permits": inherited_permits.duplicate()}
+	if expedition_seed != 0:
+		out["seed"] = expedition_seed
+	for i in bodies.size():
+		if fractures[i]:
+			out[str(i)] = {"fractured": true}
+		elif bodies[i].changed:
+			out[str(i)] = {"density": bodies[i].serialize()}
+	return out
+
+
+func restore(data: Dictionary) -> void:
+	var saved_seed := int(data.get("seed",0))
+	var saved_layout := int(data.get("layout",0))
+	if saved_seed != expedition_seed or saved_layout != layout_version:
+		regenerate(saved_seed, saved_layout)
+	inherited_permits.clear()
+	var permits = data.get("permits",[])
+	if permits is Array:
+		for id in permits:
+			if id is int:
+				inherit_landing(id)
+	for i in bodies.size():
+		var entry = data.get(str(i), {})
+		if not entry is Dictionary:
+			continue
+		if bool(entry.get("fractured",false)):
+			fracture(i)
+			debris[i].set_meta("age",5.0)
+			_drift(i,0.0)
+			continue
+		# Repeated restores may switch slots while a system is still alive.
+		if fractures[i]:
+			fractures[i] = false
+			bodies[i].show()
+			bodies[i].body.collision_layer = 1
+			bodies[i].body.collision_mask = 1
+			decorations[i].show()
+			debris[i].hide()
+		var encoded = entry.get("density","")
+		if encoded is String and not encoded.is_empty():
+			bodies[i].restore(encoded)
+		elif bodies[i].changed:
+			bodies[i].reset_volume()
+
+
+func _environment() -> void:
+	var env_node := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = SKY_SHADER
+	sky_mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
+	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#c0d8ec")
+	env.ambient_light_energy = 0.49
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 3.9
+	# Emissive lamps, ore glints and exhaust bloom softly; contact shadows ground the cuts.
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_strength = 0.9
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.05
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.ssao_enabled = true
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.2
+	env.ssao_light_affect = 0.15
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.08
+	env_node.environment = env
+	add_child(env_node)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("#ffdfb5")
+	sun.light_energy = 1.52
+	sun.shadow_enabled = true
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 85.0
+	add_child(sun)
+	sun.look_at(-SUN_DIR, Vector3.UP)
+
+
+func _decorate(i: int) -> void:
+	var group := Node3D.new()
+	group.position = center_of(i)
+	add_child(group)
+	decorations.append(group)
+	# The dummy renderer has no primitive GPU meshes. Terrain collision still
+	# uses the complete surface-net mesh on headless builds.
+	if DisplayServer.get_name() == "headless":
+		return
+	var shell_mesh := SphereMesh.new()
+	shell_mesh.radius = radius_of(i) + 1.15
+	shell_mesh.height = shell_mesh.radius * 2.0
+	shell_mesh.radial_segments = 64
+	shell_mesh.rings = 32
+	var atmosphere := MeshInstance3D.new()
+	atmosphere.mesh = shell_mesh
+	atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = HALO
+	mat.set_shader_parameter("tint", TINTS[i])
+	mat.set_shader_parameter("body_radius", radius_of(i))
+	mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
+	atmosphere.material_override = mat
+	group.add_child(atmosphere)
+	if i == 2:
+		var belt := MeshInstance3D.new()
+		belt.mesh = _ring_mesh(radius_of(i))
+		belt.rotation_degrees = Vector3(-16,11,18)
+		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var dust := ShaderMaterial.new()
+		dust.shader = RINGS
+		belt.material_override = dust
+		group.add_child(belt)
+	_outcrops(i)
+	if i in [3,6]:
+		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,i==6)
+
+
+func _ring_mesh(r: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := 160
+	for j in segments+1:
+		var angle := TAU*float(j)/segments
+		var dir := Vector3(cos(angle),0,sin(angle))
+		for band in 2:
+			st.set_uv(Vector2(float(j)/segments,float(band)))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(dir*r*(1.44 if band == 0 else 2.30))
+		if j < segments:
+			for k in [0,1,2,1,3,2]:
+				st.add_index(j*2+k)
+	return st.commit()
+
+
+func _rock_material(tint: Color, rare: bool) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.32 if rare else 0.83
+	mat.metallic = 0.23 if rare else 0.03
+	if rare:
+		mat.emission_enabled = true
+		mat.emission = tint.darkened(0.53)
+		mat.emission_energy_multiplier = 0.28
+	return mat
+
+
+func _spire(seed_value: int, scale_top: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var foot := PackedVector3Array()
+	var shoulder := PackedVector3Array()
+	var crown := Vector3(rng.randf_range(-0.25,0.25),1.2,rng.randf_range(-0.2,0.2))
+	var sides := 6
+	for j in sides:
+		var a := TAU*float(j)/sides
+		var dir := Vector3(cos(a),0,sin(a))*rng.randf_range(0.75,1.12)
+		foot.append(dir+Vector3.DOWN*0.13)
+		shoulder.append(dir*scale_top + Vector3.UP*rng.randf_range(0.66,0.95))
+	for j in sides:
+		var k := (j+1)%sides
+		for pt in [foot[j],foot[k],shoulder[k],foot[j],shoulder[k],shoulder[j], shoulder[j],shoulder[k],crown]:
+			st.add_vertex(pt)
+	st.generate_normals()
+	return st.commit()
+
+
+func _stratified_stone(seed_value: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var outline := PackedVector3Array()
+	for i in 8:
+		var a := TAU*i/8.0+rng.randf_range(-.09,.09)
+		outline.append(Vector3(cos(a),0,sin(a)*.71)*rng.randf_range(.77,1.13))
+	var rings := PackedVector2Array([Vector2(.76,-.2),Vector2(1.03,.17),Vector2(.91,.39),Vector2(.97,.46),Vector2(.66,.71)])
+	for i in outline.size():
+		var j := (i+1)%outline.size()
+		for band in range(rings.size()-1):
+			var lower := rings[band]
+			var upper := rings[band+1]
+			var a := outline[i]*lower.x + Vector3.UP*(lower.y+outline[i].x*.08)
+			var b := outline[j]*lower.x + Vector3.UP*(lower.y+outline[j].x*.08)
+			var c := outline[j]*upper.x + Vector3.UP*(upper.y+outline[j].x*.08)
+			var d := outline[i]*upper.x + Vector3.UP*(upper.y+outline[i].x*.08)
+			st.set_color(Color("#b6afa3") if band==2 else Color("#eee4d1"))
+			for pt in [a,b,c,a,c,d]: st.add_vertex(pt)
+		st.set_color(Color.WHITE)
+		var top := rings[rings.size()-1]
+		for v in [outline[i],outline[j],Vector3.ZERO]:
+			st.add_vertex(v*top.x + Vector3.UP*(top.y+v.x*.08))
+	st.generate_normals()
+	return st.commit()
+
+func _outcrops(i: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7573 + i + expedition_seed
+	var terrain := bodies[i]
+	var base := _stratified_stone(741+i)
+	var crystal := _spire(451+i,0.91)
+	var materials := []
+	for j in Body.ORE_COLORS.size():
+		var tint: Color = STONE_TINTS[i] if j == 0 else Body.ORE_COLORS[j]
+		materials.append(_rock_material(tint,j >= 3 and j%2 == 1))
+	for j in 145:
+		var dir := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
+		var at := terrain.surface(dir)
+		var foot := at - dir * 0.62
+		var mineral := Body.MATERIALS.find(terrain.mineral_at(foot))
+		# Natural exits with rich ore grow several facets from the same seam.
+		var group := Node3D.new()
+		var east := dir.cross(Vector3.RIGHT if absf(dir.y)>0.90 else Vector3.UP).normalized()
+		group.transform = Transform3D(Basis(east,dir,east.cross(dir)), at)
+		group.set_meta("root", foot)
+		terrain.add_child(group)
+		terrain.formations.append(group)
+		var crystal_seam := mineral >= 3 and mineral%2 == 1
+		var count := rng.randi_range(2,4) if crystal_seam else rng.randi_range(1,3)
+		for k in count:
+			var lump := MeshInstance3D.new()
+			lump.mesh = crystal if crystal_seam else base
+			lump.material_override = materials[maxi(0,mineral)]
+			var width := rng.randf_range(0.12,0.29) if crystal_seam else rng.randf_range(0.22,0.69)
+			var height := width*rng.randf_range(2.0,3.7) if crystal_seam else width*rng.randf_range(0.42,0.95)
+			lump.scale = Vector3(width,height,width*rng.randf_range(0.7,1.0))
+			lump.rotation_degrees = Vector3(rng.randf_range(-17,17),rng.randf_range(0,360),rng.randf_range(-12,12))
+			lump.position = Vector3(rng.randf_range(-0.35,0.35),-0.10,rng.randf_range(-0.35,0.35))
+			lump.visibility_range_end = 64.0
+			group.add_child(lump)
+
+
+func _fragments(i: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var r := radius_of(i)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 19218+i
+	var geology := _rock_material(STONE_TINTS[i],false)
+	var mesh := _spire(900+i,0.72)
+	for j in 47:
+		var shard := MeshInstance3D.new()
+		shard.mesh = mesh
+		shard.material_override = geology
+		var size_factor := rng.randf_range(0.6,3.2)
+		shard.scale = Vector3(size_factor,size_factor*rng.randf_range(0.65,1.8),size_factor*rng.randf_range(0.65,1.65))
+		shard.rotation = Vector3(rng.randf()*TAU,rng.randf()*TAU,rng.randf()*TAU)
+		var direction := Vector3(rng.randfn(),rng.randfn()*0.55,rng.randfn()).normalized()
+		shard.set_meta("origin",direction*r*rng.randf_range(0.20,0.89))
+		shard.set_meta("drift",direction*r*rng.randf_range(0.25,0.82))
+		shard.set_meta("axis",Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized())
+		shard.set_meta("rate",rng.randf_range(0.06,0.31))
+		debris[i].add_child(shard)
+
+
+func _drift(i: int, delta: float) -> void:
+	var field := debris[i]
+	var age := float(field.get_meta("age",0.0))+delta
+	field.set_meta("age",age)
+	var separation := 1.0-exp(-minf(age,12.0)*1.5)
+	field.rotate_y(delta*0.035)
+	for shard: Node3D in field.get_children():
+		shard.position = Vector3(shard.get_meta("origin")) + Vector3(shard.get_meta("drift"))*separation
+		shard.rotate(shard.get_meta("axis"),float(shard.get_meta("rate"))*delta)
+
+
+func _process(delta: float) -> void:
+	for i in debris.size():
+		if fractures[i]:
+			_drift(i,delta)
