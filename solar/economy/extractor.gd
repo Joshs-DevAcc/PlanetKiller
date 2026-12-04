@@ -116,6 +116,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
 		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1,"front":front, "route":clampi(route,0,PIT),
 		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred)}
+	site.anchor = pos - _world.center_of(body)
 	if site.route == PIT:
 		_add_cutter(site)
 	_sites.append(site)
@@ -548,6 +549,24 @@ func _remove(site: Dictionary) -> void:
 	rig.collision_layer = 0
 	rig.queue_free()
 	_sites.erase(site)
+
+func follow_worlds(previous: Array[Vector3]) -> void:
+	for site in _sites:
+		var body: int = site.body
+		site.previous_pos = site.pos
+		if body == 0: continue
+		var center: Vector3 = _world.center_of(body)
+		site.pos = center + Vector3(site.anchor)
+		site.rig.global_position = site.pos
+		if site.route == PIT:
+			var head: MeshInstance3D = site.cutter
+			# Re-capture only when the cutter has actually traversed the rock.
+			if site.get("last_head") != head.global_position:
+				site.local_head = head.global_position - previous[body]
+			head.global_position = center + Vector3(site.local_head)
+			site.last_head = head.global_position
+			_pose_cutter(site)
+
 
 func retire_body(body: int) -> void:
 	for i in range(_sites.size() - 1, -1, -1):

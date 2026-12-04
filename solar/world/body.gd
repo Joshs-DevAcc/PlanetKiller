@@ -2,6 +2,8 @@ extends Node3D
 ## One editable volume. Positive density is rock. Surface nets and collision share
 ## the same indexed triangles, including newly exposed tunnel ceilings.
 
+signal excavated(pockets: PackedVector3Array, brush: float)
+
 const CHUNK := 9
 const ISO := 128
 const SPACING := 1.0
@@ -36,11 +38,18 @@ var buttes := PackedVector3Array()
 var geodes := PackedVector3Array()
 var cavity_sizes := PackedFloat32Array()
 var formations: Array[Node3D] = []
+var layout := 0
+var climate_axis := Vector3.UP
+var ridge_axis := Vector3.UP
+var cave_axis := Vector3.UP
+var cave_points := PackedVector3Array()
+var cave_bounds := AABB()
 
 
-func build(id: int, body_radius: float, expedition_seed: int) -> void:
+func build(id: int, body_radius: float, expedition_seed: int, layout_version := 0) -> void:
 	index = id
 	radius = body_radius
+	layout = layout_version
 	size = 2 * ceili(radius + 5.0) + 1
 	origin = Vector3.ONE * (-0.5 * float(size - 1) * SPACING)
 	ground.seed = 43621 + id * 993 + expedition_seed
@@ -66,6 +75,8 @@ func build(id: int, body_radius: float, expedition_seed: int) -> void:
 			dir = Vector3(0.05,0.93,0.36).normalized()
 		geodes.append(dir*(radius-rng.randf_range(6.6,10.1)))
 		cavity_sizes.append(rng.randf_range(1.65,2.6))
+	if layout >= 2:
+		_prepare_landscape(rng)
 	body.set_meta("solar_body", id)
 	body.name = "Bedrock"
 	add_child(body)
@@ -73,11 +84,38 @@ func build(id: int, body_radius: float, expedition_seed: int) -> void:
 	terrain_material.set_shader_parameter("stone_tex", STONE_TEXTURE)
 	terrain_material.set_shader_parameter("biome", float(id))
 	terrain_material.set_shader_parameter("reference_radius", radius)
+	terrain_material.set_shader_parameter("climate_axis", climate_axis)
+	terrain_material.set_shader_parameter("living_provinces", layout >= 2 and index == 8)
 	var plane := size * size
 	corners = PackedInt32Array([0,1,size,size+1,plane,plane+1,plane+size,plane+size+1])
 	edges = PackedInt32Array([1,size,plane])
 	_generate()
 	_mesh_all()
+
+
+func _prepare_landscape(rng: RandomNumberGenerator) -> void:
+	climate_axis = Vector3(rng.randf_range(-.33,.33),1,rng.randf_range(-.33,.33)).normalized()
+	ridge_axis = Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
+	# Vesper's first gallery sits on the ridge near the north landing shelf.
+	cave_axis = Vector3(-.30,.88,.36).normalized() if index == 0 else buttes[0]
+	var across := cave_axis.cross(Vector3.FORWARD if absf(cave_axis.z) < .88 else Vector3.UP).normalized()
+	var left := (cave_axis * radius + across * 7.8).normalized()
+	var right := (cave_axis * radius - across * 7.5).normalized()
+	var bend := across.cross(cave_axis) * 1.1
+	var chamber := cave_axis * (radius - 1.75)
+	cave_points = PackedVector3Array([
+		left * (shell(left)+2.15), chamber + across*3.2 + bend,
+		chamber, chamber - across*3.4 - bend*.6, right*(shell(right)+2.15)])
+	geodes[0] = chamber
+	cavity_sizes[0] = 2.65
+	cave_bounds = AABB(cave_points[0], Vector3.ZERO)
+	for point in cave_points:
+		cave_bounds = cave_bounds.expand(point)
+	cave_bounds = cave_bounds.grow(4.0)
+
+
+func climate(direction: Vector3) -> float:
+	return direction.dot(climate_axis) + .14*sin(direction.x*5.0+direction.z*3.0) + .21*cos(direction.y*4.2+direction.z*3.8)*sin(direction.x*3.7-direction.z*1.2)
 
 
 func shell(normal: Vector3) -> float:
@@ -107,6 +145,15 @@ func shell(normal: Vector3) -> float:
 		if chord < 0.018:
 			var profile := 1.0-smoothstep(0.001,0.016,chord)
 			h += 2.6*profile*profile
+	if layout >= 2:
+		# A folded belt of hills gives each seeded globe a long, legible skyline.
+		var fold := absf(normal.dot(ridge_axis) + .17*sin(normal.z*4.0+normal.x*3.0) + variation*.15)
+		var crest := 1.0-smoothstep(.03,.34,fold)
+		var gallery_ridge := smoothstep(.905,.987,normal.dot(cave_axis))
+		h = radius + (h-radius)*.73 + 2.4*crest*crest - .68
+		h += 2.8*gallery_ridge
+		# Keep crests and tunnel mouths inside the editable volume's air border.
+		h = clampf(h,radius-3.75,radius+3.85)
 	return h
 
 
@@ -160,7 +207,8 @@ func _generate() -> void:
 						depth = shell(direction) - distance
 					var sdf := depth
 					var crystal_lining := false
-					if depth > 3.2:
+					var in_gallery := layout >= 2 and cave_bounds.has_point(p)
+					if depth > 3.2 or in_gallery:
 						for j in geodes.size():
 							var dist_sq := p.distance_squared_to(geodes[j])
 							var outer := cavity_sizes[j]+2.2
@@ -168,6 +216,14 @@ func _generate() -> void:
 								var wall := sqrt(dist_sq) - cavity_sizes[j]
 								sdf = minf(sdf,wall)
 								crystal_lining = crystal_lining or wall < 0.92
+					if in_gallery:
+						var span := 1.92 + .30*ground.get_noise_3dv(p*1.45)
+						for j in range(1,cave_points.size()):
+							var nearest := Geometry3D.get_closest_point_to_segment(p,cave_points[j-1],cave_points[j])
+							var offset := p-nearest
+							# The weathered footwall leaves a broad walking shelf.
+							var passage := maxf(offset.length()-span,-1.32-offset.dot(cave_axis))
+							sdf = minf(sdf,passage)
 					density[n] = _encode(sdf)
 					if density[n] > 0:
 						ores[n] = LINING[index] if crystal_lining else _ore(p, depth)
@@ -215,6 +271,19 @@ func surface(direction: Vector3) -> Vector3:
 	return dir * ((low + high) * 0.5)
 
 
+func surface_frame(direction: Vector3, inset: float, yaw: float) -> Transform3D:
+	var point := surface(direction)
+	# Meshed ground can tilt sharply away from radial up on a hillside.
+	var normal := Vector3(
+		_sample(point-Vector3.RIGHT*.40)-_sample(point+Vector3.RIGHT*.40),
+		_sample(point-Vector3.UP*.40)-_sample(point+Vector3.UP*.40),
+		_sample(point-Vector3.BACK*.40)-_sample(point+Vector3.BACK*.40)).normalized()
+	if normal.dot(direction) < .16:
+		normal = direction
+	var east := normal.cross(Vector3.RIGHT if absf(normal.y)>.9 else Vector3.UP).normalized()
+	return Transform3D(Basis(east,normal,east.cross(normal)).rotated(normal,yaw),point-normal*inset)
+
+
 func _sample(p: Vector3) -> float:
 	var g := (p - origin) / SPACING
 	var a := Vector3i(g.floor())
@@ -254,6 +323,7 @@ func mine_stroke(points: PackedVector3Array, brush: float, report: Dictionary) -
 		_mesh_chunk(chunk)
 	if not dirty.is_empty():
 		_refresh_formations()
+		excavated.emit(points,brush)
 	return rewards
 
 
@@ -452,4 +522,4 @@ func _mesh_chunk(chunk: Vector3i) -> void:
 func _refresh_formations() -> void:
 	for formation in formations:
 		var foot: Vector3 = formation.get_meta("root")
-		formation.visible = solid_at(foot)
+		formation.visible = _sample(foot) >= ISO

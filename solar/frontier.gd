@@ -35,6 +35,8 @@ var outposts
 var extractors
 var ui
 var orbit: Camera3D
+var chart_tracks := MeshInstance3D.new()
+var track_seed := -1
 var selected := 0
 var slot := 0
 var turns := 0
@@ -94,7 +96,7 @@ func _ready() -> void:
 	shift = FirstShift.new()
 	world = System.new()
 	world.expedition_seed = int(saved.world.get("seed",0)) if not saved.is_empty() else randi_range(1, 2000000000)
-	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else 1
+	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else System.CURRENT_LAYOUT
 	add_child(world)
 	economy.set_world_count(world.body_count())
 	core_seen.resize(world.body_count())
@@ -124,6 +126,9 @@ func _ready() -> void:
 	orbit.near = 0.08
 	orbit.far = 9000.0
 	add_child(orbit)
+	chart_tracks.hide()
+	chart_tracks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(chart_tracks)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	ui = Console.new()
@@ -248,6 +253,24 @@ func _update_orbit() -> void:
 		orbit.global_position = station.to_global(Vector3(16.0 + sin(yaw)*5.0,10.5,32.0))
 		orbit.look_at(station.global_position,station.deck_up())
 		orbit.look_at(station.global_position - orbit.global_basis.x*6.5,station.deck_up())
+		return
+	if ui.screen == "chart" and overview and world.layout_version >= 2:
+		if DisplayServer.get_name() != "headless" and track_seed != world.expedition_seed:
+			chart_tracks.mesh = world.orbits.chart_mesh()
+			track_seed = world.expedition_seed
+		var crown: Vector3 = world.center_of(System.Orbits.CROWN)
+		chart_tracks.position = crown
+		chart_tracks.show()
+		var plane := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
+		var size := get_viewport().get_visible_rect().size
+		var sidebar: float = ui.chart_sidebar.get_global_rect().end.x + 15.0
+		var width := float(System.Orbits.LANE_RADII[-1])*2.20
+		var height := maxf(width, width*size.y/maxf(size.x-sidebar-20.0,1.0))
+		var focus := crown - plane.x * (sidebar*0.5/size.y)*height
+		orbit.fov = 12.0
+		orbit.far = maxf(9000.0,height*7.0)
+		orbit.global_transform = Transform3D(plane,focus + plane.z*(height*.5/tan(deg_to_rad(6.0))))
+		ui.plot_labels(orbit)
 		return
 	if ui.screen == "chart" and overview:
 		var view := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
@@ -497,14 +520,29 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
+func _physics_process(delta: float) -> void:
+	if ui == null or world.layout_version < 2 or ui.screen == "library":
+		return
+	if not started and ui.screen != "chart":
+		return
+	var previous: Array[Vector3] = world.centers.duplicate()
+	world.advance_orbits(delta)
+	outposts.follow_worlds(previous)
+	extractors.follow_worlds(previous)
+	outposts.network.follow_worlds(previous,world.centers,extractors._sites)
+	pilot.follow_worlds(previous)
+
+
 func _process(delta: float) -> void:
 	if ui == null:
 		return
+	if ui.screen != "chart" or not overview or world.layout_version < 2:
+		chart_tracks.hide()
 	strike_left = maxf(0, strike_left - delta)
 	if ui.screen == "title":
 		yaw += delta * 0.026
 		_update_orbit()
-	elif ui.screen == "chart" and overview:
+	elif ui.screen == "chart":
 		_update_orbit()
 	if started and ui.screen != "library":
 		economy.recharge(delta)
@@ -678,13 +716,14 @@ func _primary(at_contact := false) -> void:
 				return
 			var charge: MeshInstance3D = preload("res://solar/pilot/fieldworks/flux_charge.tscn").instantiate()
 			var paint: StandardMaterial3D = charge.get_node("Indicator").material_override
-			add_child(charge)
+			world.bodies[id].add_child(charge)
 			charge.global_transform = pilot.charge_pose()
 			pilot.show_charge(true,false)
 			var final_rotation := Quaternion(Vector3.UP,Vector3(hit.normal).normalized())
-			var planted := Vector3(hit.position) + Vector3(hit.normal)*.13
+			var local_hit: Vector3 = hit.position - world.center_of(id)
+			var planted := local_hit + Vector3(hit.normal)*.13
 			var pulse := charge.create_tween()
-			pulse.tween_property(charge,"global_position",planted,.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			pulse.tween_property(charge,"position",planted,.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			pulse.parallel().tween_property(charge,"quaternion",final_rotation,.08)
 			for flash in 3:
 				pulse.tween_property(paint,"emission_energy_multiplier",3.0,.08)
@@ -695,6 +734,7 @@ func _primary(at_contact := false) -> void:
 			await get_tree().create_timer(.56).timeout
 			if not is_instance_valid(charge) or charge != fuse_marker:
 				return
+			hit.position = world.center_of(id) + local_hit
 			_cancel_fuse()
 			if world.is_fractured(id) or int(economy.items.get("dynamite",0)) <= 0:
 				return

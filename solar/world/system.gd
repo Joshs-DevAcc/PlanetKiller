@@ -21,6 +21,10 @@ var fractures: Array[bool] = []
 var centers: Array[Vector3] = []
 var radii: Array[float] = []
 var inherited_permits: Array[int] = []
+const Orbits := preload("res://solar/world/orbits.gd")
+const CURRENT_LAYOUT := 2
+var orbits := Orbits.new()
+var orbit_seconds := 0.0
 var layout_version := 0
 var debris: Array[Node3D] = []
 var decorations: Array[Node3D] = []
@@ -32,7 +36,7 @@ func _ready() -> void:
 	_build_bodies()
 
 
-func regenerate(seed_value: int, layout := 1) -> void:
+func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
 	# Keep the system node alive so a pilot, camera or workbench can hold it
 	# across expeditions. The new volumes and their colliders swap together.
 	for terrain in bodies:
@@ -45,6 +49,7 @@ func regenerate(seed_value: int, layout := 1) -> void:
 	decorations.clear()
 	debris.clear()
 	inherited_permits.clear()
+	orbit_seconds = 0.0
 	layout_version = layout
 	expedition_seed = seed_value
 	_build_bodies()
@@ -66,13 +71,17 @@ func _build_bodies() -> void:
 			if i > 0:
 				centers[i] = centers[i].rotated(Vector3.UP, rotation_angle + rng.randf_range(-0.18, 0.18)) * rng.randf_range(0.86,1.16)
 				centers[i].y += rng.randf_range(-9.0,9.0)
+	if layout_version >= 2:
+		radii[Orbits.CROWN] = 29.0
+		orbits.configure(expedition_seed)
+		_position_orbits(orbit_seconds)
 	for i in body_count():
 		var terrain := Body.new()
 		terrain.name = NAMES[i]
 		terrain.position = center_of(i)
 		add_child(terrain)
 		var start_ms := Time.get_ticks_msec()
-		terrain.build(i, radius_of(i), expedition_seed)
+		terrain.build(i, radius_of(i), expedition_seed, layout_version)
 		print("Planet generated in %d ms (%s)" % [Time.get_ticks_msec() - start_ms, NAMES[i]])
 		bodies.append(terrain)
 		_decorate(i)
@@ -81,6 +90,25 @@ func _build_bodies() -> void:
 		add_child(field)
 		field.position = center_of(i)
 		debris.append(field)
+
+
+# The station and Vesper share a translating reference frame. Subtracting
+# Vesper's position preserves station construction while every inter-world
+# distance, gravity query and collider uses the same live ephemeris.
+func _position_orbits(seconds: float) -> void:
+	orbit_seconds = seconds
+	var origin := orbits.position_at(0,seconds)
+	for i in body_count():
+		centers[i] = orbits.position_at(i,seconds) - origin
+		if i < bodies.size():
+			bodies[i].position = centers[i]
+			decorations[i].position = centers[i]
+			debris[i].position = centers[i]
+
+
+func advance_orbits(delta: float) -> void:
+	if layout_version >= 2:
+		_position_orbits(orbit_seconds + maxf(0.0,delta))
 
 
 func body_count() -> int:
@@ -207,6 +235,8 @@ func fracture(i: int) -> bool:
 
 func serialize() -> Dictionary:
 	var out := {"layout": layout_version, "permits": inherited_permits.duplicate()}
+	if layout_version >= 2:
+		out["orbit_seconds"] = orbit_seconds
 	if expedition_seed != 0:
 		out["seed"] = expedition_seed
 	for i in bodies.size():
@@ -222,6 +252,9 @@ func restore(data: Dictionary) -> void:
 	var saved_layout := int(data.get("layout",0))
 	if saved_seed != expedition_seed or saved_layout != layout_version:
 		regenerate(saved_seed, saved_layout)
+	if layout_version >= 2:
+		var seconds := float(data.get("orbit_seconds",0.0))
+		_position_orbits(maxf(0.0,seconds) if is_finite(seconds) else 0.0)
 	inherited_permits.clear()
 	var permits = data.get("permits",[])
 	if permits is Array:
@@ -264,8 +297,8 @@ func _environment() -> void:
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#c0d8ec")
-	env.ambient_light_energy = 0.49
+	env.ambient_light_color = Color("#aabed8")
+	env.ambient_light_energy = 0.40
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 3.9
@@ -277,9 +310,15 @@ func _environment() -> void:
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.2
-	env.ssao_light_affect = 0.15
+	env.ssao_radius = 0.85
+	env.ssao_intensity = 1.5
+	env.ssao_light_affect = 0.20
+	# A short bounce picks up warm ledges around cave mouths and equipment.
+	if RenderingServer.get_current_rendering_method() == &"forward_plus":
+		env.ssil_enabled = true
+		env.ssil_radius = 2.25
+		env.ssil_intensity = 0.60
+		env.ssil_normal_rejection = 0.88
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.08
@@ -289,11 +328,23 @@ func _environment() -> void:
 	sun.light_color = Color("#ffdfb5")
 	sun.light_energy = 1.52
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.4
+	sun.shadow_blur = 1.18
+	sun.shadow_bias = .035
+	sun.shadow_normal_bias = .65
+	sun.directional_shadow_split_1 = .065
+	sun.directional_shadow_split_2 = .19
+	sun.directional_shadow_split_3 = .46
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 85.0
 	add_child(sun)
 	sun.look_at(-SUN_DIR, Vector3.UP)
+	# A cool, low-energy rim defines night-side silhouettes in open space.
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color("#8eadd4")
+	rim.light_energy = .18
+	rim.light_specular = .35
+	add_child(rim)
+	rim.look_at(Vector3(-.58,-.23,.78),Vector3.UP)
 
 
 func _decorate(i: int) -> void:
@@ -315,7 +366,7 @@ func _decorate(i: int) -> void:
 	atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
 	mat.shader = HALO
-	mat.set_shader_parameter("tint", TINTS[i])
+	mat.set_shader_parameter("tint", Color("#a1dcec") if i == 8 and layout_version >= 2 else TINTS[i])
 	mat.set_shader_parameter("body_radius", radius_of(i))
 	mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
 	atmosphere.material_override = mat
@@ -330,8 +381,14 @@ func _decorate(i: int) -> void:
 		belt.material_override = dust
 		group.add_child(belt)
 	_outcrops(i)
+	if layout_version >= 2:
+		preload("res://solar/world/landmarks.gd").populate(bodies[i],expedition_seed+793+i)
+		_cave_crystals(i)
 	if i in [3,6]:
 		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,i==6)
+	elif layout_version >= 2 and i == 8:
+		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,true,true)
+	bodies[i]._refresh_formations()
 
 
 func _ring_mesh(r: float) -> ArrayMesh:
@@ -362,6 +419,16 @@ func _rock_material(tint: Color, rare: bool) -> StandardMaterial3D:
 		mat.emission = tint.darkened(0.53)
 		mat.emission_energy_multiplier = 0.28
 	return mat
+
+
+func _outcrop_material(stone: Color, mineral: Color, crystal: bool) -> ShaderMaterial:
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("res://solar/world/outcrop.gdshader")
+	surface.set_shader_parameter("stone",stone)
+	surface.set_shader_parameter("mineral",mineral)
+	surface.set_shader_parameter("crystal",crystal)
+	surface.set_shader_parameter("grain_tex",Body.STONE_TEXTURE)
+	return surface
 
 
 func _spire(seed_value: int, scale_top: float) -> ArrayMesh:
@@ -425,19 +492,14 @@ func _outcrops(i: int) -> void:
 	var materials := []
 	for j in Body.ORE_COLORS.size():
 		var tint: Color = STONE_TINTS[i] if j == 0 else Body.ORE_COLORS[j]
-		materials.append(_rock_material(tint,j >= 3 and j%2 == 1))
-	for j in 145:
+		materials.append(_outcrop_material(STONE_TINTS[i],tint,j >= 3 and j%2 == 1))
+	for j in 110:
 		var dir := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
 		var at := terrain.surface(dir)
 		var foot := at - dir * 0.62
 		var mineral := Body.MATERIALS.find(terrain.mineral_at(foot))
 		# Natural exits with rich ore grow several facets from the same seam.
-		var group := Node3D.new()
 		var east := dir.cross(Vector3.RIGHT if absf(dir.y)>0.90 else Vector3.UP).normalized()
-		group.transform = Transform3D(Basis(east,dir,east.cross(dir)), at)
-		group.set_meta("root", foot)
-		terrain.add_child(group)
-		terrain.formations.append(group)
 		var crystal_seam := mineral >= 3 and mineral%2 == 1
 		var count := rng.randi_range(2,4) if crystal_seam else rng.randi_range(1,3)
 		for k in count:
@@ -446,11 +508,54 @@ func _outcrops(i: int) -> void:
 			lump.material_override = materials[maxi(0,mineral)]
 			var width := rng.randf_range(0.12,0.29) if crystal_seam else rng.randf_range(0.22,0.69)
 			var height := width*rng.randf_range(2.0,3.7) if crystal_seam else width*rng.randf_range(0.42,0.95)
+			var radial := (at+east*rng.randf_range(-.45,.45)+east.cross(dir)*rng.randf_range(-.45,.45)).normalized()
+			var pose := terrain.surface_frame(radial,.05,rng.randf()*TAU)
+			lump.transform = pose
 			lump.scale = Vector3(width,height,width*rng.randf_range(0.7,1.0))
-			lump.rotation_degrees = Vector3(rng.randf_range(-17,17),rng.randf_range(0,360),rng.randf_range(-12,12))
-			lump.position = Vector3(rng.randf_range(-0.35,0.35),-0.10,rng.randf_range(-0.35,0.35))
+			lump.set_meta("root",pose.origin-pose.basis.y*.09)
 			lump.visibility_range_end = 64.0
-			group.add_child(lump)
+			terrain.add_child(lump)
+			terrain.formations.append(lump)
+
+
+func _cave_crystals(i: int) -> void:
+	var terrain := bodies[i]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = expedition_seed+587*i
+	var mineral: Color = Body.ORE_COLORS[Body.LINING[i]]
+	var skin := _outcrop_material(STONE_TINTS[i],mineral,true)
+	var mesh := _spire(187+i,.64)
+	var lit := false
+	# Walk out of the actual air pocket and root facets just inside its wall.
+	for sample in 36:
+		var ray := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
+		var inset := terrain.geodes[0]
+		var runs := 0
+		while runs < 13 and terrain._sample(inset) < Body.ISO+15:
+			inset += ray*.30
+			runs += 1
+		if runs == 13 or runs < 4:
+			continue
+		var inward := -ray
+		var east := inward.cross(Vector3.BACK if absf(inward.z)<.85 else Vector3.UP).normalized()
+		var facet := MeshInstance3D.new()
+		facet.mesh = mesh
+		facet.material_override = skin
+		var width := rng.randf_range(.16,.32)
+		facet.transform = Transform3D(Basis(east,inward,east.cross(inward)),inset).scaled_local(
+			Vector3(width,rng.randf_range(.48,.98),width))
+		facet.set_meta("root",inset)
+		facet.visibility_range_end = 56.0
+		terrain.add_child(facet)
+		terrain.formations.append(facet)
+		if not lit and absf(ray.dot(terrain.cave_axis)) < .70:
+			var bounce := OmniLight3D.new()
+			bounce.light_color = mineral
+			bounce.light_energy = 1.7
+			bounce.omni_range = 4.8
+			facet.add_child(bounce)
+			bounce.global_position = terrain.to_global(inset+inward*.98)
+			lit = true
 
 
 func _fragments(i: int) -> void:

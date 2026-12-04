@@ -547,7 +547,9 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
 	var all := _stack(chart_sidebar,8)
 	_txt(all,"Star chart",34,TEXT,true)
-	_txt(all,"Select a world to inspect its surface." if overview else "Drag the globe to rotate. Scroll to zoom.",15,MUTED,false,true)
+	var orbital: bool = world.get("layout_version") == 2
+	var overview_hint := "Eight worlds orbit Ilyra, the crownworld. Select a world to inspect it." if orbital else "Select a world to inspect its surface."
+	_txt(all,overview_hint if overview else "Drag the globe to rotate. Scroll to zoom.",15,MUTED,false,true)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -569,6 +571,12 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 			orbit_tags.append(b)
 	else:
 		_rule(v)
+		if orbital:
+			const Orbits = preload("res://solar/world/orbits.gd")
+			if selected == Orbits.CROWN:
+				_txt(v,"Ilyra · Central crownworld",18,AMBER,true,true)
+			else:
+				_txt(v,"Orbit · %d min per revolution" % roundi(Orbits.PERIODS[selected]/60.0),15,MUTED,false,true)
 		_txt(v,world.geology(selected),16,TEXT,true,true)
 		if not world.can_land(selected) and not world.is_fractured(selected):
 			_txt(v,world.unlock_hint(selected),16,AMBER,false,true)
@@ -591,12 +599,29 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	_toasts()
 
 func plot_labels(cam: Camera3D) -> void:
+	var left := chart_sidebar.get_global_rect().end.x + 4.0
+	var area := Rect2(Vector2(left,2),size-Vector2(left+2,4))
+	var occupied: Array[Rect2] = []
 	for i in orbit_tags.size():
-		var target: Vector3 = world.center_of(i) - cam.global_basis.y * world.radius_of(i)*1.1
+		var center: Vector3 = world.center_of(i)
 		var tag := orbit_tags[i]
-		var coord := cam.unproject_position(target) - Vector2(tag.size.x*0.5,0)
-		tag.position = coord
-		tag.visible = not cam.is_position_behind(target) and coord.x > chart_sidebar.get_global_rect().end.x and Rect2(Vector2.ZERO,size).encloses(Rect2(coord,tag.size))
+		if cam.is_position_behind(center):
+			tag.hide()
+			continue
+		var point := cam.unproject_position(center)
+		var limb := cam.unproject_position(center + cam.global_basis.x * world.radius_of(i))
+		var radius := maxf(4.0,point.distance_to(limb))
+		var offsets := [Vector2(-tag.size.x*.5,radius+2),Vector2(-tag.size.x*.5,-radius-tag.size.y-2),
+				Vector2(radius+3,-tag.size.y*.5),Vector2(-radius-tag.size.x-3,-tag.size.y*.5)]
+		tag.hide()
+		for offset: Vector2 in offsets:
+			var box := Rect2(point+offset,tag.size)
+			if not area.encloses(box) or occupied.any(func(other: Rect2): return other.intersects(box.grow(2))):
+				continue
+			tag.position = box.position
+			tag.show()
+			occupied.append(box)
+			break
 
 func desk(topic: String, keep_scroll := false) -> void:
 	var previous := list_scroll.scroll_vertical if keep_scroll and is_instance_valid(list_scroll) and tab==topic else 0

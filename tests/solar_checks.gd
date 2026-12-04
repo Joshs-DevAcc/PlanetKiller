@@ -14,8 +14,9 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	viewport.add_child(game)
 	var system = game.world
 	var pilot = game.pilot
-	check.call(system.expedition_seed > 0 and system.layout_version == 1, "a first expedition receives a new procedural system seed")
+	check.call(system.expedition_seed > 0 and system.layout_version == system.CURRENT_LAYOUT, "a first expedition receives a new procedural system seed")
 	await preload("res://solar/world/world_checks.gd").run(system, check)
+	await preload("res://solar/world/orbit_checks.gd").run(game, check)
 	await preload("res://solar/station/station_checks.gd").run(game.station,check)
 	check.call(game.ui.screen == "title" and ProjectSettings.get_setting("application/run/main_scene") == "res://solar/frontier.tscn", "a fresh launch opens the Solar Frontier title")
 	var menu_labels := PackedStringArray()
@@ -62,8 +63,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	var prior_mass: int = system.bodies[0].remaining
 	game._primary()
 	check.call(system.bodies[0].remaining == prior_mass,"pick wind-up leaves the aimed surface intact until contact")
-	await tree.create_timer(.09,false,true).timeout
 	var rig = pilot._rig
+	await tree.create_timer(rig.tool_motion.contact_time("pick")+.015,false,true).timeout
 	var tip: Vector3 = pilot.camera.to_local(rig.pick.to_global(rig.tool_motion.PICK_TIP))
 	check.call(Vector2(tip.x,tip.y).length() < .015 and tip.z < -.6,"the sharp end of the pick reaches the reticle on contact")
 	check.call(system.bodies[0].remaining < prior_mass and game.economy.cargo_used() > 0, "the equipped pick modifies the live planet and puts ore in cargo")

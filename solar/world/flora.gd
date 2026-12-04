@@ -92,20 +92,21 @@ static func mesh(canopy: bool, seed_value: int, forest := true) -> ArrayMesh:
 	result.surface_set_material(0,mat)
 	return result
 
-static func populate(terrain: Node3D, seed_value: int, forest: bool) -> void:
+static func populate(terrain: Node3D, seed_value: int, forest: bool, reef_only := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var grass := mesh(false,seed_value,forest)
 	var trees := [mesh(true,seed_value+1,forest),mesh(true,seed_value+7,forest)]
 	for i in (150 if forest else 68):
 		var up := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
-		var at: Vector3 = terrain.surface(up)
-		var anchor := at-up*.35
+		if reef_only and absf(terrain.climate(up)+.02) > .27:
+			continue
+		var frame: Transform3D = terrain.surface_frame(up,.10,rng.randf()*TAU)
+		var anchor := frame.origin-frame.basis.y*.09
 		if not terrain.solid_at(anchor): continue
-		var east := up.cross(Vector3.RIGHT if absf(up.y)>.9 else Vector3.UP).normalized()
 		var obj := MeshInstance3D.new()
 		obj.mesh = trees[i%2] if i%(3 if forest else 5)==0 else grass
-		obj.transform = Transform3D(Basis(east,up,east.cross(up)).rotated(up,rng.randf()*TAU),at-up*.12)
+		obj.transform = frame
 		obj.scale *= rng.randf_range(.74,1.24)
 		obj.visibility_range_end = 130.0
 		obj.set_meta("root",anchor)

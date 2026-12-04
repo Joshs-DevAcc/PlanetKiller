@@ -45,6 +45,10 @@ var _hover_manual := false
 var _drive_bonus := 0.0
 var _travel_time := 0.0
 var _travel_limit := 0.0
+var _transfer_offset := Vector3.ZERO
+var _surface_anchor := Vector3.ZERO
+var _last_carried := Vector3.INF
+var _anchor_body := -1
 var _travel_body := -1
 var _path := PackedVector3Array()
 var _look_pending := Vector2.ZERO
@@ -429,6 +433,7 @@ func _begin_transfer(id: int, end: Vector3, arrival_up: Vector3) -> void:
 	var arc := maxf(global_position.distance_to(end)*.23,12.0)
 	_path = PackedVector3Array([global_position,global_position+_outward()*arc,end+arrival_up*arc,end])
 	_travel_body = id
+	if id >= 0: _transfer_offset = end - Vector3(_system.call("center_of",id))
 	_travel_time = 0.0
 	_travel_limit = clampf(global_position.distance_to(end)/_stat("ship_speed",48.0),1.1,6.0)
 	velocity = Vector3.ZERO
@@ -437,6 +442,28 @@ func _cancel_transfer() -> void:
 	_travel_body = -1
 	_travel_time = 0
 	_path.clear()
+
+func follow_worlds(previous: Array[Vector3]) -> void:
+	if transfer_active():
+		if _travel_body >= 0:
+			var end := Vector3(_system.call("center_of",_travel_body)) + _transfer_offset
+			_path[2] += end - _path[3]
+			_path[3] = end
+		return
+	if _on_station or body_id <= 0: return
+	var center: Vector3 = _system.call("center_of",body_id)
+	if mode == "shuttle":
+		# Parking orbits inherit their world's drift. Fade to free flight as
+		# the pilot leaves the local gravity well.
+		var altitude := global_position.distance_to(previous[body_id]) - float(_system.call("radius_of",body_id))
+		global_position += (center-previous[body_id]) * (1.0-smoothstep(14.0,34.0,altitude))
+		return
+	if _last_carried != global_position or _anchor_body != body_id:
+		_surface_anchor = global_position - previous[body_id]
+		_anchor_body = body_id
+	global_position = center + _surface_anchor
+	_last_carried = global_position
+
 
 func _advance_transfer(delta: float) -> void:
 	_travel_time += delta
@@ -855,6 +882,7 @@ func restore(data: Dictionary) -> void:
 	if saved_mode not in ["foot","shuttle","hovercraft"] or (saved_mode == "hovercraft" and not _hover_available):
 		saved_mode = "foot"
 	_cancel_transfer()
+	_last_carried = Vector3.INF
 	global_position = saved_pos
 	basis = Basis(q.normalized())
 	velocity = Vector3.ZERO

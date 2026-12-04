@@ -48,6 +48,38 @@ func _near(point: Vector3) -> Array:
 						found.append(id)
 	return found
 
+# Connections are rigid within a planet. Update only the lookup cells a moving
+# fitting crosses. Rebuilding the graph here would interrupt ore in transit.
+func follow_worlds(previous: Array[Vector3], centers: Array[Vector3], sources: Array) -> void:
+	if not dirty:
+		for id in nodes:
+			var part: StaticBody3D = nodes[id]
+			if int(part.get_meta("home_body")) <= 0: continue
+			var old: Vector3i = part.get_meta("freight_cell")
+			var cell := _cell(part.global_position)
+			if old == cell: continue
+			bins[old].erase(id)
+			if bins[old].is_empty(): bins.erase(old)
+			if not bins.has(cell): bins[cell] = []
+			bins[cell].append(id)
+			part.set_meta("freight_cell",cell)
+	for site in sources:
+		var old: Vector3 = site.previous_pos
+		if old != site.pos and _source_order.has(old):
+			_source_order[site.pos] = _source_order[old]
+			_source_order.erase(old)
+	for queue: Array in [lots,_feed]:
+		for lot: Dictionary in queue:
+			var body: int = lot.body
+			if body <= 0: continue
+			if not lot.has("local_source"):
+				lot.local_source = Vector3(lot.source) - previous[body]
+			lot.source = centers[body] + Vector3(lot.local_source)
+			var shift := centers[body] - previous[body]
+			for key in ["start","center","end","pos"]:
+				if lot.has(key): lot[key] += shift
+
+
 func port_accepts(kind: String, dir: Vector3, output: bool) -> bool:
 	return Ports.accepts(kind,dir,output)
 
@@ -64,6 +96,7 @@ func rebuild(pieces: Array) -> void:
 		edges[id] = []
 		reverse[id] = []
 		var cell := _cell(part.global_position)
+		part.set_meta("freight_cell",cell)
 		if not bins.has(cell): bins[cell] = []
 		bins[cell].append(id)
 	for id in nodes:
@@ -330,7 +363,7 @@ func _refund(lot: Dictionary, sources: Array) -> void:
 		_salvage(lot.body,"assayed",lot.ore,lot.amount)
 		return
 	for site in sources:
-		if site.body == lot.body and site.pos == lot.source:
+		if site.body == lot.body and Vector3(site.pos).distance_squared_to(lot.source) < 0.0001:
 			var capacity_left := maxi(0,int(economy.stat("bore_capacity"))-quantity(site.hopper))
 			var put_back := mini(int(lot.amount),capacity_left)
 			if put_back > 0: site.hopper[lot.ore] = int(site.hopper.get(lot.ore,0))+put_back

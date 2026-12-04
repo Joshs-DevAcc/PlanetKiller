@@ -397,6 +397,15 @@ func retire_body(body_id: int) -> void:
 	for i in range(pieces.size()-1,-1,-1):
 		if pieces[i].get_meta("home_body") == body_id: _remove_piece(pieces[i])
 
+func follow_worlds(previous: Array[Vector3]) -> void:
+	for part in pieces:
+		var body: int = part.get_meta("home_body")
+		if body <= 0: continue
+		if not part.has_meta("surface_anchor"):
+			part.set_meta("surface_anchor",part.global_position-previous[body])
+		part.global_position = world.center_of(body) + Vector3(part.get_meta("surface_anchor"))
+
+
 func validate_supports() -> void:
 	if pieces.is_empty(): return
 	var changed := {}

@@ -4,8 +4,11 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2D stone_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float biome;
 uniform float reference_radius;
+uniform bool living_provinces = false;
+uniform vec3 climate_axis = vec3(0.0,1.0,0.0);
 varying vec3 rock_position;
 varying vec3 rock_normal;
+varying vec3 bedding_view;
 varying vec3 ore_color;
 varying vec2 ore_type;
 
@@ -26,6 +29,7 @@ vec3 assay_color(float id) {
 void vertex() {
 	rock_position = VERTEX;
 	rock_normal = NORMAL;
+	bedding_view = mat3(MODELVIEW_MATRIX)*normalize(vec3(.12,.69,-.19));
 	float id = floor(UV.x + .5);
 	ore_type = vec2(float(id > .5 && mod(id,2.0) == 0.0 || id == 1.0),
 		float(id >= 3.0 && mod(id,2.0) == 1.0));
@@ -53,6 +57,7 @@ float field(vec3 p) {
 
 void fragment() {
 	vec3 p = rock_position;
+	float orbital_view = smoothstep(reference_radius*.72,reference_radius*2.45,length(VERTEX));
 	vec3 radial = normalize(p + vec3(.00001));
 	vec3 local_normal = normalize(rock_normal);
 	vec3 w = pow(abs(local_normal),vec3(4.0));
@@ -60,6 +65,7 @@ void fragment() {
 	vec3 q = p*.48;
 	float grain = texture(stone_tex,mirror_uv(q.yz)).g*w.x
 		+ texture(stone_tex,mirror_uv(q.zx)).g*w.y + texture(stone_tex,mirror_uv(q.xy)).g*w.z;
+	grain = mix(grain,.49,.67*orbital_view);
 	float mass = field(p*.145 + vec3(4.3,1.2,7.8));
 	float fault = field(p*.36 + vec3(8.2,3.6,5.4));
 	float geology = dot(p,vec3(.12,.69,-.19)) + mass*2.75 + .40*fault + .19*grain;
@@ -94,11 +100,25 @@ void fragment() {
 	} else {
 		base = vec3(.27,.21,.36); light_bed = vec3(.42,.46,.64); dark_bed = vec3(.075,.16,.22);
 	}
+	if (living_provinces) {
+		// The same latitude field places the reef vegetation and polar ice blades.
+		float latitude = dot(radial,climate_axis)+.14*sin(radial.x*5.0+radial.z*3.0)
+			+.21*cos(radial.y*4.2+radial.z*3.8)*sin(radial.x*3.7-radial.z*1.2);
+		float ice = smoothstep(.30,.56,latitude + .15*(mass-.5));
+		float ember = 1.0-smoothstep(-.50,-.28,latitude + .18*(mass-.5));
+		base = mix(mix(vec3(.063,.29,.20),vec3(.30,.089,.057),ember),vec3(.33,.58,.70),ice);
+		light_bed = mix(mix(vec3(.31,.54,.26),vec3(.74,.36,.18),ember),vec3(.85,.91,.93),ice);
+		dark_bed = mix(mix(vec3(.030,.11,.10),vec3(.078,.055,.080),ember),vec3(.09,.23,.35),ice);
+	}
 	float surface_cap = (1.0-exposed)*crest;
 	float terraces = smoothstep(-.39,.33,province);
 	vec3 rock = mix(dark_bed,base,.23+.70*terraces);
 	float visible_bedding = (.17+.44*(1.0-crest))*(.30+.7*terraces);
 	rock = mix(rock,light_bed,bank*visible_bedding + surface_cap*.12);
+	// Narrow sediment partings lie along the bedding, most visible on cut faces.
+	float layer_line = abs(fract(geology*.81 + .10*fault)-.52);
+	float parting = (1.0-smoothstep(.016,.08+fwidth(geology),layer_line)) * detail;
+	rock *= 1.0-parting*(.09+.23*(1.0-crest));
 	float facets = smoothstep(.29,.71,grain);
 	rock *= .45 + facets*.41 + detail*(lamina-.5)*(.018+.057*(1.0-crest));
 	float mineral = ore_type.x+ore_type.y;
@@ -106,7 +126,7 @@ void fragment() {
 	float deposit = fault*.65 + field(p*1.21 + mass*2.7)*.35;
 	float seam_line = abs(deposit-.52);
 	float seam = (1.0-smoothstep(.017,.055+fwidth(seam_line),seam_line))*smoothstep(.29,.61,grain);
-	float inclusion = smoothstep(.30,.85,mineral)*(.08+.53*seam);
+	float inclusion = smoothstep(.30,.85,mineral)*(.047+.52*seam)*mix(1.0,.70,surface_cap)*(1.0-.74*orbital_view);
 	vec3 assay = ore_color/max(.001,mineral);
 	rock = mix(rock,assay*(.65+.42*grain),inclusion);
 	float fleck = smoothstep(.52,.72,grain)*inclusion;
@@ -118,7 +138,10 @@ void fragment() {
 		float fissure = (1.0-smoothstep(.018,.08+fwidth(province),abs(province+.27)))*(1.0-surface_cap)*detail;
 		EMISSION += vec3(.47,.075,.019)*fissure;
 	}
-	// The excavated mesh supplies its own normals. Photographic relief stays in
-	// the filtered albedo to keep mineral seams steady at oblique viewing angles.
+	// Tilt the relief normal across broad sediment beds. Sampling gradients of
+	// fine grain at grazing angles produces a crawling checkerboard on ice.
+	vec3 across_beds = bedding_view - NORMAL*dot(NORMAL,bedding_view);
+	float relief = sin(geology*6.0+fault)*detail*(.034+.058*(1.0-crest));
+	NORMAL = normalize(NORMAL - across_beds*relief);
 	SPECULAR = .32;
 }

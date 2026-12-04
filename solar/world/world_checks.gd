@@ -49,6 +49,19 @@ static func run(world, check: Callable) -> void:
 		saved_surfaces.append(world.surface_point(i,outward))
 	world.regenerate(32918)
 	var fresh_surface: Vector3 = world.surface_point(0,outward)
+	var galleries_open := true
+	for terrain in world.bodies:
+		var path: PackedVector3Array = terrain.cave_points
+		if path.size() < 3:
+			galleries_open = false
+			continue
+		for segment in range(1,path.size()):
+			for step in 9:
+				var at := path[segment-1].lerp(path[segment],step/8.0)
+				galleries_open = galleries_open and not terrain.solid_at(at) and not terrain.solid_at(at+terrain.cave_axis*.72)
+		var outside: Vector3 = terrain.surface(terrain.cave_axis)
+		galleries_open = galleries_open and (outside-terrain.geodes[0]).length() > terrain.cavity_sizes[0]
+	check.call(galleries_open,"every new world has two clear approaches to a roofed, crystal-lined chamber")
 	var seeded_center: Vector3 = world.center_of(3)
 	check.call(world.center_of(0) == Vector3.ZERO and world.radius_of(0) < 22.0 and seeded_center != world.CENTERS[3],"a new seed changes the route layout and gives the first permit a smaller excavation target")
 	var fresh: Dictionary = world.serialize()
