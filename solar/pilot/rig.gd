@@ -1,6 +1,8 @@
 extends Node3D
 ## Flight hardware is built in local coordinates with the nose facing -Z.
 
+const ToolModel = preload("res://solar/pilot/fieldworks/tool_model.gd")
+var sleeve: Node3D
 var tool: Node3D
 var hovercraft: Node3D
 var shuttle: Node3D
@@ -29,6 +31,7 @@ var walking_phase := 0.0
 var lean := Vector2.ZERO ## pitch (x) and roll (y) the vehicle hull should lean towards
 var _lean_now := Vector3.ZERO
 var _hover_time := 0.0
+var _charge_draw := 0.0
 var _charge := 0.0
 var wash: CPUParticles3D
 var equipment := "pick"
@@ -278,8 +281,11 @@ func equip(value: String) -> void:
 	if _current_model:
 		_current_model.visible = false
 	if not _models.has(value):
-		var builder := preload("res://solar/pilot/fieldworks/tool_model.gd").new()
+		var builder := ToolModel.new()
 		var model := builder.assemble(value)
+		if sleeve == null:
+			sleeve = builder.make_sleeve()
+			tool.get_parent().add_child(sleeve)
 		var mount := drill if drill.visible else pick
 		mount.add_child(model)
 		_models[value] = model
@@ -307,13 +313,29 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 	swing_time += delta
 	walking_phase += delta * minf(speed, 8.0) * (1.65 if grounded else 0.16)
 	_charge = lerpf(_charge, charge, 1.0 - exp(-delta*9.0))
+	if held_charge.visible:
+		_charge_draw = minf(1.0,_charge_draw+delta*4.8)
+		var lowered := 1.0-smoothstep(0.0,1.0,_charge_draw)
+		var stride := minf(speed*.0018,.012) if grounded else 0.0
+		held_charge.position = Vector3(.24,-.21,-.54)+Vector3(.04,-.14,.09)*lowered
+		held_charge.position.y += sin(walking_phase*2.0)*stride
+		held_charge.rotation = Vector3(-.30,.12,-.22)+Vector3(-.36,.12,.24)*lowered
+	else:
+		_charge_draw = 0.0
+	sleeve.visible = tool.visible
 	if tool.visible:
 		suit_thrusters.visible = engine > .01
 		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
 				walking_phase,speed,grounded,engine)
+		var wrist := tool.transform * ToolModel.wrist(equipment)
+		var arm := Vector3(.64,-.54,-.12) - wrist
+		var sleeve_basis := Basis.looking_at(-arm,Vector3.UP).scaled_local(Vector3(1.0,1.0,arm.length()))
+		sleeve.transform = Transform3D(sleeve_basis,wrist)
 	if hovercraft.visible:
-		for rotor in impellers:
-			rotor.rotate_y(delta*(16.0 + 30.0*engine) + hovercraft_distance*1.5)
+		for i in impellers.size():
+			# Diagonally opposed fans turn together to cancel the yaw torque.
+			var direction := 1.0 if i in [0,3] else -1.0
+			impellers[i].rotate_y(direction*(delta*(16.0+30.0*engine)+hovercraft_distance*1.5))
 		_hover_time += delta
 		var target := Vector3(lean.x, 0, lean.y)
 		_lean_now = _lean_now.lerp(target, 1.0 - exp(-delta*6.0))

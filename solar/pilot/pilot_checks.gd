@@ -2,6 +2,7 @@ extends RefCounted
 ## Exercise the physical inputs that distinguish a jump, powered flight, and hovercraft travel.
 
 static func run(tree: SceneTree, pilot, economy, check: Callable) -> void:
+	_check_tool_strokes(check)
 	var start: Dictionary = pilot.serialize()
 	var prior_economy: Dictionary = economy.serialize()
 	var ground_height: float = pilot.altitude()
@@ -81,6 +82,37 @@ static func run(tree: SceneTree, pilot, economy, check: Callable) -> void:
 	pilot.set_stats(economy)
 	for frame in 3:
 		await tree.physics_frame
+
+static func _check_tool_strokes(check: Callable) -> void:
+	var mount := Node3D.new()
+	var head := Node3D.new()
+	mount.add_child(head)
+	var motion := preload("res://solar/pilot/fieldworks/tool_motion.gd").new()
+	var dt := 1.0/120.0
+	for id: String in ["pick","alloy_pick"]:
+		for i in 90:
+			motion.apply(mount,head,id,dt,3.0,false,0,0,0,true,0)
+		var lift: Vector3 = motion.LIFT_TIP
+		var tip: Vector3 = mount.transform * motion.PICK_TIP
+		var max_side := absf(tip.x)
+		for i in ceili(motion.contact_time(id)/dt)+1:
+			motion.apply(mount,head,id,dt,i*dt,false,0,0,0,true,0)
+			tip = mount.transform * motion.PICK_TIP
+			max_side = maxf(max_side,absf(tip.x))
+		check.call(tip.distance_to(motion.CONTACT_TIP)<.004 and lift.z-tip.z>3.0*max_side,
+			"the %s drives its sharp point forward in a narrow plane through the reticle" % id)
+	for id: String in ["auger_drill","bore_drill","industrial_drill","prism_drill","laser_drill","plasma_drill","resonance_drill"]:
+		for i in 120:
+			motion.apply(mount,head,id,dt,5.0,false,0,0,0,true,0)
+		var idle := absf(motion.spindle_speed)
+		var angle := head.rotation.z
+		motion.apply(mount,head,id,dt,5.0,false,0,0,0,true,0)
+		var rotating := absf(angle_difference(angle,head.rotation.z))>.005
+		for i in 36:
+			motion.apply(mount,head,id,dt,i*dt,false,1,0,0,true,0)
+		check.call(rotating and idle>1.0 and absf(motion.spindle_speed)>idle*1.8,
+			"the %s spins continuously at idle and accelerates under load" % id)
+	mount.free()
 
 static func _check_mixer(pilot, check: Callable) -> void:
 	var mixer = pilot.get_node("/root/Sfx")

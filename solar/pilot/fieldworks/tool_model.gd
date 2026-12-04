@@ -2,11 +2,11 @@ extends RefCounted
 ## Handheld survey hardware, in metres. Each tool has a static housing and a
 ## separate spindle, sharing one finish and two draw calls for the complete tool.
 const FINISH = preload("res://solar/pilot/fieldworks/tool_finish.gdshader")
-enum { INK, STEEL, IVORY, COPPER, RUBBER, LAMP, GLASS, EDGE, CERAMIC, HOT }
+enum { INK, STEEL, IVORY, COPPER, RUBBER, LAMP, GLASS, EDGE, CERAMIC, HOT, CLOTH }
 const COLORS := ["#33414b","#98a5ac","#ded3ab","#e8793c","#202b32",
-	"#95e5e4","#344e67","#dbddca","#718995","#ffad65"]
-const METAL := [.52,.77,.18,.54,.06,.12,.38,.87,.40,.20]
-const ROUGH := [.46,.36,.54,.36,.80,.32,.24,.26,.37,.35]
+	"#95e5e4","#344e67","#dbddca","#718995","#ffad65","#586b74"]
+const METAL := [.52,.77,.18,.54,.06,.12,.38,.87,.40,.20,.02]
+const ROUGH := [.46,.36,.54,.36,.80,.32,.24,.26,.37,.35,.87]
 const OCTAGON := [Vector2(-.72,1),Vector2(.72,1),Vector2(1,.62),Vector2(1,-.62),
 	Vector2(.72,-1),Vector2(-.72,-1),Vector2(-1,-.62),Vector2(-1,.62)]
 static var finish: ShaderMaterial
@@ -27,9 +27,11 @@ func assemble(id: String) -> Node3D:
 	_begin()
 	if id == "pick" or id == "alloy_pick":
 		_pick(id == "alloy_pick")
+		_glove(_grip(id))
 		_bake(model,"Forging")
 	else:
 		_power_unit(id)
+		_glove(_grip(id))
 		_bake(model,"Housing")
 		_begin()
 		_cutter(id)
@@ -51,7 +53,7 @@ func _bake(parent: Node3D, label: String) -> void:
 func _vertex(p: Vector3, n: Vector3, metal: int) -> void:
 	brush.set_color(colors[metal])
 	brush.set_uv(Vector2(METAL[metal],ROUGH[metal]))
-	brush.set_uv2(Vector2(1.0 if metal in [LAMP,HOT] else 0.0,1.0 if metal in [IVORY,COPPER] else 0.0))
+	brush.set_uv2(Vector2(1.0 if metal in [LAMP,HOT] else 0.0,-1.0 if metal == CLOTH else float(metal in [IVORY,COPPER])))
 	brush.set_normal(n)
 	brush.add_vertex(p)
 
@@ -117,50 +119,102 @@ func _tube(a: Vector3,b: Vector3,radius_a: float,radius_b: float,material: int,s
 func _collar(z: float,length: float,r1: float,r2: float,material: int,sides := 14) -> void:
 	_tube(Vector3.BACK*z,Vector3.BACK*(z-length),r1,r2,material,sides)
 
-func _pick(alloy: bool) -> void:
-	var heel := Vector3(.082,-.195,.13)
-	var eye := Vector3(-.092,.163,-.19)
-	_tube(heel,eye,.030,.025,STEEL,10)
-	_tube(heel.lerp(eye,.10),heel.lerp(eye,.67),.032,.027,IVORY,10)
-	for i in 5:
-		var t := .14 + i*.064
-		_tube(heel.lerp(eye,t),heel.lerp(eye,t+.012),.033-i*.00055,.033-i*.00055,RUBBER,10)
-	_tube(heel.lerp(eye,.68),heel.lerp(eye,.82),.033,.026,INK,10)
-	_tube(heel.lerp(eye,.80),heel.lerp(eye,.83),.030,.030,COPPER)
-	_tube(heel,heel.lerp(eye,.07),.026,.034,INK)
-	var face_axis := Vector3(0.0,-.62,.78)
-	for i in 5:
-		var measure := heel.lerp(eye,.44+i*.043) + face_axis*.027
-		_tube(measure,measure+Vector3.RIGHT*(.012 if i%2==0 else .007),.0017,.0017,INK,5)
-	_tube(heel.lerp(eye,.59),heel.lerp(eye,.603),.031,.031,COPPER)
-	_tube(heel.lerp(eye,.852),heel.lerp(eye,.927),.036,.035,STEEL,10)
-	_block(eye,Vector3(.107,.081,.083),INK)
-	_block(eye + Vector3(0,.037,.003),Vector3(.067,.018,.06),COPPER)
-	_tube(eye+Vector3(0,0,.040),eye+Vector3(0,0,.045),.024,.021,COPPER,10)
-	_tube(eye+Vector3(0,0,.045),eye+Vector3(0,0,.050),.016,.014,STEEL,8)
-	_block(eye+Vector3(0,0,.050),Vector3(.018,.004,.004),INK)
-	# These rectangular forgings curve towards an adze on one side and a
-	# tapered point on the other. The alloy variant has a broad replaceable lip.
-	_blade(eye,[Vector3(-.033,0,0),Vector3(-.118,.002,-.014),Vector3(-.194,-.029,-.023),Vector3(-.245,-.080,-.025)],
-		[Vector2(.034,.034),Vector2(.027,.023),Vector2(.020,.016),Vector2(.002,.003)],STEEL)
-	if alloy:
-		_blade(eye,[Vector3(.032,0,0),Vector3(.113,.006,0),Vector3(.182,-.016,-.007),Vector3(.211,-.051,-.012)],
-			[Vector2(.034,.040),Vector2(.039,.020),Vector2(.068,.019),Vector2(.071,.003)],EDGE)
-		_block(eye+Vector3(.067,.018,.011),Vector3(.048,.040,.068),COPPER)
-		_block(eye+Vector3(-.074,.021,.022),Vector3(.046,.014,.032),CERAMIC)
-	else:
-		_block(eye+Vector3(.075,-.005,.002),Vector3(.103,.048,.062),STEEL)
-		_block(eye+Vector3(.134,-.005,.002),Vector3(.033,.067,.071),EDGE)
+# The tip is shared with the wrist animation; local -Z faces the rock.
+const PICK_EYE := Vector3(-.085,.16,-.155)
+const PICK_TIP := PICK_EYE + Vector3(-.085,-.076,-.295)
 
-func _blade(base: Vector3,path: Array,sections: Array,material: int) -> void:
+static func _grip(id: String) -> Vector3:
+	return Vector3(.041,-.130,.098) if "drill" in id else Vector3(.051,-.160,.073)
+
+static func wrist(id: String) -> Vector3:
+	return _grip(id) + Vector3(.061,-.045,.051)
+
+func _glove(grip: Vector3) -> void:
+	# The right palm sits outside the haft. Bent fingers cross the near face
+	# and curl around the side the pilot can see.
+	_case(grip+Vector3(.037,0,.018),[Vector3(.030,.044,-.040),
+		Vector3(.041,.057,-.018),Vector3(.043,.052,.029),Vector3(.032,.043,.047)],RUBBER)
+	for i in 4:
+		var y := .037 - i*.025
+		var knuckle := grip+Vector3(.041-i*.002,y,.047-i*.001)
+		var bend := grip+Vector3(-.004,y-.002,.045-i*.001)
+		var end := grip+Vector3(-.028,y-.005,.010)
+		_tube(knuckle,bend,.0135,.0125,INK,8)
+		_tube(bend,end,.0125,.0105,RUBBER,8)
+		_block(knuckle-Vector3(.010,0,0),Vector3(.028,.017,.012),CERAMIC)
+	var thumb := grip+Vector3(.042,.034,-.029)
+	var joint := grip+Vector3(.011,.060,-.025)
+	_tube(thumb,joint,.021,.019,INK,8)
+	_tube(joint,grip+Vector3(-.018,.050,.001),.019,.016,RUBBER,8)
+
+func make_sleeve() -> Node3D:
+	# Local +Z spans wrist to elbow. The rig sets its length each frame so the
+	# wrist stays seated in the cuff through both draw and recoil.
+	var sleeve := Node3D.new()
+	_begin()
+	_case(Vector3.ZERO,[Vector3(.042,.039,0),Vector3(.053,.048,.10),
+		Vector3(.052,.049,.28),Vector3(.063,.058,.36),Vector3(.086,.075,1.0)],CLOTH)
+	_case(Vector3.ZERO,[Vector3(.053,.049,.035),Vector3(.057,.053,.07),
+		Vector3(.057,.053,.145),Vector3(.052,.049,.17)],INK)
+	_case(Vector3.ZERO,[Vector3(.056,.052,.17),Vector3(.058,.054,.19),
+		Vector3(.058,.054,.21),Vector3(.054,.050,.23)],COPPER)
+	# Pleats open behind the locking cuff, leading into the suit forearm.
+	for z: float in [.34,.43,.55]:
+		var width := .055 + z*.032
+		_case(Vector3.ZERO,[Vector3(width-.003,width*.85,z-.032),
+			Vector3(width,width*.91,z),Vector3(width-.002,width*.85,z+.023)],CLOTH)
+	_bake(sleeve,"SuitSleeve")
+	return sleeve
+
+func _pick(alloy: bool) -> void:
+	var heel := Vector3(.083,-.235,.122)
+	var eye := PICK_EYE
+	var haft := IVORY if alloy else COPPER
+	_tube(heel,eye,.032,.025,haft,12)
+	_tube(heel,heel.lerp(eye,.39),.034,.032,RUBBER,12)
+	for i in 6:
+		var grip := .035 + i*.058
+		_tube(heel.lerp(eye,grip),heel.lerp(eye,grip+.015),.035,.034,INK)
+	_tube(heel.lerp(eye,.40),heel.lerp(eye,.425),.034,.032,STEEL)
+	_tube(heel.lerp(eye,.73),eye,.034,.034,INK,10)
+	for t: float in [.735,.785,.86]:
+		_tube(heel.lerp(eye,t),heel.lerp(eye,t+.017),.036,.036,STEEL,10)
+	# Cast socket, wedged haft and a pair of peened cross-pins.
+	_case(eye,[Vector3(.035,.042,.080),Vector3(.045,.046,.052),
+		Vector3(.043,.046,-.046),Vector3(.033,.032,-.085)],INK)
+	_block(eye+Vector3(0,.044,.006),Vector3(.049,.018,.062),haft)
+	_block(eye+Vector3(-.005,.055,.004),Vector3(.012,.007,.051),STEEL)
+	for z: float in [-.028,.030]:
+		var face := eye + Vector3(-.046,-.003,z)
+		_tube(face,face+Vector3.LEFT*.004,.010,.009,EDGE,8)
+	# The long curved beak points into the strike. A lighter insert makes the
+	# last few centimetres legible against dark terrain.
+	var shoulder := eye+Vector3(-.022,.012,-.115)
+	var bevel := eye+Vector3(-.060,-.024,-.230)
+	_beak([eye,shoulder,bevel],[Vector2(.037,.040),Vector2(.029,.030),Vector2(.015,.021)],STEEL)
+	_beak([bevel,PICK_TIP],[Vector2(.015,.021),Vector2(.001,.001)],EDGE)
+	if alloy:
+		# A wide cutting adze and bolted cheek plates distinguish the alloy tool.
+		_beak([eye,eye+Vector3(.019,.003,.102),eye+Vector3(.036,-.030,.158)],
+			[Vector2(.030,.031),Vector2(.046,.023),Vector2(.066,.006)],STEEL)
+		_beak([eye+Vector3(.036,-.030,.158),eye+Vector3(.040,-.039,.172)],
+			[Vector2(.066,.006),Vector2(.067,.0015)],EDGE)
+		_block(eye+Vector3(-.044,.013,-.008),Vector3(.012,.015,.093),COPPER)
+	else:
+		# A flared rock hammer counterbalances the starter survey pick.
+		_beak([eye,eye+Vector3(.020,0,.105),eye+Vector3(.027,-.007,.135)],
+			[Vector2(.030,.032),Vector2(.024,.024),Vector2(.036,.037)],STEEL)
+		_block(eye+Vector3(.028,-.007,.139),Vector3(.070,.072,.012),EDGE)
+
+func _beak(path: Array, sections: Array, material: int) -> void:
 	var rings: Array[PackedVector3Array] = []
 	var centers := PackedVector3Array()
 	for i in path.size():
-		var center: Vector3 = base + path[i]
+		var center: Vector3 = path[i]
 		var section: Vector2 = sections[i]
 		var ring := PackedVector3Array()
 		for xy: Vector2 in OCTAGON:
-			ring.append(center+Vector3(0,xy.y*section.y,xy.x*section.x))
+			ring.append(center+Vector3(xy.x*section.x,xy.y*section.y,0.0))
 		rings.append(ring)
 		centers.append(center)
 	_loft(rings,centers,material)
@@ -218,6 +272,12 @@ func _power_unit(id: String) -> void:
 			_block(Vector3(.018,.070,.003),Vector3(.028,.020,.006),GLASS)
 
 func _cutter(id: String) -> void:
+	# One bright witness on a dark segmented chuck makes rotation readable even
+	# when the cutting head is optically or mechanically symmetrical.
+	_collar(-.221,.028,.066,.063,INK,12)
+	for i in 3:
+		var angle := TAU*i/3.0
+		_arc(-.234,.066,angle,angle+.67,EDGE if i == 0 else COPPER,.006)
 	match id:
 		"auger_drill":
 			_collar(-.208,.330,.023,.006,STEEL)
