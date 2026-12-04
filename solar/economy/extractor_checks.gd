@@ -55,7 +55,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var saved := rigs.serialize()
 	rigs.restore(saved)
 	check.call(rigs.serialize() == saved, "restoring a bore preserves shaft depth, timer and actual hopper stock")
-	state.collect({"stone":58},0)
+	state.collect({"stone":state.hold_capacity()-2},0)
 	var rig := _live_rig(rigs)
 	var partial := rigs.interact(rig)
 	check.call(partial.begins_with("Collected 2") and _sum(rigs.serialize()[0].hopper) == in_hopper-2, "partial cargo collection leaves the excess in its hopper")

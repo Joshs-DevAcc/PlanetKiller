@@ -1,10 +1,23 @@
 extends Node3D
 ## Pieces use a radial frame. A floor supplies the common grid for its walls and neighbours.
-const KITS := ["floor", "wall", "door", "window"]
+const Plans = preload("res://solar/industry/blueprints.gd")
+const Fittings = preload("res://solar/industry/fittings.gd")
+const Freight = preload("res://solar/industry/freight.gd")
+const Catalog = preload("res://solar/economy/catalog.gd")
+const KITS := Plans.KITS
 const BAY := 2.8
 const HEIGHT := 2.45
 var pieces: Array[StaticBody3D] = []
 var world
+var network := Freight.new()
+var sites := {}
+var next_site := 1
+var fitting_models := {}
+var checked_mass := {}
+var online: StandardMaterial3D
+var standby: StandardMaterial3D
+var warning: StandardMaterial3D
+var guide_arrow: MeshInstance3D
 var preview: MeshInstance3D
 var steel: StandardMaterial3D
 var trim: StandardMaterial3D
@@ -17,6 +30,15 @@ func _ready() -> void:
 	signal_paint = _material(Color("#efa25c"), 0.35)
 	glass = _material(Color(0.28, 0.78, 0.87, 0.45), 0.32)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	online = _material(Color("#57efc6"),.12)
+	standby = _material(Color("#79b8c6"),.18)
+	warning = _material(Color("#ee916a"),.20)
+	for mat in [online,standby,warning]:
+		mat.emission_enabled = true
+		mat.emission = mat.albedo_color
+	network.online = online
+	network.standby = standby
+	network.busy = warning
 	preview = MeshInstance3D.new()
 	var ghost := _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -26,6 +48,13 @@ func _ready() -> void:
 	preview.mesh = ghost_mesh
 	preview.visible = false
 	add_child(preview)
+	var arrow_mesh := PrismMesh.new()
+	arrow_mesh.size = Vector3(.42,.55,.10)
+	arrow_mesh.material = online
+	guide_arrow = MeshInstance3D.new()
+	guide_arrow.mesh = arrow_mesh
+	preview.add_child(guide_arrow)
+	guide_arrow.rotation.x = -PI/2
 
 func _material(tint: Color, metal: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -44,53 +73,103 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 		direction = normal.cross(Vector3.RIGHT if absf(normal.x) < 0.9 else Vector3.UP)
 	var axes := Basis.looking_at(direction.normalized(), normal).rotated(normal, turns * PI / 2)
 	var footing := hit.get("collider") as StaticBody3D
+	var parent_id := 0
+	var ground_socket := false
+	var grid := axes
 	if is_instance_valid(footing) and footing.has_meta("kit"):
+		parent_id = footing.get_meta("site")
+		var host: String = footing.get_meta("kit")
 		var base := footing.global_transform
 		var relative: Vector3 = base.affine_inverse() * point
-		if footing.get_meta("kit") == "floor":
-			if absf(relative.x) > absf(relative.z):
-				var side := signf(relative.x)
-				axes = base.basis.rotated(base.basis.y, PI / 2)
-				point = base * Vector3(side * (BAY if kind == "floor" else BAY / 2), 0, 0)
+		var edge := Vector3(signf(relative.x),0,0) if absf(relative.x) > absf(relative.z) else Vector3(0,0,-1 if relative.z <= 0 else 1)
+		if host == "stairs":
+			if kind not in Plans.PANELS: return {}
+			point = base * Vector3(0,HEIGHT,-BAY)
+		elif host in Plans.WALLS:
+			if kind in Plans.MACHINES or kind == "stairs": return {}
+			point = base * Vector3(0,HEIGHT,0)
+			if kind in Plans.PANELS:
+				point += base.basis.z*(BAY/2 if relative.z >= 0 else -BAY/2)
+		elif host in Plans.PANELS:
+			if kind in Plans.MACHINES or kind == "stairs":
+				point = base.origin + base.basis.y*(.24 if host == "mount" else .18)
+			elif kind in Plans.WALLS:
+				point = base*(edge*BAY/2)
+				if edge.x != 0:
+					base.basis = base.basis.rotated(base.basis.y,PI/2)
 			else:
-				var side := -1.0 if relative.z <= 0 else 1.0
-				axes = base.basis
-				point = base * Vector3(0, 0, side * (BAY if kind == "floor" else BAY / 2))
-			if kind == "floor":
-				axes = base.basis
+				point = base*(edge*BAY)
 		else:
-			axes = base.basis
-			point = base * Vector3(0, HEIGHT, 0)
-			if kind == "floor":
-				point += axes.z * (BAY * 0.5 if relative.z >= 0 else -BAY * 0.5)
-	elif hit.normal.dot(normal) < 0.4:
+			if kind not in Plans.MACHINES: return {}
+			point = base*(edge*BAY)
+			parent_id = 0
+			ground_socket = deck_up.is_zero_approx()
+			for deck in pieces:
+				if deck.get_meta("kit") in Plans.PANELS and deck.global_position.distance_squared_to(point) < .18:
+					parent_id = deck.get_meta("site")
+					break
+		grid = base.basis
+		axes = grid.rotated(grid.y,turns*PI/2)
+		if kind in Plans.WALLS: axes = grid.rotated(grid.y,(turns%2)*PI)
+	elif hit.normal.dot(normal) < .4:
 		return {}
-	var placement := Transform3D(axes.orthonormalized(), point)
+	var home := world.nearest_body(point) as int if deck_up.is_zero_approx() else -1
+	var body_id: int = footing.get_meta("home_body",home) if is_instance_valid(footing) else home
 	for piece in pieces:
-		if piece.global_position.distance_squared_to(point) < 0.35:
+		if piece == footing or piece.get_meta("site") == parent_id: continue
+		if piece.get_meta("home_body") == body_id and piece.global_position.distance_squared_to(point) < .13:
 			return {}
-	var body_id: int = footing.get_meta("home_body", world.nearest_body(point)) if is_instance_valid(footing) else world.nearest_body(point)
-	return {"kind": kind, "pose": placement, "body":body_id}
+	if ground_socket and parent_id == 0:
+		# The next segment follows a round or excavated surface. A long line
+		# built out from a bore must not keep climbing its original tangent.
+		var radial := (point-center).normalized()
+		var query := PhysicsRayQueryParameters3D.create(point+radial*1.2,point-radial*1.6,1)
+		var ground := get_world_3d().direct_space_state.intersect_ray(query)
+		if ground.is_empty() or ground.collider.get_meta("solar_body",-1) != body_id: return {}
+		point = ground.position
+		radial = (point-center).normalized()
+		var forward := (-axes.z).slide(radial)
+		if forward.length_squared() < .01: return {}
+		axes = Basis.looking_at(forward.normalized(),radial)
+	if kind == "teleporter" and body_id < 0: return {}
+	return {"kind":kind,"pose":Transform3D(axes.orthonormalized(),point),"body":body_id,
+		"parent":parent_id,"anchored":parent_id == 0 and body_id >= 0}
 
 func show_preview(plan: Dictionary) -> void:
 	preview.visible = not plan.is_empty()
-	if not preview.visible:
-		return
-	var floor_piece: bool = plan.kind == "floor"
-	var size := Vector3(BAY, 0.2, BAY) if floor_piece else Vector3(BAY, HEIGHT, 0.2)
+	if not preview.visible: return
+	var size := Fittings.dimensions(plan.kind)
 	(preview.mesh as BoxMesh).size = size
-	preview.global_transform = plan.pose.translated_local(Vector3.UP * size.y * 0.5)
+	preview.global_transform = plan.pose.translated_local(Vector3.UP*size.y*.5)
+	guide_arrow.visible = plan.kind in Plans.MACHINES or plan.kind == "stairs"
+	guide_arrow.position = Vector3(0,size.y*.5+.10,-size.z*.25)
 
 func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	var kind := str(plan.kind)
 	var body := StaticBody3D.new()
+	var id := int(plan.get("site",next_site))
+	if id <= 0 or sites.has(id): id = next_site
+	next_site = maxi(next_site,id+1)
+	sites[id] = body
+	network.dirty = true
 	body.set_meta("kit", kind)
+	body.set_meta("site",id)
+	body.set_meta("parent",int(plan.get("parent",0)))
+	body.set_meta("anchored",bool(plan.get("anchored",false)))
+	if kind == "depot":
+		body.set_meta("freight",_stock(plan.get("freight",{})))
+		body.set_meta("deposited",_stock(plan.get("deposited",{})))
+	if kind == "filter":
+		var filter := str(plan.get("filter",""))
+		body.set_meta("filter",filter if Catalog.ORES.has(filter) else "")
 	body.set_meta("home_body", int(plan.get("body",world.nearest_body(plan.pose.origin))))
 	body.set_meta("open", opened)
 	add_child(body)
 	body.global_transform = plan.pose
 	pieces.append(body)
-	if kind == "floor":
+	if Plans.RECIPES.has(kind):
+		Fittings.install(self,body,kind)
+	elif kind == "floor":
 		_box(body, Vector3(BAY, 0.18, BAY), Vector3.UP * 0.09, steel)
 		for side in [-1, 1]:
 			_box(body, Vector3(0.08, 0.016, BAY - 0.1), Vector3(side * 1.24, 0.187, 0), signal_paint, false)
@@ -165,31 +244,147 @@ func _swing_door(fraction: float, leaf: MeshInstance3D) -> void:
 	var collider: CollisionShape3D = leaf.get_meta("collision")
 	collider.transform = leaf.transform
 
+func _stock(raw: Variant) -> Dictionary:
+	var result := {}
+	if raw is Dictionary:
+		for ore in Catalog.ORES:
+			var amount: Variant = raw.get(ore,0)
+			if amount is int and amount > 0: result[ore] = amount
+	return result
+
+func _remove_piece(part: StaticBody3D) -> void:
+	sites.erase(part.get_meta("site"))
+	pieces.erase(part)
+	part.collision_layer = 0
+	part.queue_free()
+	network.dirty = true
+
+func reclaim_hint(part: Object) -> String:
+	if part not in pieces: return ""
+	if part.get_meta("kit") == "depot" and (not part.get_meta("freight").is_empty() or not part.get_meta("deposited").is_empty()):
+		return "Empty this stockpile before reclaiming it."
+	for piece in pieces:
+		if piece.get_meta("parent") == part.get_meta("site"):
+			return "Reclaim the attached construction first."
+	return ""
+
 func reclaim(collider: Object) -> String:
-	var i := pieces.find(collider)
-	if i < 0:
-		return ""
+	if collider not in pieces or not reclaim_hint(collider).is_empty(): return ""
 	var kind := str(collider.get_meta("kit"))
-	pieces.remove_at(i)
-	collider.queue_free()
+	_remove_piece(collider)
 	return kind
 
 func retire_body(body_id: int) -> void:
-	for i in range(pieces.size() - 1, -1, -1):
-		if pieces[i].get_meta("home_body") == body_id:
-			pieces[i].queue_free()
-			pieces.remove_at(i)
+	for i in range(pieces.size()-1,-1,-1):
+		if pieces[i].get_meta("home_body") == body_id: _remove_piece(pieces[i])
+
+func validate_supports() -> void:
+	if pieces.is_empty(): return
+	var changed := {}
+	for id in world.body_count():
+		var mass: int = world.bodies[id].remaining
+		if checked_mass.get(id,-1) != mass:
+			changed[id] = true
+			checked_mass[id] = mass
+	for part in pieces.duplicate():
+		var id: int = part.get_meta("home_body")
+		if id < 0: continue
+		if not changed.has(id) and not network.dirty: continue
+		if world.is_fractured(id):
+			_remove_piece(part)
+			continue
+		if not part.get_meta("anchored"): continue
+		var anchor: Vector3 = part.global_position - world.center_of(id)
+		var up: Vector3 = part.global_basis.y
+		if not world.bodies[id].solid_at(anchor-up*.65) and not world.bodies[id].solid_at(anchor-up*1.40):
+			_remove_piece(part)
+	# Parents precede their children in the construction/save order.
+	for part in pieces.duplicate():
+		var parent_id: int = part.get_meta("parent")
+		if parent_id != 0 and not sites.has(parent_id): _remove_piece(part)
 
 func serialize() -> Array:
 	var data := []
 	for p in pieces:
-		data.append({"kind": p.get_meta("kit"), "pose": p.global_transform, "open": p.get_meta("open"), "body":p.get_meta("home_body")})
+		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
+			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
+		for key in ["freight","deposited","filter"]:
+			if p.has_meta(key):
+				var value: Variant = p.get_meta(key)
+				record[key] = value.duplicate() if value is Dictionary else value
+		data.append(record)
 	return data
 
 func restore(data: Array) -> void:
 	for piece in pieces:
+		piece.collision_layer = 0
 		piece.queue_free()
 	pieces.clear()
+	sites.clear()
+	checked_mass.clear()
+	next_site = 1
+	network.dirty = true
 	for p in data:
-		if p is Dictionary and p.get("kind") in KITS and p.get("pose") is Transform3D:
-			place(p, bool(p.get("open", false)))
+		if p is Dictionary and p.get("kind") in KITS and p.get("pose") is Transform3D and p.pose.is_finite():
+			var home := int(p.get("body",world.nearest_body(p.pose.origin)))
+			if home >= -1 and home < world.body_count() and (home < 0 or not world.is_fractured(home)):
+				place(p,bool(p.get("open",false)))
+
+func storage_transfer(part: StaticBody3D, economy, deposit: bool) -> String:
+	if part not in pieces or part.get_meta("kit") != "depot": return "Stockpile unavailable"
+	var stored: Dictionary = part.get_meta("deposited")
+	var moved := 0
+	if deposit:
+		var room := network.free_space(part)
+		for ore in economy.cargo.keys():
+			var count := mini(int(economy.cargo[ore]),room)
+			if count == 0: continue
+			stored[ore] = int(stored.get(ore,0))+count
+			economy.cargo[ore] -= count
+			if economy.cargo[ore] == 0: economy.cargo.erase(ore)
+			moved += count
+			room -= count
+		return "Deposited %d units" % moved
+	# Previously assayed cargo earns no second collection reward.
+	for ore in stored.keys():
+		var count := mini(int(stored[ore]),maxi(0,int(economy.stat("cargo_capacity"))-economy.cargo_used()))
+		if count == 0: continue
+		economy.cargo[ore] = int(economy.cargo.get(ore,0))+count
+		stored[ore] -= count
+		if stored[ore] == 0: stored.erase(ore)
+		moved += count
+	var fresh: Dictionary = part.get_meta("freight")
+	var accepted: Dictionary = economy.collect(fresh,part.get_meta("home_body"))
+	for ore in accepted:
+		fresh[ore] -= int(accepted[ore])
+		moved += int(accepted[ore])
+		if fresh[ore] == 0: fresh.erase(ore)
+	return "Withdrew %d units" % moved
+
+func destinations(source: StaticBody3D) -> Array:
+	var result := []
+	if source not in pieces or source.get_meta("kit") != "teleporter": return result
+	for p in pieces:
+		var home: int = p.get_meta("home_body")
+		if p.get_meta("kit") == "teleporter" and home >= 0 and home != source.get_meta("home_body") and world.can_land(home) and not world.is_fractured(home):
+			result.append({"id":p.get_meta("site"),"name":"%s · pad %d" % [world.body_name(home),p.get_meta("site")]})
+	return result
+
+func arrival(source: StaticBody3D, target: int) -> Dictionary:
+	validate_supports()
+	var allowed := false
+	for dest in destinations(source):
+		if dest.id == target: allowed = true
+	if not allowed: return {}
+	var pad: StaticBody3D = sites[target]
+	var pose := pad.global_transform.translated_local(Vector3.UP*.28)
+	# Check the seated boots-to-helmet space. A wall built on the landing can block travel.
+	var hull := CapsuleShape3D.new()
+	hull.radius = .38
+	hull.height = 1.82
+	var probe := PhysicsShapeQueryParameters3D.new()
+	probe.shape = hull
+	probe.transform = pose.translated_local(Vector3.UP*1.02)
+	probe.collision_mask = 1
+	if not get_world_3d().direct_space_state.intersect_shape(probe,1).is_empty(): return {}
+	return {"body":pad.get_meta("home_body"),"pose":pose}

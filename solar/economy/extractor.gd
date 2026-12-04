@@ -10,6 +10,8 @@ const CORE_CLEARANCE := 4.0
 var _world: Node3D
 var _economy: RefCounted
 var _active := false
+var outposts
+var _freight_timer := 0.0
 var _sites: Array[Dictionary] = []
 var _metal: StandardMaterial3D
 var _dark: StandardMaterial3D
@@ -22,6 +24,8 @@ var _nose := SphereShape3D.new()
 func setup(world: Node3D, economy: RefCounted) -> void:
 	_world = world
 	_economy = economy
+	_freight_timer = 0
+	if outposts: outposts.network.economy = economy
 	_nose.radius = 0.64
 	_metal = _material(Color("#758996"), 0.74)
 	_dark = _material(Color("#2e3e49"), 0.63)
@@ -37,7 +41,7 @@ func set_active(value: bool) -> void:
 func deploy(pos: Vector3, body: int) -> bool:
 	if _world == null or not pos.is_finite() or body < 0 or body >= _world.body_count() or _world.is_fractured(body) or not _world.can_land(body):
 		return false
-	if _sites.size() >= MAX_RIGS or _economy.items.get("extractor", 0) < 1:
+	if _sites.size() >= max_rigs() or _economy.items.get("extractor", 0) < 1:
 		return false
 	var from_center: Vector3 = pos - _world.center_of(body)
 	if absf(from_center.length() - _world.radius_of(body)) > 3.5:
@@ -54,7 +58,10 @@ func deploy(pos: Vector3, body: int) -> bool:
 	_add_site(hit.position, body, 0.65, {}, 1.0, "", 0)
 	return true
 
-func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int) -> void:
+func max_rigs() -> int:
+	return MAX_RIGS + (6 if _economy.installed("freight_network") else 0) + (12 if _economy.installed("sortation") else 0)
+
+func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0) -> void:
 	var rig := StaticBody3D.new()
 	rig.name = "AutomaticBore"
 	rig.set_meta("solar_bore", true)
@@ -91,7 +98,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 		fin.rotation.y = float(i)*0.82
 	var lamp := _box(rig, Vector3(0.44,0.085,0.05), Vector3(0,1.68,-0.14), _running)
 	var site := {"rig":rig, "rotor":rotor, "lamp":lamp, "body":body, "pos":pos, "depth":depth,
-		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips}
+		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power}
 	_sites.append(site)
 	_status(site)
 
@@ -156,7 +163,14 @@ func _status(site: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	if not _active or _world == null:
 		return
+	_freight_timer += delta
+	if _freight_timer >= 1.0:
+		_freight_timer = fmod(_freight_timer,1.0)
+		if outposts:
+			outposts.validate_supports()
+			outposts.network.dispatch(outposts.pieces,_sites)
 	for site in _sites:
+		site.power = minf(8.0, float(site.power) + delta * .22 * maxf(1.0,_economy.stat("bore_efficiency")))
 		_status(site)
 		if not site.stop.is_empty() or _count(site.hopper) >= _capacity():
 			continue
@@ -164,9 +178,12 @@ func _physics_process(delta: float) -> void:
 		site.rotor.rotate_y(delta * 13.0 / interval)
 		site.rotor.position.y = 0.96 + 0.11*sin(float(site.timer)*TAU/interval)
 		site.timer -= delta
-		if site.timer <= 0.0:
+		if site.timer <= 0.0 and site.power >= 1.0:
 			site.timer = interval
-			_stroke(site)
+			for pass_index in maxi(1,int(_economy.stat("bore_output"))):
+				if site.power < 1.0 or not site.stop.is_empty() or _count(site.hopper) >= _capacity(): break
+				site.power -= 1.0
+				_stroke(site)
 
 func _stroke(site: Dictionary) -> void:
 	var body: int = site.body
@@ -247,14 +264,14 @@ func serialize() -> Array:
 	var data := []
 	for site in _sites:
 		data.append({"pos":site.pos, "body":site.body, "depth":site.depth, "hopper":site.hopper.duplicate(),
-			"timer":site.timer, "stop":site.stop, "skips":site.skips})
+			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power})
 	return data
 
 func restore(data: Array) -> void:
 	while not _sites.is_empty():
 		_remove(_sites.back())
 	for entry in data:
-		if not entry is Dictionary or not entry.get("pos") is Vector3 or _sites.size() >= MAX_RIGS:
+		if not entry is Dictionary or not entry.get("pos") is Vector3 or _sites.size() >= max_rigs():
 			continue
 		var body := int(entry.get("body", -1))
 		var pos: Vector3 = entry.pos
@@ -271,4 +288,4 @@ func restore(data: Array) -> void:
 					hopper[id] = quantity
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
-			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,3))
+			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,3),clampf(float(entry.get("power",8)),0,8))

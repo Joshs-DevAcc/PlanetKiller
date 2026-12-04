@@ -622,6 +622,7 @@ func _run() -> void:
 	await GlobeChecks.run(main, game, _check)
 	load("res://solar/economy/economy_checks.gd").run(_check)
 	await load("res://solar/economy/extractor_checks.gd").run(self, _check)
+	await preload("res://solar/industry/industry_checks.gd").run(self,_check)
 	var ui_ok = await load("res://solar/ui/interface_checks.gd").run(self, _check)
 	_check(ui_ok == true, "station and skill interface checks completed")
 	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)

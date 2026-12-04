@@ -1,0 +1,191 @@
+extends RefCounted
+const Plans = preload("res://solar/industry/blueprints.gd")
+const Catalog = preload("res://solar/economy/catalog.gd")
+var target_id := 0
+var group := "Construction"
+
+func _page(game, title: String, hint: String) -> VBoxContainer:
+	game.pilot.set_active(false)
+	var ui = game.ui
+	ui._clear("industry")
+	var page = ui._page_parent()
+	var head = ui._row(page)
+	ui._txt(head,title,30,ui.TEXT,true)
+	ui._flex(head)
+	ui._cmd(head,"Back","close")
+	ui._txt(page,hint,16,ui.MUTED,false,true)
+	ui._toasts()
+	return page
+
+func _list(ui,page) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var list: VBoxContainer = ui._stack(scroll,6)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return list
+
+func palette(game) -> void:
+	var ui = game.ui
+	var page := _page(game,"Construction","Select a kit, aim at a surface or socket and click to place. R rotates the preview.")
+	var tabs = ui._row(page)
+	for category in ["Construction","Industry"]:
+		ui._cmd(tabs,category,"palette_group",category,group==category,true)
+	ui._cmd(tabs,"Workshop","tab","craft")
+	var list := _list(ui,page)
+	var kinds: Array = Plans.STRUCTURES if group == "Construction" else Plans.MACHINES
+	for kind in kinds:
+		var count := int(game.economy.items.get(kind,0))
+		var row = ui._row(list)
+		ui._txt(row,Plans.label(kind),17,ui.TEXT,true)
+		ui._flex(row)
+		var button = ui._cmd(row,"Equip · %d owned" % count if count else "No kits","equip_build",kind,count>0,true)
+		button.disabled = count <= 0
+		if Plans.RECIPES.has(kind): ui._txt(list,Plans.RECIPES[kind].desc,14,ui.MUTED,false,true)
+		ui._rule(list)
+
+func _target(game) -> StaticBody3D:
+	var part: StaticBody3D = game.outposts.sites.get(target_id)
+	if not is_instance_valid(part) or game.pilot.mode != "foot": return null
+	if part.global_position.distance_to(game.pilot.global_position) > game.economy.stat("reach")+10.0: return null
+	return part
+
+func open(game, part: StaticBody3D) -> bool:
+	var kind: String = part.get_meta("kit","")
+	if kind not in Plans.MACHINES: return false
+	target_id = int(part.get_meta("site"))
+	var ui = game.ui
+	var page := _page(game,Plans.label(kind),Plans.RECIPES[kind].desc)
+	var list := _list(ui,page)
+	if kind in Plans.LINKS:
+		ui._txt(list,part.get_meta("status","Scanning connections…"),18,ui.MINT,true,true)
+	match kind:
+		"teleporter":
+			var destinations: Array = game.outposts.destinations(part)
+			if destinations.is_empty(): ui._txt(list,"Visit another world by shuttle and build a second phase pad.",18,ui.TEXT,false,true)
+			for dest in destinations:
+				ui._cmd(list,"Travel to "+dest.name,"pad_jump",str(dest.id),true)
+		"charger":
+			ui._cmd(list,"Charge suit and tools","charge_suit","",true)
+		"filter":
+			ui._cmd(list,"Accept all minerals","set_filter","",part.get_meta("filter")=="")
+			for ore in Catalog.ORES: ui._cmd(list,Catalog.ORES[ore].name,"set_filter",ore,part.get_meta("filter")==ore,true)
+		"depot":
+			var stock := PackedStringArray()
+			for ore in Catalog.ORES:
+				var n := int(part.get_meta("freight").get(ore,0))+int(part.get_meta("deposited").get(ore,0))
+				if n > 0: stock.append("%s ×%d" % [Catalog.ORES[ore].name,n])
+			ui._txt(list,"%d of %d units · %s" % [game.outposts.network.capacity()-game.outposts.network.free_space(part),game.outposts.network.capacity()," / ".join(stock) if not stock.is_empty() else "Empty"],18,ui.TEXT,false,true)
+			ui._cmd(list,"Collect ore","stock_move","take",true)
+			ui._cmd(list,"Deposit backpack","stock_move","deposit")
+		"workbench":
+			var depots := _depots(game,part)
+			ui._txt(list,"%d adjacent stockpiles available" % depots.size(),16,ui.MINT)
+			for row in _bench_rows(game.economy,depots):
+				var line = ui._row(list)
+				ui._txt(line,row.title,17,ui.TEXT,true)
+				ui._flex(line)
+				var action = ui._cmd(line,row.action,"field_craft",row.id,row.enabled,true)
+				action.disabled = not row.enabled
+				ui._txt(list,row.detail,14,ui.MUTED,false,true)
+				ui._rule(list)
+		_:
+			ui._txt(list,"Place segments within 3.5 m. Face arrows toward a collection unit, then attach a stockpile. A junction turns a line.",16,ui.TEXT,false,true)
+	return true
+
+func _depots(game, bench: StaticBody3D) -> Array:
+	var depots := []
+	for p in game.outposts.pieces:
+		if p.get_meta("kit") == "depot" and p.get_meta("home_body") == bench.get_meta("home_body") and p.global_position.distance_squared_to(bench.global_position) <= 12.25:
+			depots.append(p)
+	return depots
+
+func _pool(economy, depots: Array) -> Dictionary:
+	var pool: Dictionary = economy.cargo.duplicate()
+	for depot in depots:
+		for key in ["deposited","freight"]:
+			var stock: Dictionary = depot.get_meta(key)
+			for ore in stock: pool[ore] = int(pool.get(ore,0))+int(stock[ore])
+	return pool
+
+func _bench_rows(economy, depots: Array) -> Array:
+	var pack: Dictionary = economy.cargo
+	economy.cargo = _pool(economy,depots)
+	var rows: Array = economy.rows("craft")
+	economy.cargo = pack
+	return rows
+
+func bench_craft(economy, depots: Array, id: String) -> String:
+	if not Catalog.RECIPES.has(id): return "Unavailable"
+	var recipe: Dictionary = Catalog.RECIPES[id]
+	var pooled := _pool(economy,depots)
+	var extra := {}
+	for ore in recipe.cost:
+		var need := maxi(0,int(recipe.cost[ore])-economy.amount_of(ore))
+		if int(pooled.get(ore,0))-int(economy.cargo.get(ore,0)) < need: return "Unavailable"
+		if need > 0: extra[ore] = need
+	for ore in extra: economy.cargo[ore] = int(economy.cargo.get(ore,0))+int(extra[ore])
+	var result: String = economy.perform("craft",id)
+	if result == "Unavailable":
+		for ore in extra:
+			economy.cargo[ore] -= extra[ore]
+			if economy.cargo[ore] == 0: economy.cargo.erase(ore)
+		return result
+	for ore in extra:
+		var left := int(extra[ore])
+		for depot in depots:
+			for key in ["deposited","freight"]:
+				var stock: Dictionary = depot.get_meta(key)
+				var take := mini(left,int(stock.get(ore,0)))
+				if take <= 0: continue
+				stock[ore] -= take
+				if stock[ore] == 0: stock.erase(ore)
+				left -= take
+	return result
+
+func command(game, action: String, arg: String) -> bool:
+	match action:
+		"palette_group":
+			group = "Industry" if arg=="Industry" else "Construction"
+			palette(game)
+		"equip_build":
+			if arg in Plans.KITS and int(game.economy.items.get(arg,0)) > 0:
+				game.slot = game.SLOTS.find(arg)
+				game.turns = 0
+				game._play()
+		"stock_move","set_filter","charge_suit","pad_jump","field_craft":
+			var part := _target(game)
+			if not part:
+				game._play()
+				game._notice("This installation is no longer available.")
+				return true
+			var kind: String = part.get_meta("kit")
+			var result := ""
+			if action == "stock_move" and kind == "depot":
+				result = game.outposts.storage_transfer(part,game.economy,arg=="deposit")
+			elif action == "set_filter" and kind == "filter" and (arg=="" or Catalog.ORES.has(arg)):
+				part.set_meta("filter",arg)
+				result = "Filter set"
+			elif action == "charge_suit" and kind == "charger":
+				game.pilot.fuel = 100
+				game.economy.tool_energy = game.economy.stat("tool_capacity")
+				result = "Suit and tool batteries charged"
+			elif action == "field_craft" and kind == "workbench":
+				result = bench_craft(game.economy,_depots(game,part),arg)
+				game.pilot.set_stats(game.economy)
+				game.shift.note_action("craft",arg,result)
+			elif action == "pad_jump" and kind == "teleporter" and game.economy.installed("phase_transit"):
+				var arrival: Dictionary = game.outposts.arrival(part,int(arg))
+				if not arrival.is_empty() and game.pilot.arrive_at_pad(arrival.body,arrival.pose):
+					game._play()
+					game._cut_in(.4)
+					game._save()
+					return true
+				result = "The destination is unavailable or its landing pad is obstructed."
+			if _target(game): open(game,part)
+			else: game._play()
+			game._notice(result)
+			game._save()
+		_: return false
+	return true
