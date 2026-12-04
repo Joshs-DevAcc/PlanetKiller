@@ -123,7 +123,10 @@ void fragment() {
 	pigment += vec3(0.095,0.052,0.025)*vein*metal + vec3(0.075,0.1,0.12)*fleck*gemstone;
 	// Real seams only: the ore id comes from the sampled mineral, so the bright metal
 	// and the crystal glints appear exactly where the terrain holds that mineral.
-	float seam = smoothstep(0.35, 0.9, ore_presence);
+	// Seam emphasis is for the pilot at the rock face. From orbit or across the
+	// system it fades, so distant worlds do not break up into coloured pixels.
+	float near_view = 1.0 - smoothstep(35.0, 90.0, length(VERTEX));
+	float seam = smoothstep(0.35, 0.9, ore_presence)*near_view;
 	vec3 ore_lin = pow(ore_tint, vec3(2.2));
 	float streak = max(vein, 0.35*smoothstep(0.55,0.85,fracture));
 	// Metal seams lighten toward their ore colour with a polished streak; a dark
