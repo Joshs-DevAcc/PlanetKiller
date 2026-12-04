@@ -7,12 +7,17 @@ var _oats: ArrayMesh
 var _finish: StandardMaterial3D
 
 
-func update(entry: Dictionary, data: Dictionary, chunk_height: float) -> void:
+func update(entry: Dictionary, data: Dictionary, chunk_height: float, legacy: bool, planet_center: Vector3) -> void:
 	# A deep cave never contains grass. Avoid walking its triangle array.
 	var chunk: Vector3i = data["chunk"]
-	var lowest := WorldConfig.SURFACE_Y - WorldConfig.HILL_HEIGHT - WorldConfig.BUMP_HEIGHT - WorldConfig.GRASS_DEPTH
-	if (chunk.y + 1) * chunk_height < lowest - WorldConfig.VOXEL_SIZE:
-		return
+	if legacy:
+		var lowest := WorldConfig.LEGACY_SURFACE_Y - WorldConfig.HILL_HEIGHT - WorldConfig.BUMP_HEIGHT - WorldConfig.GRASS_DEPTH
+		if (chunk.y + 1) * chunk_height < lowest - WorldConfig.VOXEL_SIZE:
+			return
+	else:
+		var mid := (Vector3(chunk) + Vector3.ONE * 0.5) * chunk_height
+		if mid.distance_to(planet_center) + chunk_height < WorldConfig.PLANET_RADIUS - 3.0:
+			return
 	var tufts: Array[Transform3D] = []
 	var oats: Array[Transform3D] = []
 	var indices: PackedInt32Array = data["indices"]
@@ -30,9 +35,10 @@ func update(entry: Dictionary, data: Dictionary, chunk_height: float) -> void:
 			var c := verts[ic]
 			# Godot uses clockwise front faces. This rejects underside and cliff faces.
 			var up := (c - a).cross(b - a).normalized()
-			if up.y < 0.83:
-				continue
 			var center := (a + b + c) / 3.0
+			var outward := Vector3.UP if legacy else (center - planet_center).normalized()
+			if up.dot(outward) < 0.83:
+				continue
 			var key := hash(Vector3i((center * 16.0).round()))
 			var chance := float(key & 255) / 255.0
 			var drift := sin(center.x * 0.44 + center.z * 0.22 + sin(center.z * 0.67))
@@ -43,6 +49,8 @@ func update(entry: Dictionary, data: Dictionary, chunk_height: float) -> void:
 			var point := a + u * (b - a) + v * (c - a)
 			var heading := 0.85 + drift * 0.45 + float((key >> 16) & 31) * 0.036
 			var sideways := Vector3(cos(heading), 0, sin(heading))
+			if absf(sideways.dot(up)) > 0.95:
+				sideways = Vector3.UP
 			var forward := sideways.cross(up).normalized()
 			var size_factor := 0.73 + float((key >> 21) & 31) * 0.019
 			var basis := Basis(up.cross(forward), up, forward).scaled(Vector3.ONE * size_factor)

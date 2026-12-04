@@ -1,0 +1,19 @@
+{
+  "base": "ee354b0ad4edbb0e53499876f02e965b3461ce37",
+  "layers": {
+    "ui": [
+      "72cf92b28dcc377717da6ff0755fd303ccbc208c"
+    ],
+    "models": [
+      "4e273790a16ecb94a82698dc205cdd42e0d77eb3"
+    ],
+    "motion": [
+      "940eee7a93738b372c208dd3cfbe89ddf43b3d21",
+      "e93d0a0f9c7619189846c85d7679bc577da9b2d7"
+    ],
+    "world": [
+      "46ccb7ac497de68e4374119667dcda89349ba796"
+    ]
+  }
+}
+
