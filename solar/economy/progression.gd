@@ -225,6 +225,31 @@ func _metric(id: String) -> int:
 		_:
 			return int(_lifetime_ores.get(id, 0))
 
+# Read-only views used by the First Shift guide.
+func metric(id: String) -> int:
+	return _metric(id)
+
+func claimed(id: String) -> bool:
+	return _claimed.has(id)
+
+func has_landed(body: int) -> bool:
+	return _landings.has(str(body))
+
+func research_count() -> int:
+	return _research.size()
+
+func batches() -> int:
+	return _batches
+
+func cargo_value() -> int:
+	var total := 0
+	for id in Catalog.ORES:
+		total += _sale_value(id)
+	return total
+
+func can_fabricate(id: String) -> bool:
+	return Catalog.RECIPES.has(id) and level >= int(Catalog.RECIPES[id].get("level", 1)) and _can_pay(Catalog.RECIPES[id].cost)
+
 func _contract_row(id: String) -> Dictionary:
 	var quest: Dictionary = Catalog.CONTRACTS[id]
 	var target := int(quest.target)

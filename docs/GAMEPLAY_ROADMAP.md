@@ -19,6 +19,8 @@ An automatic bore holds 16 units and cuts every 3.6 seconds. At full research it
 - **Expedition prestige with a meaningful choice.** Let a returning pilot keep one tool schematic, one specimen or one surveyed landing coordinate. Pair the choice with a new body modifier and a different starting route.
 - **A second ship class with a job.** A gantry barge could deploy a surface drill from orbit and lift a loaded rover. Give it a third-person approach camera and a timed cooling cycle so the light shuttle continues to be the better scouting craft.
 
+A first-time pilot is walked through one loop by the optional **First Shift** guide: deploy, mine 8 ore, claim the first contract, spend the earnings on a skill or a recipe, and fly the shuttle home. Docking ends the shift with the Skimrunner's live shortfall as the next goal. Press H to hide it; the handbook (F1) brings it back.
+
 For the first human playtest, watch whether a new player can identify the deploy button, return to their station, and explain which node will improve the Skimrunner. Time the first vehicle purchase and the 50% Vesper permit across several seeds. Use those observations to tune the unlock cost and pace.
 
 ## Original quarry campaign

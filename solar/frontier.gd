@@ -8,6 +8,7 @@ const Extractor = preload("res://solar/economy/extractor.gd")
 const Console = preload("res://solar/console.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 const Body = preload("res://solar/world/body.gd")
+const FirstShift = preload("res://solar/guide/first_shift.gd")
 const SAVE := "user://solar-frontier-v1.save"
 const SLOTS := ["tool", "dynamite", "floor", "wall", "door", "window", "extractor"]
 static var use_saves := true
@@ -17,6 +18,7 @@ var world
 var station
 var pilot
 var economy
+var shift
 var outposts
 var extractors
 var ui
@@ -50,6 +52,7 @@ var fader: ColorRect
 func _ready() -> void:
 	var saved := _read_save() if use_saves else {}
 	economy = Progression.new()
+	shift = FirstShift.new()
 	world = System.new()
 	world.expedition_seed = int(saved.world.get("seed",0)) if not saved.is_empty() else randi_range(1, 2000000000)
 	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else 1
@@ -100,6 +103,8 @@ func _ready() -> void:
 	if not saved.is_empty():
 		station_introduction = int(saved.get("version",1)) == 1
 		_load_state(saved)
+		if not saved.has("shift"):
+			shift.adopt_existing_save()
 		has_save = true
 	_remember_routes()
 	_title()
@@ -294,6 +299,9 @@ func _command(action: String, argument: String) -> void:
 			world.regenerate(next_seed if next_seed != world.expedition_seed else next_seed + 1)
 			outposts.restore([])
 			economy = Progression.new()
+			var veteran: bool = shift.status == "complete" or shift.hidden
+			shift = FirstShift.new()
+			shift.hidden = veteran
 			extractors.restore([])
 			extractors.setup(world,economy)
 			economy.set_world_count(world.body_count())
@@ -345,11 +353,15 @@ func _command(action: String, argument: String) -> void:
 		"tab": _desk(argument)
 		"perform":
 			var result: String = economy.perform(ui.tab, argument)
+			shift.note_action(ui.tab, argument, result)
 			pilot.set_stats(economy)
 			ui.desk(ui.tab, true)
 			_notice(result)
 			_sound("craft" if ui.tab == "craft" else "buy")
+			_update_shift()
 			_save()
+		"guide":
+			_toggle_guide()
 
 func _input(event: InputEvent) -> void:
 	if ui == null:
@@ -378,6 +390,8 @@ func _input(event: InputEvent) -> void:
 		key = event.keycode
 	if key == KEY_F1:
 		_command("close" if ui.screen == "help" else "help","")
+	elif key == KEY_H and ui.screen != "title":
+		_toggle_guide()
 	elif ui.screen == "title" and key == KEY_ENTER:
 		_resume()
 	elif ui.screen == "play":
@@ -420,7 +434,9 @@ func _process(delta: float) -> void:
 	refresh_left -= delta
 	if refresh_left <= 0:
 		refresh_left = 0.10
-		if started and ui.screen != "title": _check_routes()
+		if started and ui.screen != "title":
+			_check_routes()
+			_update_shift()
 		if ui.screen == "play":
 			_update_instruments()
 		else:
@@ -592,7 +608,7 @@ func _update_instruments() -> void:
 		cue = "Left click to place a bore   ·   Right click to collect"
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   3–6 to build in a workshop bay"
-	elif economy.level == 1 and economy.cargo_used() == 0:
+	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
 		cue = "Mine 8 ore, then claim First sample in Contracts"
 	if pilot.at_station():
 		var hit: Dictionary = pilot.target_hit(5.0)
@@ -800,7 +816,7 @@ func _fractured_count() -> int:
 	return count
 
 func snapshot() -> Dictionary:
-	return {"version":2, "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(), "structures":outposts.serialize(), "extractors":extractors.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot":slot}
+	return {"version":2, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(), "structures":outposts.serialize(), "extractors":extractors.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot":slot}
 
 func _load_state(data: Dictionary) -> void:
 	world.restore(data.world)
@@ -818,6 +834,11 @@ func _load_state(data: Dictionary) -> void:
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	_remember_routes()
+	shift = FirstShift.new()
+	if data.has("shift"):
+		shift.restore(data.shift)
+	else:
+		shift.adopt_existing_save()
 	var cores: Array = data.get("cores", [])
 	core_seen.fill(false)
 	for i in mini(world.body_count(),cores.size()):
@@ -832,7 +853,7 @@ func _read_save() -> Dictionary:
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file:
 			var data = file.get_var(false)
-			if data is Dictionary and data.get("version") in [1,2] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array:
+			if data is Dictionary and data.get("version") in [1,2] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary:
 				recovered_backup = path != save_path
 				return data
 	return {}
@@ -866,3 +887,30 @@ func _save() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and started:
 		_save()
+
+func _shift_place() -> String:
+	if pilot.at_station():
+		return "station" if ui.screen == "station" else "deck"
+	return "shuttle" if pilot.mode == "shuttle" else "surface"
+
+## Advance the First Shift from what the pilot has actually done, then show the next instruction.
+func _update_shift() -> void:
+	if shift == null or ui == null:
+		return
+	var was: String = shift.status
+	var finished: Array = shift.observe(economy, pilot.at_station(), pilot.mode, pilot.body_id)
+	if shift.status == "complete" and was != "complete":
+		_sound("goal")
+		_notice("First shift complete! Your next goal is on the guide card.")
+		_save()
+	elif not finished.is_empty() and not shift.hidden:
+		_sound("goal")
+		_notice("✓  " + "   ✓  ".join(finished))
+	ui.set_guide(shift.guide(economy, _shift_place(), world.progress(0)))
+
+func _toggle_guide() -> void:
+	shift.show(shift.hidden)
+	_update_shift()
+	if ui.screen == "help":
+		ui.help()
+	_notice("Guide hidden. F1 opens the handbook to bring it back." if shift.hidden else "Guide shown.")

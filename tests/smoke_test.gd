@@ -626,6 +626,8 @@ func _run() -> void:
 	_check(ui_ok == true, "station and skill interface checks completed")
 	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
 	_check(solar_complete == true, "the complete solar campaign integration suite ran")
+	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)
+	_check(shift_complete == true, "the First Shift guide suite ran")
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
 
