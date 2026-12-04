@@ -53,6 +53,7 @@ var chart_sidebar: PanelContainer
 ## The row whose facts the workshop or market inspector shows, per tab.
 var inspected := {"craft": "", "market": ""}
 var fact_box: VBoxContainer
+var catalog_fact_scroll: ScrollContainer
 var row_panels := {}
 var guide := {}
 var guide_card: PanelContainer
@@ -101,6 +102,7 @@ func _clear(page: String) -> void:
 	guide_card = null
 	chart_sidebar = null
 	fact_box = null
+	catalog_fact_scroll = null
 	row_panels.clear()
 	orbit_tags.clear()
 	for c in get_children():
@@ -722,12 +724,16 @@ func _describe_skill(id: String) -> void:
 	_fact_sheet(inspector,Facts.describe(eco,"research",id),false)
 
 func _show_vehicle_recipe() -> void:
-	work_mode = "Equipment"
-	recipe_to_show = "hovercraft"
+	show_recipe("hovercraft")
+
+func show_recipe(id: String) -> void:
+	if not Catalog.RECIPES.has(id): return
+	work_mode = _recipe_group(id)
+	recipe_to_show = id
 	command.emit("tab","craft")
 
 func _catalog_page(page: VBoxContainer, previous: int) -> void:
-	var intro := {"craft":"Use ore from your cargo to fabricate equipment and building kits.","market":"Sell ore for credits or spend credits on supplies.","contracts":"Complete a commission, then claim its credit and XP reward."}
+	var intro := {"craft":"Select a row to inspect its use and costs. Fabricate spends the listed materials.","market":"Select a row to inspect its value. Use the buy or sell button to trade.","contracts":"Complete a commission, then claim its credit and XP reward."}
 	_txt(page,intro[tab],15,MUTED,false,true)
 	var toolbar := _row(page)
 	if tab == "contracts":
@@ -757,14 +763,15 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		content.add_child(list_scroll)
 		var side := _panel(content,true,13)
 		side.custom_minimum_size.x = clampf(size.x*0.3,262,372)
-		var facts_scroll := ScrollContainer.new()
-		facts_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		side.add_child(facts_scroll)
+		catalog_fact_scroll = ScrollContainer.new()
+		catalog_fact_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		side.add_child(catalog_fact_scroll)
+		list_scroll.follow_focus = true
 		# Keep the readings clear of the scrollbar.
 		var gutter := MarginContainer.new()
 		gutter.add_theme_constant_override("margin_right",12)
 		gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		facts_scroll.add_child(gutter)
+		catalog_fact_scroll.add_child(gutter)
 		fact_box = _stack(gutter,7)
 		fact_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
@@ -787,6 +794,9 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 			row_panels[entry.id] = panel
 			panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			panel.gui_input.connect(_row_clicked.bind(entry.id))
+			if not entry.enabled:
+				panel.focus_mode = Control.FOCUS_ALL
+				panel.focus_entered.connect(_inspect.bind(entry.id))
 			panel.tooltip_text = "Select to read what %s does" % entry.title
 		_row_look(panel,entry.id)
 		var line:=_row(panel,10)
@@ -876,6 +886,8 @@ func _row_look(panel: PanelContainer, id: String) -> void:
 func _inspect(id: String) -> void:
 	if not inspected.has(tab) or not is_instance_valid(fact_box):
 		return
+	if inspected.get(tab, "") != id and is_instance_valid(catalog_fact_scroll):
+		catalog_fact_scroll.scroll_vertical = 0
 	inspected[tab] = id
 	for row_id in row_panels:
 		if is_instance_valid(row_panels[row_id]):

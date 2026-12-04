@@ -7,29 +7,16 @@ extends RefCounted
 ## advice for the items that exist today.
 const Catalog = preload("res://solar/economy/catalog.gd")
 const Extractor = preload("res://solar/economy/extractor.gd")
+const Freight = preload("res://solar/industry/freight.gd")
+const Plans = preload("res://solar/industry/blueprints.gd")
 
 ## Up to seven 1 m lattice samples fit inside one bore stroke (extractor.gd).
 const BORE_STROKE_UNITS := 7
-## extractor.gd: the accumulator gains 0.22 strokes per second times bore efficiency.
-## A positive "bore_recharge" stat replaces this base when the catalog defines one.
-const BORE_CHARGE := 0.22
-## extractor.gd stops a bore after three empty strokes. A "bore_void_limit" stat replaces it.
-const BORE_VOID_LIMIT := 3
-## Ore moves along a belt at this speed times a "freight_velocity" stat, when one exists.
-const BELT_TRAVEL := 2.8
-## freight.gd: per-second throughput of a belt, a pipe and every other fitting.
-const BELT_UNITS := 2
-const PIPE_UNITS := 5
-const FITTING_UNITS := 8
-## Routing in freight.gd still sends freight through a collection unit before a
-## stockpile. Set this to false when the collector requirement is retired.
-const COLLECTOR_REQUIRED := true
-
 ## [label, unit, decimals, lower is better]. The order is the display order.
 const METRICS := {
 	"radius": ["Cut radius", "m", 2, false],
 	"pockets": ["Pockets per cut", "", 0, false],
-	"pocket_units": ["Rock per pocket (max)", "units", 0, false],
+	"pocket_units": ["Rock per solid pocket (est.)", "units", 0, false],
 	"depth": ["Bite into the face", "m", 2, false],
 	"reach": ["Reach", "m", 1, false],
 	"cooldown": ["Time between cuts", "s", 2, true],
@@ -37,7 +24,7 @@ const METRICS := {
 	"energy": ["Energy per cut", "", 1, true],
 	"cell": ["Tool cell", "energy", 0, false],
 	"recharge": ["Cell recharge", "energy/s", 1, false],
-	"cuts_per_cell": ["Cuts on a full cell", "", 0, false],
+	"cuts_per_cell": ["Cuts per cell before recharge", "", 0, false],
 	"recovery": ["Extra concentrate", "%", 0, false],
 	"cargo": ["Backpack", "units", 0, false],
 	"vehicle": ["Skimrunner pod", "units", 0, false],
@@ -47,10 +34,10 @@ const METRICS := {
 	"jump": ["Takeoff speed", "m/s", 1, false],
 	"jet_time": ["Jetpack burn", "s", 1, false],
 	"jet_refill": ["Empty to full", "s", 1, true],
-	"jet_force": ["Jet thrust", "m/s²", 1, false],
+	"jet_force": ["Full jet acceleration", "m/s²", 1, false],
 	"jet_speed": ["Flight speed limit", "m/s", 1, false],
 	"jet_turn": ["Steering response", "", 1, false],
-	"jet_brake": ["Jet braking", "m/s²", 1, false],
+	"jet_brake": ["Coasting brake", "m/s²", 1, false],
 	"jet_stability": ["Drift damping", "", 1, false],
 	"jet_vector": ["Lateral strafing", "flag", 0, false],
 	"jet_hover": ["Hold position (X)", "flag", 0, false],
@@ -75,14 +62,12 @@ const METRICS := {
 	"bore_limit": ["Bores you can run", "", 0, false],
 	"belt": ["Belt throughput", "units/s", 0, false],
 	"travel": ["Ore travel speed on a belt", "m/s", 1, false],
-	"pipe": ["Pipe throughput", "units/s", 0, false],
-	"fitting": ["Intake and junction throughput", "units/s", 0, false],
 	"bores_per_belt": ["Bores one belt keeps up with", "", 0, false],
 	"storage": ["Stockpile capacity", "units", 0, false],
 }
 const TOOL_METRICS := ["radius", "pockets", "pocket_units", "depth", "reach", "cooldown", "strikes", "energy", "cuts_per_cell"]
 const BORE_METRICS := ["bore_interval", "bore_rate", "bore_ups", "bore_capacity", "bore_limit"]
-const LINE_METRICS := ["belt", "bores_per_belt", "storage"]
+const LINE_METRICS := ["belt", "travel", "bores_per_belt", "storage"]
 
 const GROUP_USE := {
 	"Equipment": "Fabricated once and kept. Tools equip in the workshop; other equipment works as soon as it is built.",
@@ -124,33 +109,32 @@ const ORE_SOURCES := {
 ## the purchase. Every token comes from metrics(), prefixed with now_ for the
 ## current value; see _tokens().
 const ADVICE := {
-	"pick": ["The unpowered starter. It never runs out, so switch back to it when a powered cell is empty.", "Each cut every {cooldown} takes a {radius} pocket {depth} into the face: about {pocket_units} of solid rock. Thirty strikes on a fresh face fill most of your backpack ({cargo})."],
+	"pick": ["The unpowered starter. It never runs out, so switch back to it when a powered cell is empty.", "Each cut every {cooldown} takes a {radius} pocket {depth} into the face: about {pocket_units} of solid rock. Surface cuts and overlapping strikes yield fewer units. Your pack holds {cargo}."],
 	"alloy_pick": ["A wider, longer hand pick. Still unpowered, so it is the tool to carry on long trips.", "Pocket radius {now_radius} → {radius} cuts about {pocket_units} instead of {now_pocket_units} of solid rock per strike."],
 	"auger_drill": ["The first powered tool. Push it straight into a face; the deeper bite pulls ore from behind the surface.", "{energy} energy per cut from a full cell ({cell}) gives {cuts_per_cell} cuts in a row. The cell then refills at {recharge}."],
 	"bore_drill": ["A broad powered cutter for clearing volume quickly near the surface.", "A {radius} pocket every {cooldown} is about {strikes} cuts a minute while the cell lasts ({cuts_per_cell} cuts)."],
 	"prism_drill": ["A fast, wide cutter with longer reach. Its prism core needs a solar prism from Cinder or Aurelia.", "Reach {reach} lets you cut a ceiling or the far wall of a pocket without climbing."],
-	"industrial_drill": ["Two cutter heads open successive pockets along the line of the cut. Use it to drive tunnels.", "Each cut opens {pockets} pockets of up to {pocket_units} each, for {energy} energy."],
+	"industrial_drill": ["Two cutter heads open successive pockets along the line of the cut. Use it to drive tunnels.", "Each cut opens {pockets} overlapping pockets, each roughly {pocket_units} in solid rock, for {energy} energy."],
 	"laser_drill": ["A narrow beam with very long reach. Use it across chambers and to reach seams you cannot stand next to.", "Reach {now_reach} → {reach}. A seam 15 m across a cavern is in range from where you stand."],
 	"plasma_drill": ["A wide fan that cuts three pockets side by side across a face. Best for stripping whole walls.", "{pockets} pockets of {radius} each, spread across the face, for {energy} energy per cut."],
 	"resonance_drill": ["Four overlapping pulses drive a deep channel. The tool for reaching a core.", "One cut sends {pockets} pulses of {radius} along the cut, {depth} into the rock, for {energy} energy."],
 	"dynamite": ["Single use. Select slot 2 and aim at rock to blast a wide pocket. Ore from the blast goes to cargo like any other cut.", "One charge clears a {blast_radius} pocket, much more than one strike of a {now_radius} pick."],
 	"charge_bundle": ["Four charges from one batch, cheaper per charge than buying them.", "One batch gives 4 charges of {blast_radius} radius each."],
-	"extractor": ["An automatic bore. Select slot 7 and click clear rock at least 5 m from another bore. It cuts straight down while you work elsewhere.", "It strokes every {bore_interval}, or about {bore_rate} strokes a minute once its accumulator has drained, filling a hopper that holds {bore_capacity}. Right-click it to empty the hopper into cargo, or feed it into a line: bore → intake → belt → stockpile."],
+	"extractor": ["Press 7, then click solid ground at least 5 m from another bore. It drills inward while you work. Right-click the rig to collect its hopper or snap an intake beside it.", "One stroke timer is {bore_interval}. On solid rock the bore can sustain {bore_rate} cuts per minute. Its hopper holds {bore_capacity}. An intake and a belt can carry this ore to a stockpile."],
 	"hovercraft": ["A surface vehicle with its own cutter. Press V on a planet to board, and cross broken ground without the jetpack.", "Starts at {hover_speed} with a {hover_radius} cutter and {hover_height} ride height. Hovercraft research raises each of these."],
-	"first_line": ["Everything for a first freight line in one batch. Deploy the bore, put the intake within 3.5 m of it and lay belts toward the stockpile.", "bore → intake → belt → belt → belt → belt → stockpile. Each belt carries {belt}, more than the {bore_ups} a bore cuts at full yield."],
-	"inlet": ["Starts a freight line. Place it within 3.5 m of a bore and point its arrow down the line.", "bore → intake → belt → belt → stockpile carries the hopper home. An intake passes up to {fitting}."],
-	"belt": ["Carries ore one grid bay toward its arrow. Everything feeding a belt shares its throughput.", "A bore cuts up to {bore_ups}. A belt carries {belt}, enough for {bores_per_belt} bore(s) at full yield. Feed more bores into one belt and their hoppers back up: add a second line or research Belt overdrive."],
+	"first_line": ["Press 7 and click solid ground to place the automatic bore. Press B, choose the intake and aim at the rig. Snap the four belts end to end, then attach the stockpile.", "Bore → intake → four belts → stockpile. Dispatch is {belt} shared across the line. Ore travels at {travel}. The bore can supply up to {bore_ups} across sustained full-yield cuts."],
+	"inlet": ["Aim at a bore to snap the intake within 3.5 m of its hopper. You can also right-click the intake and choose Load backpack onto belt.", "The intake queues up to {intake_load} hand-mined units with space reserved in a stockpile, taking the highest-value accepted ore first. Both feeds share {belt}."],
+	"belt": ["Aim beside an open socket to snap the next conveyor. Press R to cycle straight, left and right segments. The copper arrows show the direction of travel.", "Ore travels at {travel}. The line passes {belt} across all of its feeders. A single bore can supply up to {bore_ups} on solid rock."],
 	"junction": ["Turns a line or joins lines on any of its four sides.", "bore → intake → belt → junction → belt runs the line around a corner to a stockpile behind the bore."],
 	"splitter": ["One rear input feeds the front and side exits that still have room.", "intake → splitter → two stockpiles. When the front stockpile fills, ore keeps flowing out of the side exit instead of backing up."],
 	"merger": ["Three inputs share one forward exit. Use it to bring several bores into one line.", "Two bores → two intakes → merger → belt → stockpile. The shared belt still carries only {belt}, so keep the bores' combined output below that."],
-	"filter": ["Lets one mineral through. Right-click it to choose the mineral; everything else takes another route.", "intake → splitter: front exit → filter set to Iron → stockpile A; side exit → stockpile B. Iron lands in A and the spoil in B."],
-	"outlet": ["Takes freight from its rear and discharges on three sides. Use it to end a branch at several stockpiles.", "belt → output connector with a stockpile on each side spreads one line across {outlet_storage} of storage."],
-	"depot": ["Stores base freight. Right-click to collect its ore into cargo or deposit supplies.", "Holds {storage}. A full stockpile shows an orange lamp and the line stops; ore then waits in the bores until you collect it."],
-	"collector": ["Receives connected freight and dispatches it to a linked stockpile.", "Place it beside the stockpile at the end of a line."],
+	"filter": ["Right-click the filter to choose one mineral. Other minerals wait in the source hopper unless another branch accepts them.", "After a splitter, put an Iron filter on one branch and a Copper filter on the other. Each mineral reaches its own stockpile. Basalt waits at the source."],
+	"outlet": ["Takes freight from its rear and discharges on the front, left or right. Attach stockpiles to the open output sockets.", "A stockpile on each of the three outputs gives {outlet_storage} of total storage. The outlet rotates between branches with room."],
+	"depot": ["Snap a belt directly to the stockpile. Right-click to collect its ore or deposit backpack supplies. Incoming parcels reserve space before they leave their source.", "This bin holds {storage}. When the final free space is reserved, the upstream hopper keeps its next load. Parcels already on the line finish their trip."],
+	"collector": ["Four-sided fitting that joins freight branches. Snap a belt directly to a stockpile for a simple line.", "Run two belts into a collection unit and a third belt from it to the stockpile. Both branches share the {belt} line capacity."],
 	"workbench": ["Opens the workshop at a planetary base. Recipes draw from stockpiles next to it.", "Put the bench beside the stockpile your line fills, and fabricate from that ore without carrying it."],
 	"charger": ["Right-click to refill the jetpack and the tool cell at this base.", "An empty tool cell ({cell}) is full again at once, instead of after {cell_refill} of recharge."],
 	"teleporter": ["Link two planetary bases. Right-click either pad to choose the destination.", "Install one pad at your Vesper base and one on Rime to travel between them without the shuttle."],
-	"pipe": ["An enclosed line. Both ends accept aligned connections.", "Carries {pipe} instead of a belt's {belt}."],
 	"frame_pack": ["A framed pack that adds room before stacking and compression bonuses.", "Backpack {now_cargo} → {cargo}."],
 	"pod": ["A separate hold on the Skimrunner. Board it to use or sell the pod's ore.", "Overflow from a full backpack goes into the pod ({vehicle}) while you drive."],
 	"pack_press": ["Compresses every stack, multiplying the whole backpack.", "Backpack {now_cargo} → {cargo}."],
@@ -163,11 +147,11 @@ const ADVICE := {
 	"platform": ["A raised work deck for machinery.", "Put a stockpile on a platform so the belts feeding it stay level over uneven rock."],
 	"ceiling": ["Floors the next story when snapped above a wall.", "Four walls and a ceiling deck make a room you can build on top of."],
 	"roof": ["Weather cover with a reinforced crown.", "Cap the top story of a base with canopies."],
-	"support": ["Holds up one full story and an upper deck.", "Mining away the rock under a base removes the pieces it held; an upright carries them instead."],
-	"bulkhead": ["A ribbed industrial wall with a full-height socket.", "Line a machine room with bulkheads and mount equipment on their sockets."],
+	"support": ["Holds up one full story and an upper deck.", "Snap an upright to a floor and a deck to its top. Keep the floor anchored to solid ground."],
+	"bulkhead": ["A ribbed industrial wall with a full-height socket.", "Snap an upper deck to the top of a bulkhead, then place machinery on the deck."],
 	"mount": ["Centers machinery on a deck with a level socket.", "Place a mounting plate first, then the workbench, so it sits square on the deck."],
 	"floor": ["The basic deck for a base. Build on rock or snap to an existing panel.", "Two panels side by side make a 2-bay floor for a stockpile and a workbench."],
-	"wall": ["A solid wall panel. Snap it to a floor edge.", "Four bulkheads on a floor enclose a room."],
+	"wall": ["A solid wall panel. Snap it to a floor edge.", "Snap wall panels to the four edges of a floor to enclose a room."],
 	"door": ["A hinged entrance for a base.", "Put it in a wall line to walk into the room."],
 	"window": ["A framed pane for a view.", "Swap one wall for a window to watch a bore from inside."],
 }
@@ -206,9 +190,12 @@ static func metrics(eco) -> Dictionary:
 	out.jump = 4.6 + eco.stat("jump_bonus")
 	out.jet_time = maxf(1.0, eco.stat("jet_capacity") * eco.stat("jet_efficiency"))
 	out.jet_refill = maxf(1.0, eco.stat("jet_capacity")) / maxf(0.01, eco.stat("jet_recharge"))
-	out.jet_force = eco.stat("jet_force")
-	for key in ["jet_speed", "jet_turn", "jet_brake", "jet_stability", "ship_speed", "ship_brake", "hover_speed", "hover_height", "hover_accel", "hover_radius", "hover_reach", "hover_cycle", "blast_radius"]:
+	out.jet_force = maxf(3.0, eco.stat("jet_force") * .60)
+	for key in ["jet_speed", "jet_stability", "ship_speed", "hover_speed", "hover_height", "hover_accel", "hover_radius", "hover_reach", "hover_cycle", "blast_radius"]:
 		out[key] = eco.stat(key)
+	out.jet_turn = 7.0 + eco.stat("jet_turn")
+	out.jet_brake = 4.0 + eco.stat("jet_brake")
+	out.ship_brake = out.ship_speed * 1.25 + eco.stat("ship_brake")
 	out.jet_vector = 1.0 if eco.stat("jet_vector") > 0.0 else 0.0
 	out.jet_hover = 1.0 if eco.stat("jet_hover") > 0.0 else 0.0
 	out.blast_depth = 0.3 + eco.stat("blast_depth")
@@ -216,22 +203,17 @@ static func metrics(eco) -> Dictionary:
 	out.bore_interval = eco.stat("bore_interval")
 	out.bore_output = float(maxi(1, int(eco.stat("bore_output"))))
 	var timed: float = 60.0 / maxf(0.1, out.bore_interval) * out.bore_output
-	# Until the catalog defines these stats they read as 0, and the extractor constants apply.
-	var base_charge: float = eco.stat("bore_recharge") if eco.stat("bore_recharge") > 0.0 else BORE_CHARGE
-	out.bore_charge = base_charge * maxf(1.0, eco.stat("bore_efficiency"))
+	out.bore_charge = eco.stat("bore_recharge") * maxf(1.0, eco.stat("bore_efficiency"))
 	var charged: float = 60.0 * out.bore_charge
 	out.bore_rate = minf(timed, charged)
 	out.bore_ups = out.bore_rate * BORE_STROKE_UNITS / 60.0
 	out.bore_capacity = eco.stat("bore_capacity")
-	out.bore_void_limit = eco.stat("bore_void_limit") if eco.stat("bore_void_limit") > 0.0 else float(BORE_VOID_LIMIT)
-	if eco.stat("freight_velocity") > 0.0:
-		out.travel = BELT_TRAVEL * eco.stat("freight_velocity")
+	out.bore_void_limit = float(int(eco.stat("bore_void_limit")))
 	out.bore_limit = float(bore_limit(eco))
 	var rate: float = maxf(1.0, eco.stat("freight_rate"))
-	out.belt = float(maxi(1, int(rate * BELT_UNITS)))
-	out.pipe = float(maxi(1, int(rate * PIPE_UNITS)))
-	out.fitting = float(maxi(1, int(rate * FITTING_UNITS)))
-	out.bores_per_belt = float(maxi(1, floori(out.belt / maxf(0.01, out.bore_ups))))
+	out.belt = rate / Freight.PITCH
+	out.travel = Freight.BASE_SPEED * rate * maxf(1.0, eco.stat("freight_velocity"))
+	out.bores_per_belt = float(floori(out.belt / maxf(0.01, out.bore_ups)))
 	out.storage = float(maxi(1, roundi(eco.stat("storage_capacity"))))
 	# Any other stat in the catalog still appears, under its own name, so a new
 	# bonus is never invisible in the inspector.
@@ -315,6 +297,7 @@ static func _tokens(before: Dictionary, after: Dictionary) -> Dictionary:
 		var spec_key: String = key if METRICS.has(key) else ""
 		vals[key] = format(spec_key, after[key]) if spec_key != "" else _plain(key, float(after[key]))
 		vals["now_" + key] = format(spec_key, before[key]) if spec_key != "" else _plain(key, float(before[key]))
+	vals.intake_load = Freight.INTAKE_CAPACITY
 	vals.outlet_storage = format("storage", 3.0 * float(after.storage))
 	return vals
 
@@ -390,7 +373,7 @@ static func _with(eco, change: Callable, reference := "") -> Dictionary:
 	copy._stats.clear()
 	return metrics(copy)
 
-const ENERGY_KEYS := ["tool_capacity", "tool_recharge", "tool_efficiency", "recovery"]
+const ENERGY_KEYS := ["tool_capacity", "tool_recharge", "tool_efficiency"]
 
 ## A powered tool to measure energy upgrades with, or "" when one is already equipped.
 static func reference_tool(eco, bonus: Dictionary) -> String:
@@ -411,7 +394,7 @@ const KEY_USE := [
 	["energy", "Applies to powered tools from the auger up. The survey and alloy picks use no energy."],
 	["cell", "Applies to powered tools from the auger up. The survey and alloy picks use no energy."],
 	["recharge", "Applies to powered tools from the auger up. The survey and alloy picks use no energy."],
-	["recovery", "Adds ore to every powered hand-tool cut. The rock removed stays the same."],
+	["recovery", "Adds ore to successful hand-tool cuts, including the survey pick. The rock removed stays the same."],
 	["bore_rate", "Applies to every automatic bore, including ones already deployed."],
 	["bore_interval", "Applies to every automatic bore, including ones already deployed."],
 	["bore_capacity", "Applies to every automatic bore, including ones already deployed."],
@@ -437,7 +420,7 @@ static func _changed(before: Dictionary, after: Dictionary, key: String) -> bool
 static func change_example(before: Dictionary, after: Dictionary, title: String) -> String:
 	var vals := _tokens(before, after)
 	if _changed(before, after, "belt"):
-		return "Belt {now_belt} → {belt}. One belt now keeps up with {bores_per_belt} bore(s) instead of {now_bores_per_belt} before the hoppers back up.".format(vals)
+		return "The line dispatches {now_belt} → {belt}. Ore travels at {now_travel} → {travel}. Every feeder on a shared stretch uses that capacity.".format(vals)
 	if _changed(before, after, "storage"):
 		return "Every stockpile holds {now_storage} → {storage}, so a line runs longer before a full stockpile stops it.".format(vals)
 	if _changed(before, after, "travel"):
@@ -447,7 +430,7 @@ static func change_example(before: Dictionary, after: Dictionary, title: String)
 	if _changed(before, after, "bore_rate"):
 		return "Sustained strokes per minute {now_bore_rate} → {bore_rate}: up to {now_bore_ups} → {bore_ups} of ore from each bore.".format(vals)
 	if _changed(before, after, "bore_interval") or _changed(before, after, "bore_output"):
-		return "The stroke timer and cuts per stroke change, but the accumulator still refills only {bore_rate} strokes a minute. A rested bore spends its 8 stored strokes faster; its sustained output stays {bore_ups}.".format(vals)
+		return "A rested bore can spend its eight stored charges faster. The accumulator still limits sustained output to {bore_rate} cuts per minute, or up to {bore_ups} on solid rock.".format(vals)
 	if _changed(before, after, "bore_capacity"):
 		vals.fill = "%d s" % roundi(float(after.bore_capacity) / maxf(0.01, float(after.bore_ups)))
 		return "A bore holds {bore_capacity} before it stops, up from {now_bore_capacity}. At full yield that takes about {fill} to fill.".format(vals)
@@ -455,13 +438,13 @@ static func change_example(before: Dictionary, after: Dictionary, title: String)
 		var iron := int(Catalog.ORES.iron.price)
 		return "A lot of 20 Iron sells for %d cr instead of %d cr." % [roundi(20 * iron * float(after.sale) / 100.0), roundi(20 * iron * float(before.sale) / 100.0)]
 	if _changed(before, after, "radius"):
-		return "Pocket radius {now_radius} → {radius}: at most {now_pocket_units} → {pocket_units} of solid rock per cut.".format(vals)
+		return "Pocket radius {now_radius} → {radius}: roughly {now_pocket_units} → {pocket_units} per pocket in solid rock.".format(vals)
 	if _changed(before, after, "energy") or _changed(before, after, "cell"):
 		return "Energy per cut {now_energy} → {energy}, so a full cell gives {now_cuts_per_cell} → {cuts_per_cell} cuts in a row.".format(vals)
 	if _changed(before, after, "recharge"):
 		return "An empty cell refills in {now_cell_refill} → {cell_refill}.".format(vals)
 	if _changed(before, after, "recovery"):
-		return "A powered cut that removes 50 units of ore returns about %d instead of %d." % [50 + floori(50 * float(after.recovery) / 100.0), 50 + floori(50 * float(before.recovery) / 100.0)]
+		return "A hand-tool cut that removes 50 units of one ore returns about %d instead of %d." % [50 + floori(50 * float(after.recovery) / 100.0), 50 + floori(50 * float(before.recovery) / 100.0)]
 	return _generic_example(compare(before, after, []), title)
 
 static func _recipe(eco, id: String) -> Dictionary:
@@ -506,7 +489,7 @@ static func _recipe(eco, id: String) -> Dictionary:
 	var advice := _advice(id if ADVICE.has(id) or made_ids.size() != 1 else str(made_ids[0]), before, after)
 	var keyed := _key_use(facts.stats)
 	if made_ids.size() > 1 and advice[0] == "":
-		advice = ["A set of kits from one batch: %s. Press B to place each one." % _bundle_text(outputs(id)), "Fabricate it once and the whole set is in your kit locker, ready to place."]
+		advice = ["This batch makes %s. Open the construction palette with B to equip building kits." % _bundle_text(outputs(id)), "Fabricate it once and the whole set is in your kit locker, ready to place."]
 	facts.use = advice[0] if advice[0] != "" else (keyed if keyed != "" else str(GROUP_USE.get(group, GROUP_USE.Equipment)))
 	facts.example = advice[1] if advice[1] != "" else change_example(before, after, facts.title)
 	if group == "Components":
@@ -522,8 +505,6 @@ static func _recipe(eco, id: String) -> Dictionary:
 			leads.append(other)
 	if not leads.is_empty():
 		facts.unlocks.append("Leads to: " + _names(Catalog.RECIPES, leads))
-	if id in ["collector", "depot"] and COLLECTOR_REQUIRED:
-		facts.notes.append("This build still routes freight through a collection unit right before the stockpile.")
 	if id == "extractor":
 		facts.notes.append("You can run %d bores at once." % bore_limit(eco))
 	facts.costs = _cost_rows(eco, rec.get("cost", {}), rec.get("parts", {}))
@@ -548,11 +529,9 @@ static func outputs(id: String) -> Dictionary:
 		return made
 	return {str(rec.get("product", id)): maxi(1, int(rec.get("count", 1)))}
 
-const FREIGHT_KITS := ["inlet", "belt", "junction", "splitter", "merger", "outlet", "depot", "pipe", "filter", "collector"]
-
 static func _carries_freight(id: String) -> bool:
 	for product in outputs(id):
-		if product in FREIGHT_KITS:
+		if product in Plans.LINKS:
 			return true
 	return false
 
@@ -619,9 +598,9 @@ static func _research_example(id: String, before: Dictionary, after: Dictionary,
 	var vals := _tokens(before, after)
 	match id:
 		"freight_network":
-			return "bore → intake → belt → belt → stockpile. Each belt moves {belt}; a bore cuts up to {bore_ups}, so one belt serves {bores_per_belt} bore(s). Bore limit {now_bore_limit} → {bore_limit}.".format(vals)
+			return "Connect a bore → intake → belt → stockpile. The intake dispatches {belt} and the bore can supply up to {bore_ups} on solid rock. Your bore limit rises from {now_bore_limit} to {bore_limit}.".format(vals)
 		"sortation":
-			return "intake → splitter → filter set to Iron → stockpile A, with the splitter's side exit to stockpile B for everything else. Bore limit {now_bore_limit} → {bore_limit}.".format(vals)
+			return "Fit an Iron filter on the branch to stockpile A and a Copper filter on the branch to B. Each ore takes its matching branch. Your bore limit rises from {now_bore_limit} to {bore_limit}.".format(vals)
 	var line := change_example(before, after, title)
 	if line != "":
 		return line

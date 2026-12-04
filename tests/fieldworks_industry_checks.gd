@@ -50,6 +50,12 @@ static func run(game, tree: SceneTree, check: Callable) -> bool:
 	if game.ui.screen != "play":
 		controller.use_saves = old_saves
 		return false
+	game._command("build","")
+	game._command("palette_group","Industry")
+	game._command("kit_info","belt")
+	check.call(game.ui.screen == "desk" and game.ui.inspected.craft == "belt" and game.ui.work_mode == "Industry",
+		"selecting a kit name in the build palette opens its specific Workshop guide")
+	game._command("close","")
 	for i in 4: await tree.physics_frame
 	var starting_mass: int = game.world.bodies[0].remaining
 	var mid := {}
@@ -90,5 +96,16 @@ static func run(game, tree: SceneTree, check: Callable) -> bool:
 		for finished: MultiMeshInstance3D in display.get_children():
 			cleared = cleared and finished.multimesh.visible_instance_count == 0
 		check.call(cleared,"delivered specimens disappear from the belts without leaving stale instances")
+	var depot: StaticBody3D = game.outposts.sites[4]
+	var workbench: StaticBody3D = game.outposts.place({"kind":"workbench", "pose":depot.global_transform.translated_local(Vector3.RIGHT*2.5), "body":0})
+	depot.set_meta("deposited", {"stone":2,"iron":1})
+	var before_kits := int(game.economy.items.get("belt",0))
+	game.industry.open(game,workbench)
+	game._command("bench_info","belt")
+	check.call(game.ui.screen == "industry" and depot.get_meta("deposited") == {"stone":2,"iron":1} and game.economy.cargo.is_empty(),
+		"reading field workbench instructions preserves stockpile supplies")
+	game._command("field_craft","belt")
+	check.call(game.economy.items.belt == before_kits+4 and depot.get_meta("deposited").is_empty(),
+		"fabricating from the recipe guide uses adjacent storage and grants the four advertised belts")
 	controller.use_saves = old_saves
 	return true

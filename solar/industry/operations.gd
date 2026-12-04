@@ -4,7 +4,7 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 var target_id := 0
 var group := "Construction"
 
-func _page(game, title: String, hint: String) -> VBoxContainer:
+func _page(game, title: String, hint: String, back := "close") -> VBoxContainer:
 	game.pilot.set_active(false)
 	var ui = game.ui
 	ui._clear("industry")
@@ -12,7 +12,7 @@ func _page(game, title: String, hint: String) -> VBoxContainer:
 	var head = ui._row(page)
 	ui._txt(head,title,30,ui.TEXT,true)
 	ui._flex(head)
-	ui._cmd(head,"Back","close")
+	ui._cmd(head,"Back",back)
 	ui._txt(page,hint,16,ui.MUTED,false,true)
 	ui._toasts()
 	return page
@@ -28,7 +28,7 @@ func _list(ui,page) -> VBoxContainer:
 
 func palette(game) -> void:
 	var ui = game.ui
-	var page := _page(game,"Construction","Select a kit, aim at a surface or socket and click to place. R rotates the preview.")
+	var page := _page(game,"Construction","Select a kit name for its Workshop guide. Equip a kit, aim at a socket and click to place. R changes the preview.")
 	var tabs = ui._row(page)
 	for category in ["Construction","Industry"]:
 		ui._cmd(tabs,category,"palette_group",category,group==category,true)
@@ -38,11 +38,11 @@ func palette(game) -> void:
 	for kind in kinds:
 		var count := int(game.economy.items.get(kind,0))
 		var row = ui._row(list)
-		ui._txt(row,Plans.label(kind),17,ui.TEXT,true)
+		ui._cmd(row,Plans.label(kind),"kit_info",kind,false,true)
 		ui._flex(row)
 		var button = ui._cmd(row,"Equip · %d owned" % count if count else "No kits","equip_build",kind,count>0,true)
 		button.disabled = count <= 0
-		if Plans.RECIPES.has(kind): ui._txt(list,Plans.RECIPES[kind].desc,14,ui.MUTED,false,true)
+		ui._txt(list,Catalog.RECIPES[kind].desc,14,ui.MUTED,false,true)
 		ui._rule(list)
 
 func _target(game) -> StaticBody3D:
@@ -90,7 +90,7 @@ func open(game, part: StaticBody3D) -> bool:
 			ui._txt(list,"%d adjacent stockpiles available" % depots.size(),16,ui.MINT)
 			for row in _bench_rows(game.economy,depots):
 				var line = ui._row(list)
-				ui._txt(line,row.title,17,ui.TEXT,true)
+				ui._cmd(line,row.title,"bench_info",row.id,false,true)
 				ui._flex(line)
 				var action = ui._cmd(line,row.action,"field_craft",row.id,row.enabled,true)
 				action.disabled = not row.enabled
@@ -129,6 +129,20 @@ func _refresh_readouts(game, id: int, displays: Dictionary) -> void:
 			if n > 0: goods.append("%s ×%d" % [Catalog.ORES[ore].name,n])
 		displays.minerals.text = " / ".join(goods)
 		displays.minerals.visible = not goods.is_empty()
+
+func _bench_info(game, bench: StaticBody3D, id: String) -> void:
+	var ui = game.ui
+	var ledger = game.economy.get_script().new()
+	ledger.set_world_count(game.world.body_count())
+	ledger.restore(game.economy.serialize())
+	ledger.vehicle_access = game.economy.vehicle_access
+	ledger.cargo = _pool(game.economy,_depots(game,bench))
+	var facts: Dictionary = ui.Facts.describe(ledger,"craft",id)
+	var page := _page(game,facts.title,facts.what,"bench_back")
+	var row: Dictionary = ledger._recipe_row(id)
+	var button = ui._cmd(page,row.action,"field_craft",id,row.enabled)
+	button.disabled = not row.enabled
+	ui._fact_sheet(_list(ui,page),facts,false)
 
 func _depots(game, bench: StaticBody3D) -> Array:
 	var depots := []
@@ -185,6 +199,14 @@ func command(game, action: String, arg: String) -> bool:
 		"palette_group":
 			group = "Industry" if arg=="Industry" else "Construction"
 			palette(game)
+		"kit_info":
+			if arg in Plans.KITS: game.ui.show_recipe(arg)
+		"bench_info","bench_back":
+			var bench := _target(game)
+			if not bench or bench.get_meta("kit") != "workbench":
+				game._play()
+			elif action == "bench_back": open(game,bench)
+			elif Catalog.RECIPES.has(arg): _bench_info(game,bench,arg)
 		"equip_build":
 			if arg in Plans.KITS and int(game.economy.items.get(arg,0)) > 0:
 				game.slot = game.SLOTS.find(arg)

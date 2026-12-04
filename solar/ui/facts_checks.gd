@@ -10,7 +10,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	_coverage(check)
 	_formulas(check)
 	_generic(check)
-	_upcoming(check)
+	_industry(check)
 	for size in [Vector2i(960, 540), Vector2i(1280, 720)]:
 		await _layout(tree, check, size)
 	return true
@@ -179,37 +179,40 @@ static func _first(parent: Node, caption: String) -> Button:
 	return found[0] if not found.is_empty() else null
 
 
-## Base values the industry release adds to Catalog.BASE_STATS.
-class Upcoming extends "res://solar/economy/progression.gd":
-	const BASE := {"freight_velocity": 1.0, "bore_void_limit": 3.0, "bore_recharge": 0.22}
-	func stat(id: String) -> float:
-		return super(id) + float(BASE.get(id, 0.0))
-
-## Definitions announced for the industry release: a recipe with several outputs and
-## new freight and bore stats. They must read sensibly the moment they arrive.
-static func _upcoming(check: Callable) -> void:
-	var probes := {
-		"facts_belt_bearings": {"name": "Belt bearings", "branch": "Automation and Logistics", "level": 1, "cost": 10, "desc": "Ore travels faster.", "bonus": {"freight_velocity": 0.5}},
-		"facts_cavity_guides": {"name": "Cavity guides", "branch": "Industrial Equipment", "level": 1, "cost": 10, "desc": "Bores cross caves.", "bonus": {"bore_void_limit": 3}},
-		"facts_stator": {"name": "Stator windings", "branch": "Industrial Equipment", "level": 1, "cost": 10, "desc": "Bores charge faster.", "bonus": {"bore_recharge": 0.18}},
-		"facts_mystery": {"name": "Mystery coil", "branch": "Industrial Equipment", "level": 1, "cost": 10, "desc": "Something new.", "bonus": {"facts_unknown_stat": 2.0}},
-	}
-	Catalog.RESEARCH.merge(probes)
-	Catalog.RECIPES["facts_first_line"] = {"name": "First conveyor line", "desc": "A bore and a short line.", "cost": {"iron": 4, "copper": 2}, "outputs": {"extractor": 1, "inlet": 1, "belt": 4, "depot": 1}, "group": "Industry"}
-	var eco := Upcoming.new()
-	var travel: Dictionary = _row(Facts.describe(eco, "research", "facts_belt_bearings"), "travel")
-	var voids: Dictionary = Facts.describe(eco, "research", "facts_cavity_guides")
-	var charge: Dictionary = Facts.describe(eco, "research", "facts_stator")
-	var mystery: Dictionary = Facts.describe(eco, "research", "facts_mystery")
-	var bundle: Dictionary = Facts.describe(eco, "craft", "facts_first_line")
+## Verify the catalog against the working line and its real research purchases.
+static func _industry(check: Callable) -> void:
+	var eco := Progress.new()
+	eco.restore({"credits":10000,"level":20,"research":{"edge":true,"indexer":true,"torque_clutch":true,"freight_network":true,"sortation":true}})
+	var bundle: Dictionary = Facts.describe(eco,"craft","first_line")
 	var stocked := 0
 	for row in bundle.stats:
-		stocked += int(row.key == "stock")
-	for id in probes:
-		Catalog.RESEARCH.erase(id)
-	Catalog.RECIPES.erase("facts_first_line")
-	check.call(travel.get("now") == "2.8 m/s" and travel.get("next") == "4.2 m/s", "a freight velocity bonus reads as ore travel speed on a belt (%s → %s)" % [travel.get("now"), travel.get("next")])
-	check.call(_row(voids, "bore_void_limit").get("next") == "6" and "cave" in str(voids.example), "a bore void limit bonus explains how many empty strokes a bore survives")
-	check.call(_row(charge, "bore_charge").get("next") == "0.4 strokes/s" and _row(charge, "bore_rate").get("next") != _row(charge, "bore_rate").get("now"), "a bore recharge bonus raises the accumulator charge and sustained strokes")
-	check.call(not _row(mystery, "stat:facts_unknown_stat").is_empty() and str(mystery.example) != "", "an unknown stat still appears by name with an example")
-	check.call(stocked == 4 and "4 × Conveyor belt" in str(bundle.use) and not _row(bundle, "belt").is_empty() and not _row(bundle, "bore_rate").is_empty(), "a multi-output recipe lists each kit it adds and the bore and line numbers")
+		if row.key == "stock": stocked += 1
+	check.call(stocked==4 and "Press 7" in str(bundle.use) and "four belts" in str(bundle.example) and _row(bundle,"belt").now=="2 units/s","the first-line kit explains both placement controls and all four kinds of equipment")
+	var intake: Dictionary = Facts.describe(eco,"craft","inlet")
+	check.call("Load backpack onto belt" in str(intake.use) and "16" in str(intake.example) and "highest-value" in str(intake.example),"manual intake facts explain the real action, load limit and mineral priority")
+	var depot: Dictionary = Facts.describe(eco,"craft","depot")
+	check.call("directly" in str(depot.use) and "reserve" in str(depot.use),"the field guide explains direct stockpile delivery and incoming reservations")
+	var drive: Dictionary = Facts.describe(eco,"research","line_speed")
+	var installed: bool = eco.perform("research","line_speed")!="Unavailable"
+	check.call(installed and _row(drive,"belt").next=="4 units/s" and _row(drive,"travel").next=="5.6 m/s","Belt overdrive previews both doubled dispatch capacity and doubled ore travel speed")
+	var bearing: Dictionary = Facts.describe(eco,"research","belt_bearings")
+	installed = eco.perform("research","belt_bearings")!="Unavailable"
+	check.call(installed and _row(bearing,"travel").now=="5.6 m/s" and _row(bearing,"travel").next=="8.4 m/s"
+		and _row(bearing,"belt").is_empty() and _row(Facts.describe(eco,"craft","belt"),"travel").now=="8.4 m/s","precision bearings compound with installed overdrive and preserve the line’s four-unit dispatch rate")
+	var guides: Dictionary = Facts.describe(eco,"research","cavity_guides")
+	installed = eco.perform("research","cavity_guides")!="Unavailable"
+	check.call(installed and _row(guides,"bore_void_limit").next=="6" and eco.stat("bore_void_limit")==6 and "cave" in str(guides.example),"a bore guide previews its real empty-stroke tolerance")
+	var stator: Dictionary = Facts.describe(eco,"research","stator_windings")
+	installed = eco.perform("research","stator_windings")!="Unavailable"
+	var charge := float(eco.stat("bore_recharge"))*float(eco.stat("bore_efficiency"))
+	check.call(installed and _row(stator,"bore_charge").next==Facts.format("bore_charge",charge)
+		and is_equal_approx(charge,.5) and is_equal_approx(float(Facts.metrics(eco).bore_rate),60.0/eco.stat("bore_interval")),
+		"stator figures include the prerequisite torque regulator and cap sustained strokes at the motor interval")
+	var independent := Progress.new()
+	independent.restore({"research":{"indexer":true,"torque_clutch":true,"stator_windings":true}})
+	check.call(Facts.metrics(independent).bores_per_belt==0.0,"the guide flags a high-output bore that exceeds one unupgraded conveyor’s sustained capacity")
+	# Future bonus keys should remain discoverable without bespoke UI work.
+	Catalog.RESEARCH["facts_mystery"] = {"name":"Mystery coil","branch":"Industrial Equipment","level":1,"cost":10,"desc":"Probe coil.","bonus":{"facts_unknown_stat":2.0}}
+	var mystery := Facts.describe(eco,"research","facts_mystery")
+	Catalog.RESEARCH.erase("facts_mystery")
+	check.call(not _row(mystery,"stat:facts_unknown_stat").is_empty() and str(mystery.example)!="","an unknown stat still appears by name with an example")
