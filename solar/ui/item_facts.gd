@@ -29,6 +29,11 @@ const METRICS := {
 	"cargo": ["Backpack", "units", 0, false],
 	"vehicle": ["Skimrunner pod", "units", 0, false],
 	"sale": ["Sale price", "% of base", 0, false],
+	"rare_sale": ["Sale price, ores worth 30 cr+", "% of base", 0, false],
+	"rare_recovery": ["Extra concentrate, ores worth 30 cr+", "%", 0, false],
+	"xp_gain": ["Experience from ore", "% of base", 0, false],
+	"stock_price": ["Station stock prices", "% of list", 0, true],
+	"contract_pay": ["Commission pay", "% of listed", 0, false],
 	"walk": ["Walking speed", "m/s", 1, false],
 	"sprint": ["Sprint speed", "m/s", 1, false],
 	"jump": ["Takeoff speed", "m/s", 1, false],
@@ -88,6 +93,9 @@ const BRANCH_USE := {
 	"Flight and Space Travel": "Applies to the shuttle between worlds and to the station.",
 	"Hovercraft": "Applies to the Skimrunner. Press V on a planet to board it.",
 	"Advanced Technology": "Opens late refining recipes and tools from outer-world samples.",
+	"Trade and Commerce": "Applies at every ship terminal: ore sales, station stock and filed commissions.",
+	"Geology and Prospecting": "Applies to every hand-tool cut and to the experience your ore earns. Rare means ores worth 30 cr or more.",
+	"Power Systems": "Applies to the tool cell that powered hand tools draw from, on every world.",
 }
 ## Where each ore occurs. Mirrors the depth bands in solar/world/body.gd.
 const ORE_SOURCES := {
@@ -185,6 +193,11 @@ static func metrics(eco) -> Dictionary:
 	out.cargo = eco.stat("cargo_capacity")
 	out.vehicle = eco.stat("vehicle_capacity")
 	out.sale = (1.0 + eco.stat("sale_bonus")) * 100.0
+	out.rare_sale = (1.0 + eco.stat("sale_bonus") + eco.stat("rare_sale")) * 100.0
+	out.rare_recovery = (eco.stat("recovery") + eco.stat("rare_recovery")) * 100.0
+	out.xp_gain = (1.0 + eco.stat("xp_bonus")) * 100.0
+	out.stock_price = (1.0 - clampf(eco.stat("stock_discount"), 0.0, 0.4)) * 100.0
+	out.contract_pay = (1.0 + maxf(0.0, eco.stat("contract_bonus"))) * 100.0
 	out.walk = eco.stat("walk_speed")
 	out.sprint = eco.stat("walk_speed") * 1.52 + eco.stat("sprint_bonus")
 	out.jump = 4.6 + eco.stat("jump_bonus")
@@ -228,7 +241,8 @@ const COVERED := ["radius", "reach", "cooldown", "penetration", "tool_capacity",
 	"jet_recharge", "ship_speed", "ship_brake", "hover_speed", "hover_height", "hover_accel", "hover_radius",
 	"hover_reach", "hover_cycle", "blast_radius", "blast_depth", "blast_stages", "bore_interval", "bore_output",
 	"bore_efficiency", "bore_capacity", "bore_recharge", "bore_void_limit", "freight_rate", "freight_velocity",
-	"storage_capacity", "stack_bonus", "compression"]
+	"storage_capacity", "stack_bonus", "compression", "xp_bonus", "stock_discount", "contract_bonus",
+	"rare_recovery", "rare_sale"]
 
 ## Every stat named by BASE_STATS or a bonus anywhere in the catalog, minus COVERED.
 static func raw_stats() -> Array:
@@ -612,10 +626,10 @@ static func _ore(eco, ore: String) -> Dictionary:
 	var info: Dictionary = Catalog.ORES[ore]
 	var facts := _empty("Ore", str(info.name))
 	var amount: int = eco.amount_of(ore)
-	var unit: float = float(info.price) * (1.0 + eco.stat("sale_bonus"))
-	var lot: int = roundi(amount * int(info.price) * (1.0 + eco.stat("sale_bonus")))
+	var unit: float = float(info.price) * eco.sale_multiplier(ore)
+	var lot: int = eco._sale_value(ore)
 	facts.what = "%d cr per unit." % int(info.price)
-	if eco.stat("sale_bonus") > 0.0:
+	if eco.sale_multiplier(ore) > 1.0:
 		facts.what = "%d cr per unit at base price, %s cr with your trade bonus." % [int(info.price), String.num(unit, 2)]
 	facts.use = "Sell it for credits, or keep it for the recipes listed below. Found: %s" % ORE_SOURCES.get(ore, "everywhere it is listed in the survey.")
 	facts.example = "Your %d %s sell for %d cr." % [amount, info.name, lot] if amount > 0 else "Twenty units sell for %d cr." % roundi(20 * unit)
@@ -652,7 +666,7 @@ static func _sell_all(eco) -> Dictionary:
 static func _stock(eco, item: String) -> Dictionary:
 	var article: Dictionary = Catalog.STOCK[item]
 	var facts := _empty("Supplies", str(article.name))
-	var price := int(article.price)
+	var price: int = eco.stock_price(item)
 	var before := metrics(eco)
 	var after := before
 	var keys: Array = []
