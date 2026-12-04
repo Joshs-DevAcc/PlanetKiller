@@ -75,9 +75,19 @@ func follow_worlds(previous: Array[Vector3], centers: Array[Vector3], sources: A
 			if not lot.has("local_source"):
 				lot.local_source = Vector3(lot.source) - previous[body]
 			lot.source = centers[body] + Vector3(lot.local_source)
-			var shift := centers[body] - previous[body]
-			for key in ["start","center","end","pos"]:
-				if lot.has(key): lot[key] += shift
+			# Endpoints stay fixed for the entire leg. A waiting load may ride
+			# a planet all the way around its orbit before a slot opens.
+			if not lot.has("local_leg"):
+				var anchors := {}
+				for key in ["start","center","end"]:
+					if lot.has(key): anchors[key] = Vector3(lot[key]) - previous[body]
+				lot.local_leg = anchors
+			for key in lot.local_leg:
+				lot[key] = centers[body] + Vector3(lot.local_leg[key])
+			if lot.get("last_carried") != lot.pos:
+				lot.local_pos = Vector3(lot.pos)-previous[body]
+			lot.pos = centers[body] + Vector3(lot.local_pos)
+			lot.last_carried = lot.pos
 
 
 func port_accepts(kind: String, dir: Vector3, output: bool) -> bool:
@@ -173,6 +183,7 @@ func _center(part: StaticBody3D) -> Vector3:
 	return part.global_transform * (Vector3.UP*DECK_HEIGHT)
 
 func _prepare_leg(lot: Dictionary) -> void:
+	lot.erase("local_leg")
 	var path: PackedInt32Array = lot.path
 	var index: int = lot.index
 	var part: StaticBody3D = nodes[path[index]]

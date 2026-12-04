@@ -45,7 +45,13 @@ static func run(game, check: Callable) -> void:
 			and net._near(site.pos).has(inlet.get_meta("site")),"boots, bore, intake and freight routing remain anchored after planets cross spatial cells")
 	check.call(rolling and (Vector3(net.lots[0].pos)-center).distance_to(local_load)<0.001,"a moving world carries ore already halfway along its conveyor")
 	var saved: Dictionary = game.snapshot()
-	world.advance_orbits(120.0)
+	game.started = true
+	for tick in 1500:
+		game._physics_process(1.5)
+	game.started = false
+	var later_center: Vector3 = world.center_of(body)
+	check.call(rolling and (Vector3(net.lots[0].pos)-later_center).distance_to(local_load)<0.001
+			and (inlet.global_position-later_center).distance_to(local)<0.001,"a stopped belt holds its load within one millimetre through a full planetary revolution")
 	game._load_state(saved)
 	check.call(world.center_of(body) == center and game.outposts.pieces[0].global_position.distance_to(center+local)<0.001
 			and game.pilot.global_position.distance_to(center+boots)<0.001,"loading a running expedition restores its orbital time, pilot and factory together")
