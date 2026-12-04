@@ -18,6 +18,16 @@ The image below combines the Fieldworks tool and motion with the original HUD an
 
 [Play and compare visual editions](visual-lab/PLAYTEST.md)
 
+## Crownworld and hand tools
+
+The camera follows the point of each pick as it lifts toward the pilot, drives into the aiming mark and comes free. The shoulder of the head and the glove stay visible behind the point. An auger turns slowly in its bearings at rest. Under load, the exposed flights accelerate and feed forward while the housing stays in the pilot’s grip.
+
+The folded ridges have real openings on both sides. A pilot can walk through the crystal chamber or excavate its roof. Low sun picks out cuts across the bedding. Cool ambient light keeps cave edges legible, and Forward+ adds a short bounce from nearby surfaces. Ilyra’s ice highlands, reef groves and volcanic barrens have distinct ground colors and vegetation or rock silhouettes.
+
+[Watch both pickaxes and the powered auger on Vesper](fieldworks-industry/tool-strokes.mp4)
+
+[See Vesper’s crystal gallery](fieldworks-industry/vesper-gallery.png) · [Ilyra’s biomes from orbit](fieldworks-industry/ilyra-biomes.png) · [The live star chart](fieldworks-industry/crownworld-chart.png)
+
 ## Factory floor
 
 The pick’s tapered end reaches the reticle as the rock breaks. The grip stays below the cutting head through recovery. Powered drills feed along the spindle axis. The held and planted flux charge share a red casing and dark clamps. Its amber indicator pulses during the short fuse, then the flash lights the chips and dust.

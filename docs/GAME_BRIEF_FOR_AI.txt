@@ -4,9 +4,28 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated December 3, 2026.
+roadmap. Last updated December 4, 2026.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
+
+
+CROWNWORLD EXPEDITIONS
+----------------------
+
+New expeditions use layout 2. Ilyra is the 29 m radius final mining world at
+the center. Its ice highlands, reef groves and volcanic barrens share one
+editable volume. Eight worlds circle it on seeded, inclined routes. A revolution
+takes 25 minutes on Vesper and 92 on Obsidia. Elapsed orbit time is saved.
+The station travels with Vesper. Gravity, chart markers, bases, belt cargo and
+shuttle approaches all follow the same live planet positions. Layouts 0 and 1
+keep their original world coordinates and terrain. The conveyor trial uses
+its authored layout 1 landing and factory.
+
+Both picks drive the sharp beak forward onto the reticle. The powered auger
+requires the alloy pick, level 3, Powered spindles and a pair of cutting liners.
+The broader bore drill follows the auger at level 4. At level 5, Spoil ejector
+lets powered hand tools and automatic bores continue past full storage. Loose
+ore stays on that planet. Right-click a pile with pack space to recover it.
 
 
 FIELDWORKS INDUSTRY

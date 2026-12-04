@@ -116,6 +116,11 @@ func body_count() -> int:
 
 
 func geology(i: int) -> String:
+	if layout_version >= 2:
+		if i == Orbits.CROWN:
+			return "Ice highlands, reef groves and volcanic barrens. Aether geodes lie beneath all three."
+		if i == 0:
+			return "Copper shelves and rose quartz. Explore the twin cave mouths on the northern landing ridge."
 	return GEOLOGY[clampi(i,0,body_count()-1)]
 
 

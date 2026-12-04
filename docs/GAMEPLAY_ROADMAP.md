@@ -1,5 +1,13 @@
 # Planet Killer gameplay roadmap
 
+## Crownworld expedition playtest
+
+Start **New expedition** and open **Star chart** from the station. Ilyra is the largest world at the center. Inspect an outer world for its orbital period. Fly an approach to Rime after clearing half of Vesper, land, and come back to the same factory after a save and reload. The eight worlds keep moving while the chart is open.
+
+On Vesper, compare the survey and alloy picks against the same face. Follow the point during wind-up, contact and withdrawal. For a powered auger, obtain the alloy pick, reach level 3, research **Powered spindles** for 220 credits, and fabricate two cutting liners. The auger also costs 10 iron, 8 copper and 4 rose quartz. The wider bore drill opens at level 4 after the auger.
+
+Research **Spoil ejector** at level 5 for 480 credits. Fill the pack and cut again with a powered tool. Free some room, then right-click the pile. Repeat at a full automatic bore and watch its discharge. Check that a partial collection leaves the remaining ore at the worksite across a reload.
+
 ## Fieldworks industry playtest
 
 Equip a bore with **7**. Its default **Open pit** sweeps concentric benches around a spiral access ramp. Before placement, the rim shows which side of the machine will be excavated. **R** cycles to the straight, zigzag and spiral shaft modes. Sweep boom research increases the width of newly placed pits.
@@ -34,7 +42,7 @@ A charging pedestal refills the suit and equipped tools. After researching phase
 - [x] Append four worlds with regional ore and terrain-backed vegetation. Preserve the original five worlds' IDs and density generation on old seeds.
 - [ ] Measure time to each milestone with first-time players over complete campaigns. The dozens-of-hours target needs long-session playtests.
 
-On seed 32918, opening Rime takes 6,942 removed solid samples. Opening Ilyra takes 98,726 across the preceding worlds. Sixteen cuts on fresh faces averaged roughly 10 samples with the pick, 58 with the industrial drill and 108 with plasma. Record travel, prospecting, selling and building time separately when tuning the campaign.
+On the earlier stationary layout of seed 32918, opening Rime took 6,942 removed solid samples. Opening Ilyra took 98,726 across the preceding worlds. Sixteen cuts on fresh faces averaged roughly 10 samples with the pick, 58 with the industrial drill and 108 with plasma. Record travel, prospecting, selling and building time separately when tuning the campaign.
 
 ### Verification
 
