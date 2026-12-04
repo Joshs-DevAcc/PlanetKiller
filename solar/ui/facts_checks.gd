@@ -71,8 +71,11 @@ static func _formulas(check: Callable) -> void:
 	eco.perform("market", "sell_iron")
 	check.call(_row(sale, "credits").get("next") == str(eco.credits) and eco.credits > credits, "selling a lot pays what the inspector predicted")
 	var tool: Dictionary = Facts.describe(eco, "craft", "bore_drill")
-	eco.cargo = {"iron": 20, "copper": 20, "quartz": 20, "stone": 20}
+	eco.perform("research", "powered_spindles")
+	eco.cargo = {"iron": 35, "copper": 25, "quartz": 12, "stone": 12}
 	eco.perform("craft", "alloy_pick")
+	eco.perform("craft", "liner")
+	eco.perform("craft", "auger_drill")
 	eco.perform("craft", "bore_drill")
 	check.call(_row(tool, "energy").get("next") == Facts.format("energy", eco.tool_energy_cost()) and _row(tool, "radius").get("next") == Facts.format("radius", eco.stat("radius")), "tool facts match the energy and radius of the equipped tool after fabrication")
 	var water: Dictionary = Facts.describe(eco, "research", "water_jacket")

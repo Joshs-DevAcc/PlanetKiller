@@ -5,6 +5,8 @@ const Pilot = preload("res://solar/pilot/pilot.gd")
 const Progression = preload("res://solar/economy/progression.gd")
 const Outposts = preload("res://solar/outposts.gd")
 const Extractor = preload("res://solar/economy/extractor.gd")
+const Spoil = preload("res://solar/industry/spoil_piles.gd")
+var spoil := Spoil.new()
 const Console = preload("res://solar/console.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 const Body = preload("res://solar/world/body.gd")
@@ -107,6 +109,7 @@ func _ready() -> void:
 	add_child(outposts)
 	outposts.world = world
 	extractors = Extractor.new()
+	extractors.spoil_ejected.connect(func(body, outlet, ore): spoil.deposit(world,body,outlet,ore))
 	extractors.outposts = outposts
 	outposts.bores = extractors
 	add_child(extractors)
@@ -431,6 +434,7 @@ func _command(action: String, argument: String) -> void:
 				outposts.retire_body(selected)
 				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
+				spoil.retire_body(selected)
 				confirm_core = false
 				_draw_chart()
 				_sound("split")
@@ -676,7 +680,8 @@ func _primary(at_contact := false) -> void:
 		return
 	else:
 		var empty_spoil: bool = pilot.mode == "hovercraft" and economy.installed("hover_discharge")
-		if not economy.can_mine() and not empty_spoil:
+		var eject: bool = slot == 0 and pilot.mode == "foot" and economy.tool_energy_cost() > 0 and economy.installed("spoil_ejector")
+		if not economy.can_mine() and not (empty_spoil or eject):
 			_notice("Cargo full. Open the exchange with Tab to sell ore.")
 			return
 		var blast := slot == 1
@@ -749,6 +754,9 @@ func _primary(at_contact := false) -> void:
 		var first_jobs: Array = economy.rows("contracts")
 		var first_offer_before: bool = first_jobs[0].enabled
 		var accepted: Dictionary = economy.collect(removed, id)
+		var excess := Spoil.remainder(removed,accepted) if eject else {}
+		if not excess.is_empty():
+			spoil.deposit(world,id,pilot.global_position + side * .7,excess)
 		economy.record_excavation(id, world.progress(id))
 		if not at_contact:
 			strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
@@ -761,6 +769,9 @@ func _primary(at_contact := false) -> void:
 			floating.append({"text":"+%d %s" % [accepted[ore], Catalog.ORES[ore].name], "color":_ore_color(ore, id).lightened(.25)})
 		ui.strike_feedback(floating)
 		var message := "Clearing spoil · cargo full" if pickup.is_empty() else "   ".join(pickup)
+		if not excess.is_empty():
+			var dropped := "%d loose ore dropped" % Spoil.units(excess)
+			message = dropped if pickup.is_empty() else message + "   ·   " + dropped
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
 			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
 		if previous_level != economy.level:
@@ -806,7 +817,12 @@ func _station_terminal() -> bool:
 func _interact() -> void:
 	if ui.screen != "play" or pilot.mode == "shuttle" or _station_terminal():
 		return
-	var hit: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0)
+	var mask := 1 | Spoil.LAYER if pilot.mode == "foot" else 1
+	var hit: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,mask)
+	if not hit.is_empty() and spoil.amount(hit.collider) > 0:
+		_notice(spoil.collect(hit.collider,economy))
+		_update_instruments()
+		return
 	if hit.is_empty():
 		_notice("Point the scanner at a nearby rock face.")
 	elif pilot.mode == "foot" and hit.collider is StaticBody3D and industry.open(self,hit.collider):
@@ -909,6 +925,11 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		else:
 			ui.aim("none")
 		return
+	if pilot.mode == "foot" and spoil.has_piles():
+		var near: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,1 | Spoil.LAYER)
+		if not near.is_empty() and spoil.amount(near.collider) > 0:
+			ui.aim("use","Right-click · collect %d loose ore" % spoil.amount(near.collider))
+			return
 	if slot >= 2:
 		ui.aim("build" if not plan.is_empty() else "none")
 		return
@@ -1076,7 +1097,7 @@ func _fractured_count() -> int:
 func snapshot() -> Dictionary:
 	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
-		"cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
+		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
 
 func _load_state(data: Dictionary) -> void:
 	pick_contact = null
@@ -1094,6 +1115,7 @@ func _load_state(data: Dictionary) -> void:
 	economy.restore(data.economy)
 	extractors.restore(data.get("extractors",[]))
 	outposts.network.restore(data.get("freight",{}))
+	spoil.restore(world,data.get("spoil",[]))
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	economy.vehicle_access = pilot.mode == "hovercraft"
@@ -1139,6 +1161,7 @@ func _conveyor_trial() -> void:
 
 func _new_expedition() -> void:
 	var previous := snapshot()
+	spoil.restore(world,[])
 	var veteran: bool = shift.status == "complete" or shift.hidden
 	if not fresh_system:
 		var next_seed := randi_range(1,2000000000)

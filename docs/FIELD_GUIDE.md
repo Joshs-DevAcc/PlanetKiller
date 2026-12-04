@@ -21,6 +21,12 @@ The build palette opens the guide for each kit. At a field workbench, the cost d
 
 [First conveyor line recipe and placement guide](fieldworks-industry/first-line-workshop.png) · [Precision belt bearings before and after research](fieldworks-industry/belt-bearings-research.png)
 
+## First powered drill
+
+On Vesper, fabricate the alloy pick and research **Carbide edge**. At level 3, **Powered spindles** costs 220 credits and opens two recipes. Fabricate one pair of cutting liners, then use both liners with 10 iron, 8 copper and 4 rose quartz to build the **Powered auger**. The wider **Bore drill** follows at level 4.
+
+At level 5, **Spoil ejector** costs 480 credits in the Mining Tools branch. It keeps a powered drill working when your pack fills. Automatic bores use the same upgrade when their hopper fills. The most valuable fragments fill the remaining space first. Excess ore forms a pile near your feet or beside the rig. Sell or unload your cargo, then aim at the pile and right-click to collect it. The pile stays with the expedition when you leave.
+
 ## Where the numbers come from
 
 `solar/ui/item_facts.gd` copies the pilot's progression and applies the purchase to the copy. Then it reads the same `stat()` values that play uses. The derived figures follow the formulas in the game code:

@@ -2,8 +2,9 @@ extends RefCounted
 ## Expedition specializations and workshop equipment. All unlocks operate on the live ledger.
 
 const RESEARCH := {
-	"powered_spindles": {"name": "Powered spindles", "branch": "Mining Tools", "level": 2, "cost": 120, "requires": ["edge"], "desc": "Unlock the powered auger and its replaceable liners.", "bonus": {}},
+	"powered_spindles": {"name": "Powered spindles", "branch": "Mining Tools", "level": 3, "cost": 220, "requires": ["edge"], "desc": "Unlock the powered auger and its replaceable liners.", "bonus": {}},
 	"cutting_flutes": {"name": "Spiral cutting flutes", "branch": "Mining Tools", "level": 3, "cost": 250, "requires": ["powered_spindles"], "desc": "Recover 8% more concentrate from powered hand-tool cuts.", "bonus": {"recovery": 0.08}},
+	"spoil_ejector": {"name": "Spoil ejector", "branch": "Mining Tools", "level": 5, "cost": 480, "requires": ["powered_spindles"], "desc": "Keep cutting with a full pack or bore hopper. Powered tools and automatic bores eject excess ore into recoverable piles.", "bonus": {}},
 	"impact_piston": {"name": "Impact piston", "branch": "Mining Tools", "level": 4, "cost": 480, "requires": ["powered_spindles"], "desc": "Drive the cutter 0.35 m farther into each face.", "bonus": {"penetration": 0.35}},
 	"industrial_drilling": {"name": "Industrial tooling", "branch": "Mining Tools", "level": 6, "cost": 900, "requires": ["impact_piston", "bearings"], "desc": "Fabricate a two-stage tunneling drill and a field capacitor.", "bonus": {}},
 	"laser_optics": {"name": "Laser excavation", "branch": "Mining Tools", "level": 9, "cost": 1850, "requires": ["industrial_drilling", "harmonics"], "desc": "Build the long-range collimated excavation laser.", "bonus": {}},
@@ -66,7 +67,7 @@ const RECIPES := {
 	"nickel_alloy": {"name": "Nickel tooling alloy", "desc": "A heat-resistant billet for deep-field tools.", "cost": {"nickel": 5, "iron": 4}, "tech": "nickel_casting", "count": 1, "group": "Components"},
 	"amber_chamber": {"name": "Amber pressure vessel", "desc": "A laminated chamber for plasma excavation.", "cost": {"amber": 6, "gold": 2}, "tech": "biopolymers", "count": 1, "group": "Components"},
 	"waveguide": {"name": "Iridium waveguide", "desc": "Carries the resonator pulse through dense rock.", "cost": {"iridium": 6, "cobalt": 4}, "tech": "iridium_lattice", "count": 1, "group": "Components"},
-	"auger_drill": {"name": "Powered auger", "desc": "Drives a narrow cutter into the rock face.", "cost": {"stone": 6, "copper": 4}, "tech": "powered_spindles", "parts": {"liner": 1}, "requires": "alloy_pick", "equipment": true},
+	"auger_drill": {"name": "Powered auger", "desc": "Drives a narrow cutter into the rock face.", "cost": {"iron": 10, "copper": 8, "quartz": 4}, "level": 3, "tech": "powered_spindles", "parts": {"liner": 2}, "requires": "alloy_pick", "equipment": true},
 	"industrial_drill": {"name": "Industrial tunnel drill", "desc": "Two cutter heads excavate successive pockets in one stroke.", "cost": {"cobalt": 7, "iron": 10}, "tech": "industrial_drilling", "parts": {"servo": 2, "liner": 2}, "requires": "bore_drill", "equipment": true},
 	"laser_drill": {"name": "Collimated excavation laser", "desc": "A narrow beam reaches across chambers.", "cost": {"gold": 5, "copper": 12}, "tech": "laser_optics", "parts": {"lens_blank": 2, "servo": 1}, "requires": "industrial_drill", "equipment": true},
 	"plasma_drill": {"name": "Plasma excavator", "desc": "A wide fan excavates three pockets across a rock face.", "cost": {"amber": 8, "nickel": 6}, "tech": "plasma_mining", "parts": {"amber_chamber": 2, "nickel_alloy": 2, "lens_blank": 1}, "requires": "laser_drill", "equipment": true},

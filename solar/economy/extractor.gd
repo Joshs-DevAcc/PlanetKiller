@@ -1,6 +1,7 @@
 extends Node3D
 ## Deployed bores cut the same finite density field as hand tools. Their hoppers
 ## are part of the expedition save; starting the game never simulates missed time.
+signal spoil_ejected(body: int, outlet: Vector3, ore: Dictionary)
 const Catalog = preload("res://solar/economy/catalog.gd")
 const MAX_RIGS := 6
 const SEPARATION := 5.0
@@ -170,12 +171,31 @@ func _count(hopper: Dictionary) -> int:
 func _capacity() -> int:
 	return int(_economy.stat("bore_capacity"))
 
+func _hopper_blocked(site: Dictionary) -> bool:
+	return _count(site.hopper) >= _capacity() and not _economy.installed("spoil_ejector")
+
+func _store_cut(site: Dictionary, obtained: Dictionary) -> void:
+	site.feed.cut(obtained)
+	var room := maxi(0, _capacity() - _count(site.hopper))
+	var excess := {}
+	for ore in Catalog.ASSAY_PRIORITY:
+		var amount := int(obtained.get(ore,0))
+		if amount <= 0: continue
+		var stored := mini(room,amount)
+		if stored > 0:
+			site.hopper[ore] = int(site.hopper.get(ore,0)) + stored
+			room -= stored
+		if amount > stored:
+			excess[ore] = amount - stored
+	if not excess.is_empty():
+		spoil_ejected.emit(site.body,site.rig.to_global(Vector3(-1.25,1.2,.8)),excess)
+
 func _status(site: Dictionary) -> void:
 	var indicator: BoxMesh = site.lamp.mesh
 	var tint := _running
 	if not site.stop.is_empty():
 		tint = _stopped
-	elif _count(site.hopper) >= _capacity():
+	elif _hopper_blocked(site):
 		tint = _full
 	if indicator.material != tint:
 		indicator.material = tint
@@ -218,7 +238,7 @@ func _physics_process(delta: float) -> void:
 			_advance_pit(site, delta)
 			_pose_cutter(site)
 			continue
-		if not site.stop.is_empty() or _count(site.hopper) >= _capacity():
+		if not site.stop.is_empty() or _hopper_blocked(site):
 			continue
 		var interval: float = _economy.stat("bore_interval")
 		site.rotor.rotate_y(delta * 13.0 / interval)
@@ -227,7 +247,7 @@ func _physics_process(delta: float) -> void:
 		if site.timer <= 0.0 and site.power >= 1.0:
 			site.timer = interval
 			for pass_index in maxi(1,int(_economy.stat("bore_output"))):
-				if site.power < 1.0 or not site.stop.is_empty() or _count(site.hopper) >= _capacity(): break
+				if site.power < 1.0 or not site.stop.is_empty() or _hopper_blocked(site): break
 				site.power -= 1.0
 				_stroke(site)
 
@@ -269,7 +289,7 @@ func _stroke(site: Dictionary) -> void:
 	# Using the narrower cut near capacity keeps every paid unit inside the hopper.
 	point = center + (point - center).round()
 	var room := _capacity() - _count(site.hopper)
-	var obtained: Dictionary = _world.mine(body, point, 1.13 if room >= 7 else 0.76)
+	var obtained: Dictionary = _world.mine(body, point, 1.13 if room >= 7 or _economy.installed("spoil_ejector") else 0.76)
 	site.depth += STROKE
 	if obtained.is_empty():
 		site.skips += 1
@@ -278,9 +298,7 @@ func _stroke(site: Dictionary) -> void:
 	else:
 		site.skips = 0
 		_economy.record_excavation(body, _world.progress(body))
-		site.feed.cut(obtained)
-		for id in obtained:
-			site.hopper[id] = int(site.hopper.get(id, 0)) + int(obtained[id])
+		_store_cut(site,obtained)
 	_status(site)
 
 # --- Open pit -------------------------------------------------------------
@@ -372,7 +390,7 @@ func _cut_blocked(site: Dictionary, point: Vector3) -> bool:
 # The head must physically reach a solid cell before the terrain or hopper
 # changes. A motor stroke pays for seven contacts, spread across its interval.
 func _advance_pit(site: Dictionary, delta: float) -> void:
-	if not site.stop.is_empty() or _count(site.hopper) >= _capacity(): return
+	if not site.stop.is_empty() or _hopper_blocked(site): return
 	if _world.is_fractured(site.body):
 		site.stop = "Core boundary reached"
 		return
@@ -384,7 +402,7 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 	var head: MeshInstance3D = site.cutter
 	var left := delta
 	for scan in PIT_SCAN:
-		if left <= 0 or _count(site.hopper) >= _capacity(): return
+		if left <= 0 or _hopper_blocked(site): return
 		if site.step >= cells.size():
 			if site.deferred >= 0:
 				site.step = site.deferred
@@ -424,11 +442,9 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 		site.contacts -= 1
 		site.timer = cadence
 		_economy.record_excavation(site.body,_world.progress(site.body))
-		site.feed.cut(obtained)
+		_store_cut(site,obtained)
 		site.dust.restart()
 		site.dust.emitting = true
-		for ore in obtained:
-			site.hopper[ore] = int(site.hopper.get(ore,0))+int(obtained[ore])
 
 func pit_progress(site: Dictionary) -> float:
 	var cells := _pit_cells(site)

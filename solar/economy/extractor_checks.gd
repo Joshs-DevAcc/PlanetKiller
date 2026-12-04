@@ -119,9 +119,49 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(rigs.serialize()[0].stop=="Foundation excavated","removing all four outriggers stops a bore and leaves its hopper recoverable")
 		rigs.retire_body(1)
 		check.call(rigs.serialize().is_empty() and rigs.interact(obstacle).is_empty(), "fracturing a planet retires its rigs and other objects cannot transfer ore")
+	_check_ejector(world,rigs,state,-up,check)
 	view.queue_free()
 	await tree.process_frame
 	await _open_pit(tree, check)
+
+static func _check_ejector(world, rigs, state, up: Vector3, check: Callable) -> void:
+	var piles := preload("res://solar/industry/spoil_piles.gd").new()
+	rigs.spoil_ejected.connect(func(body, outlet, ore): piles.deposit(world,body,outlet,ore))
+	state.level = 5
+	state.credits = 1000
+	for id in ["edge","powered_spindles","spoil_ejector"]: state.perform("research",id)
+	var rig_pos: Vector3 = world.surface_point(0,up)
+	rigs._add_site(rig_pos,0,.65,{"stone":int(state.stat("bore_capacity"))-1},0.0,"",0)
+	var start: int = world.bodies[0].remaining
+	var collected: int = state.metric("mined")
+	for step in 24:
+		rigs._physics_process(4.0)
+		if piles.has_piles(): break
+	var saved := piles.serialize()
+	var ejected := 0
+	for entry in saved: ejected += piles.units(entry.ore)
+	check.call(ejected > 0 and start-world.bodies[0].remaining == ejected+1 and state.metric("mined") == collected,
+		"an upgraded bore fills the last slot, continues cutting and drops every excess sample without collection credit")
+	if saved.is_empty(): return
+	piles.restore(world,saved)
+	check.call(piles.serialize() == saved,"loose ore saves keep exact quantities and planet-local positions")
+	var pile: StaticBody3D = piles._piles.keys()[0]
+	var count := piles.amount(pile)
+	var old_floor: Vector3 = pile.get_meta("rest")
+	world.mine(0,pile.global_position-old_floor.normalized()*.45,2.1)
+	check.call(Vector3(piles.serialize()[0].local).length() < old_floor.length()-.5 and piles.amount(pile) == count,
+		"undercutting a pile drops it onto a lower floor while preserving its contents")
+	state.cargo = {"stone":state.hold_capacity()-1}
+	piles.collect(pile,state)
+	check.call(state.cargo_used() == state.hold_capacity() and piles.amount(pile) == count-1,
+		"partial ore recovery fills the last cargo slot and deducts exactly one unit from the pile")
+	if piles.amount(pile) > 0:
+		piles.collect(pile,state)
+		check.call(piles.amount(pile) == count-1,"a full pack cannot collect or duplicate loose ore")
+		state.perform("market","sell_all")
+		piles.collect(pile,state)
+	check.call(not piles.has_piles(),"collecting the last fragment retires the ore pile")
+	rigs.retire_body(0)
 
 # Open-pit bores dig a wide terraced pit with a ramp instead of a thin shaft.
 static func _open_pit(tree: SceneTree, check: Callable) -> void:

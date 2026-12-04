@@ -35,9 +35,16 @@ static func run(check: Callable) -> void:
 	check.call(state.can_mine() and state.cargo_used() == 0 and state.tool_id() == "alloy_pick", "selling the entire hold immediately frees more mining capacity")
 	check.call(state.perform("research", "harmonics") == "Unavailable" and state.perform("research", "edge") != "Unavailable", "research enforces prerequisites and unlocks the first branch from mined credits")
 
-	# Original hardware still works for returning pilots who only visited the inner system.
+	var returning := Progression.new()
+	returning.restore({"equipment":{"bore_drill":true}, "selected_tool":"bore_drill", "level":2})
+	check.call(returning.tool_id() == "bore_drill" and returning.tool_energy_cost() > 0.0, "a returning drill owner keeps the equipped tool without new prerequisites")
+	state.collect({"iron":20},0)
+	state.perform("market","sell_all")
+	check.call(state.perform("research","powered_spindles") != "Unavailable" and state.perform("craft","bore_drill") == "Unavailable", "first-world mining buys powered spindle research and the broad drill still needs an auger")
+
+	# Follow the public fabrication path from the alloy pick to the prism cutter.
 	var fabricated := true
-	for id in ["floor", "wall", "door", "window", "dynamite", "hovercraft", "extractor", "bore_drill", "prism_drill"]:
+	for id in ["floor", "wall", "door", "window", "dynamite", "hovercraft", "extractor", "liner", "auger_drill", "bore_drill", "prism_drill"]:
 		var recipe: Dictionary = Catalog.RECIPES[id]
 		if id == "prism_drill":
 			for body in range(1,5):

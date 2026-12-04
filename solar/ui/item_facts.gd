@@ -595,6 +595,9 @@ static func _research(eco, id: String) -> Dictionary:
 		facts.use = "Opens new workshop recipes. Research it, then fabricate them from ore in the workshop."
 	else:
 		facts.use = str(BRANCH_USE.get(branch, "Applies as soon as it is installed."))
+	if id == "spoil_ejector":
+		facts.use = "Right-click a loose ore pile with room in your pack to collect it. Bores discharge beside the rig."
+		facts.unlocks.append("Powered drill and bore overflow recovery")
 	if not recipes.is_empty():
 		facts.unlocks.append("Fabricate: " + _names(Catalog.RECIPES, recipes))
 	var children: Array = []
@@ -611,6 +614,8 @@ static func _research(eco, id: String) -> Dictionary:
 static func _research_example(id: String, before: Dictionary, after: Dictionary, recipes: Array, title: String) -> String:
 	var vals := _tokens(before, after)
 	match id:
+		"spoil_ejector":
+			return "With room for two units, a six-unit cut stores the two most valuable units and drops the other four. A full pack drops all six."
 		"freight_network":
 			return "Connect a bore → intake → belt → stockpile. The intake dispatches {belt} and the bore can supply up to {bore_ups} on solid rock. Your bore limit rises from {now_bore_limit} to {bore_limit}.".format(vals)
 		"sortation":

@@ -138,7 +138,7 @@ static func run(check: Callable) -> void:
 	check.call(reachable, "all research paths resolve and discovery-gated technologies require real ore samples")
 	# Fabricate in dependency order using the same transactions as the workshop.
 	var built := true
-	for id in ["frame_pack","pack_press","pod","pod_extender","alloy_pick","bore_drill","industrial_drill","laser_drill","plasma_drill","resonance_drill"]:
+	for id in ["frame_pack","pack_press","pod","pod_extender","alloy_pick","auger_drill","bore_drill","industrial_drill","laser_drill","plasma_drill","resonance_drill"]:
 		var recipe: Dictionary = Catalog.RECIPES[id]
 		for part in recipe.get("parts",{}):
 			while int(state.items.get(part,0)) < int(recipe.parts[part]):

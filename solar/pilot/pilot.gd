@@ -812,19 +812,19 @@ func _update_camera(delta: float) -> void:
 		_roll = lerpf(_roll,-clampf(strafe*.0045,-.025,.025),1.0-exp(-delta*8.0))
 		camera.rotation.z = _roll + shake*.035*sin(t*31.0)
 
-func _ray(a: Vector3, b: Vector3) -> Dictionary:
+func _ray(a: Vector3, b: Vector3, mask := 1) -> Dictionary:
 	if not is_inside_tree():
 		return {}
-	var query := PhysicsRayQueryParameters3D.create(a,b,1,[get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(a,b,mask,[get_rid()])
 	query.hit_from_inside = false
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
-func target_hit(reach: float = 7.0) -> Dictionary:
+func target_hit(reach: float = 7.0, mask := 1) -> Dictionary:
 	if _system == null or mode == "shuttle":
 		return {}
 	var origin := camera.global_position
 	var extra := camera.position.length() if mode == "hovercraft" else 0.0
-	var hit := _ray(origin,origin-camera.global_basis.z*(reach+extra))
+	var hit := _ray(origin,origin-camera.global_basis.z*(reach+extra),mask)
 	if mode == "hovercraft" and not hit.is_empty() and global_position.distance_to(Vector3(hit.position)) > reach+1.1:
 		return {}
 	return hit

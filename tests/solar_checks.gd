@@ -243,7 +243,57 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(migrated.version == 3 and system.can_land(2), "grandfathered landing permits survive subsequent saves")
 	var industry_ok = await preload("res://tests/fieldworks_industry_checks.gd").run(game,tree,check)
 	check.call(industry_ok == true, "the Fieldworks industry integration suite completed")
+	await _check_drill_overflow(game,tree,check)
 	viewport.queue_free()
 	await tree.process_frame
 	Frontier.use_saves = old_saves
 	return true
+
+static func _check_drill_overflow(game, tree: SceneTree, check: Callable) -> void:
+	var pilot = game.pilot
+	var eco = game.economy
+	var owned: Dictionary = eco.serialize()
+	owned.equipment = {"auger_drill":true}
+	owned.research = {"edge":true,"powered_spindles":true}
+	owned.selected_tool = "auger_drill"
+	owned.level = 5
+	owned.credits = 500
+	owned.tool_energy = 60.0
+	eco.restore(owned)
+	eco.cargo = {"stone":eco.hold_capacity()}
+	game.spoil.restore(game.world,[])
+	game.slot = 0
+	game.strike_left = 0
+	pilot.set_stats(eco)
+	pilot.land_at(0)
+	game._play()
+	var radial := Vector3.RIGHT
+	var face: Vector3 = game.world.surface_point(0,radial)
+	pilot.global_transform = Transform3D(Basis.looking_at(Vector3.FORWARD,radial),face+radial*1.6)
+	pilot.velocity = Vector3.ZERO
+	for i in 3: await tree.physics_frame
+	pilot.camera.look_at(face,Vector3.UP)
+	var before: int = game.world.bodies[0].remaining
+	var cell: float = eco.tool_energy
+	game._primary()
+	check.call(before == game.world.bodies[0].remaining and eco.tool_energy == cell, "a full backpack stops a powered drill before it spends energy without an ejector")
+	eco.perform("research","spoil_ejector")
+	game._primary()
+	var removed: int = before - game.world.bodies[0].remaining
+	var saved: Dictionary = game.snapshot()
+	var count := 0
+	for pile in saved.spoil: count += game.spoil.units(pile.ore)
+	check.call(removed > 0 and removed == count and is_equal_approx(eco.tool_energy,cell-eco.tool_energy_cost()) and eco.cargo_used() == eco.hold_capacity(),
+		"a full backpack with an ejector cuts the aimed face, spends one stroke of energy and saves its complete yield as loose ore")
+	if count <= 0: return
+	game._load_state(saved)
+	var pile: StaticBody3D = game.spoil._piles.keys()[0]
+	var up := (pile.global_position-Vector3(game.world.center_of(0))).normalized()
+	pilot.global_position = pile.global_position + up*1.6
+	pilot.velocity = Vector3.ZERO
+	for i in 3: await tree.physics_frame
+	pilot.camera.look_at(pile.global_position,Vector3.UP if absf(up.y)<.8 else Vector3.RIGHT)
+	eco.perform("market","sell_all")
+	game._interact()
+	check.call(eco.cargo_used() == count and not game.spoil.has_piles(),
+		"right-clicking a restored ore pile returns its contents exactly once after selling cargo")
