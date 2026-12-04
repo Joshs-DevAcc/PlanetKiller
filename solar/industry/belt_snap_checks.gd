@@ -22,6 +22,59 @@ static func _fixture(build, kind: String, point: Vector3, home: int, facing := B
 static func _hit(part: StaticBody3D, side: int) -> Dictionary:
 	return {"collider":part,"position":Ports.socket(part.global_transform, side), "normal":part.global_basis.y}
 
+static func _tilted(root: Node3D, size: Vector3, pos: Vector3, tilt_degrees: float) -> StaticBody3D:
+	var box := BoxShape3D.new()
+	box.size = size
+	var ground := _ground(root, box, "solar_body", 0, pos)
+	ground.rotation.x = deg_to_rad(tilt_degrees)
+	return ground
+
+# Belts tolerate dips, pit edges and steep ground, and loose fittings join the
+# grid of their neighbours.
+static func _rough_ground(tree: SceneTree, stage: Node3D, build, check: Callable) -> void:
+	var far_center := Vector3(75, -4000, 0)
+	_tilted(stage, Vector3(10, 0.4, 3.2), Vector3(62, -0.2, 0), 0.0)
+	_tilted(stage, Vector3(40, 0.4, 40), Vector3(62, -3.2, -12), 0.0)
+	# A 55 degree slope falling away toward -Z from the edge of a second shelf.
+	_tilted(stage, Vector3(3.2, 0.4, 3.2), Vector3(90, -0.2, 0), 0.0)
+	var fall := Vector3(0, -sin(deg_to_rad(55.0)), -cos(deg_to_rad(55.0)))
+	var normal := Vector3(0, cos(deg_to_rad(55.0)), -sin(deg_to_rad(55.0)))
+	_tilted(stage, Vector3(3.2, 0.4, 10), Vector3(90, 0, -1.6) + fall*5.0 - normal*0.2, -55.0)
+	for i in 3: await tree.physics_frame
+
+	var edge := _fixture(build, "inlet", Vector3(60, 0, 0), 0)
+	var over_dip: Dictionary = build.layout("belt", _hit(edge, 0), far_center, Vector3.FORWARD, 0)
+	check.call(not over_dip.is_empty() and float(over_dip.get("lift", 0.0)) > 2.5 and not over_dip.anchored,
+		"a belt continues off a ledge on legs instead of needing ground right under it")
+	if over_dip.is_empty(): return
+	var span: StaticBody3D = build.place(over_dip)
+	var legs := 0
+	for child in span.get_children():
+		if child is MeshInstance3D and child.position.y < -1.0: legs += 1
+	check.call(Ports.connects(edge, span) and legs >= 4 and span.get_meta("lift") == over_dip.lift,
+		"the raised belt still connects and stands on trestle legs down to the ground")
+	var next_span: Dictionary = build.layout("belt", _hit(span, 0), far_center, Vector3.FORWARD, 0)
+	check.call(not next_span.is_empty() and next_span.pose.basis.y.dot(Vector3.UP) > 0.99,
+		"a second bay keeps level across the gap")
+	var record: Array = build.serialize().filter(func(row): return row.get("site") == span.get_meta("site"))
+	check.call(record.size() == 1 and is_equal_approx(float(record[0].get("lift", 0.0)), float(over_dip.lift)),
+		"trestle height is saved with the belt")
+
+	var crest := _fixture(build, "inlet", Vector3(90, 0, 0), 0)
+	var downhill: Dictionary = build.layout("belt", _hit(crest, 0), far_center, Vector3.FORWARD, 0)
+	var drop := 0.0
+	if not downhill.is_empty(): drop = (-downhill.pose.basis.z).dot(Vector3.DOWN)
+	check.call(not downhill.is_empty() and drop > 0.5 and drop < 0.75,
+		"a belt over a 55 degree slope follows it at the steepest safe grade (%.0f degrees)" % rad_to_deg(asin(clampf(drop, -1, 1))))
+
+	var heading := Vector3(0.5, 0, -0.866)
+	var loose_hit := {"collider": stage.get_child(stage.get_child_count()-4), "position": Vector3(63.4, 0, 0.4), "normal": Vector3.UP}
+	var aligned: Dictionary = build.layout("belt", loose_hit, far_center, heading, 0)
+	var facing := 0.0
+	if not aligned.is_empty(): facing = absf(aligned.pose.basis.z.dot(edge.global_basis.z))
+	check.call(not aligned.is_empty() and (facing > 0.999 or facing < 0.001),
+		"a loose belt near other fittings turns square to their grid")
+
 static func run(tree: SceneTree, check: Callable) -> void:
 	var view := SubViewport.new()
 	view.own_world_3d = true
@@ -104,5 +157,6 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	diagonal_hub.remove_meta("port_version")
 	diagonal_bin.remove_meta("port_version")
 	check.call(Ports.connects(diagonal_hub,diagonal_bin), "older four-sided fittings still accept diagonal neighbors from their saved layout")
+	await _rough_ground(tree, stage, build, check)
 	view.queue_free()
 	await tree.process_frame
