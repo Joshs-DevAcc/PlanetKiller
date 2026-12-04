@@ -1,6 +1,6 @@
 # Planet Killer art direction
 
-## Fieldworks visual candidate
+## Fieldworks
 
 Fieldworks treats the station as a geological survey vessel. Copper controls mark actions; pale numerals and ruled panels carry instrument readings. The workshop and research graph use the same marks as the field HUD. In first person, each tool has its own working head and settles differently after a cut. The world pass adds raking light, visible rock beds and a copper-trimmed orbital survey dish.
 
@@ -17,6 +17,14 @@ The image below combines the Fieldworks tool and motion with the original HUD an
 ![Fieldworks resonator with the original HUD on Vesper](visual-fieldworks/resonator-mix.png)
 
 [Play and compare visual editions](visual-lab/PLAYTEST.md)
+
+## Factory floor
+
+The copper outriggers and moving chuck identify the bore even when the hopper is empty. Chevron treads and an open-sided bend show where ore is headed. Each visible stone follows its actual shipment position. The receipt and stockpile fill follow deliveries. Installation lights distinguish movement, standby and a blocked line. The green placement outline joins the two sockets before the player spends a kit.
+
+![The working bore, conveyor bend and stockpile on Vesper](fieldworks-industry/conveyor-trial.png)
+
+[Watch ore travel from the bore to storage](fieldworks-industry/ore-in-transit.gif)
 
 ## Solar Frontier
 

@@ -9,12 +9,17 @@ For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.m
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
 
-VISUAL COMPARISON
------------------
-The Fieldworks and Night Observatory candidates share the industrial-expeditions
-gameplay baseline. Josh can test complete editions and choose separate UI, model,
-motion and world layers. See docs/visual-lab/PLAYTEST.md for the seed-15731 test
-route, the commit manifests and the workflow for promoting a chosen design.
+FIELDWORKS INDUSTRY
+-------------------
+Fieldworks is the chosen art direction. Normal new expeditions begin at the station.
+New conveyor trial creates a separate expedition beside a functioning factory on
+Vesper (seed 15731). The bore starts with an empty hopper. Each visible load is
+excavated from finite terrain or explicitly loaded from the player's backpack.
+Belt sockets follow planetary curvature. Ore is assayed once. Bore freight counts
+toward commissions on receipt. The stockpile reserves space for outstanding loads.
+Version 3 saves record ore in flight, queues, recoverable cargo and the equipped
+kit by name. Earlier saves migrate installed and loose pipes one-for-one to belts.
+The original Fieldworks and Night Observatory previews remain in the Visual Lab.
 
 SOLAR FRONTIER — DEFAULT EXPEDITION
 -----------------------------------
@@ -63,10 +68,12 @@ holds position. The hovercraft keeps a stable frame when crossing the core and
 holds altitude over deep excavations. Tools, machinery, vehicles, world sounds and
 interface sounds have separate gain controls under Audio settings.
 solar/world owns nine density fields, regional biomes, permit rules and procedural
-orbits. solar/economy owns 86 research nodes across eleven disciplines, 53 workshop
+orbits. solar/economy owns 89 research nodes across eleven disciplines, 53 workshop
 recipes, nine selectable tools, twelve raw resources and 17 contracts. Six specialist
 commissions track actual cuts, freight deliveries, travel and outer-world assays.
 solar/industry owns freight routing, field workshops and phase pads.
+solar/ui/item_facts.gd explains Workshop, Market and research entries from live
+progression values. See docs/FIELD_GUIDE.md for examples and the stat formulas.
 solar/saves manages expeditions. The legacy quarry retains its own save system.
 solar/ui/skill_map.gd lays out the connected research graph from catalog prerequisites.
 solar/ui/hud_fx.gd draws the field reticle (rock / ore with price / terminal / build

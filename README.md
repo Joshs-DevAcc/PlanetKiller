@@ -2,6 +2,8 @@
 
 **Solar Frontier** begins aboard your orbital station, with Vesper in the observation window. Nine destructible worlds share the system. Each new expedition generates its own routes, planet sizes, terrain and mineral deposits. The station stays in orbit as you reclaim the planets beneath it.
 
+Choose **New conveyor trial** on the title screen to start beside a working bore on Vesper. Follow a load around the bend to the stockpile, then open the construction palette with **B** to extend the line. The trial gets its own expedition save. [See the line in motion](docs/fieldworks-industry/ore-in-transit.gif)
+
 ![The station deployment console overlooking Vesper](docs/solar/station-home.png)
 
 ### Your first expedition

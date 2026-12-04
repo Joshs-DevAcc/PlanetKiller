@@ -165,20 +165,25 @@ function Invoke-LabGodot {
 }
 
 function Start-LabGame {
+    [CmdletBinding(DefaultParameterSetName='Mix')]
     param([Parameter(Mandatory)][string]$Repository, [Parameter(Mandatory)][string]$Godot,
-        [Parameter(Mandatory)][string]$Cache, [Parameter(Mandatory)][Collections.IDictionary]$Picks,
+        [Parameter(Mandatory)][string]$Cache,
+        [Parameter(Mandatory,ParameterSetName='Mix')][Collections.IDictionary]$Picks,
+        [Parameter(Mandatory,ParameterSetName='Release')][ValidatePattern('^[0-9a-f]{40}$')][string]$EditionCommit,
         [switch]$CheckOnly)
     $ErrorActionPreference = 'Stop'
     $Repository = (Get-Item -LiteralPath $Repository).FullName
     $Godot = (Get-Item -LiteralPath $Godot).FullName
     if (-not (Test-Path -LiteralPath $script:LabSeedScript -PathType Leaf)) { throw "The comparison fixture is missing from $script:LabSeedScript." }
     $artists = @{}
-    foreach ($lane in $script:LabLanes) {
-        $owner = $Picks[$lane]
-        if ($owner -notin @('Original','Codex','Claude')) { throw "Choose a version for $lane." }
-        if ($owner -ne 'Original' -and -not $artists.ContainsKey($owner)) {
-            try { $artists[$owner] = Read-LabArtist $Repository $owner }
-            catch { throw "$owner is unavailable for this comparison. $($_.Exception.Message)" }
+    if ($Picks) {
+        foreach ($lane in $script:LabLanes) {
+            $owner = $Picks[$lane]
+            if ($owner -notin @('Original','Codex','Claude')) { throw "Choose a version for $lane." }
+            if ($owner -ne 'Original' -and -not $artists.ContainsKey($owner)) {
+                try { $artists[$owner] = Read-LabArtist $Repository $owner }
+                catch { throw "$owner is unavailable for this comparison. $($_.Exception.Message)" }
+            }
         }
     }
     $Cache = [IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($Cache)).FullName
@@ -200,7 +205,11 @@ function Start-LabGame {
             GIT_OBJECT_DIRECTORY = [IO.Directory]::CreateDirectory((Join-Path $scratch 'objects')).FullName
             GIT_ALTERNATE_OBJECT_DIRECTORIES = $objects
         }
-        $tree = Get-LabTree $Repository $Picks $artists $gitEnv $scratch
+        if ($EditionCommit) {
+            $tree = Invoke-LabGit $Repository @('rev-parse','--verify',($EditionCommit + '^{tree}'))
+        } else {
+            $tree = Get-LabTree $Repository $Picks $artists $gitEnv $scratch
+        }
         if ($tree -cnotmatch '^[0-9a-f]{40}$') { throw 'Git did not produce a valid game tree.' }
         $version = Invoke-LabProcess $Godot @('--version') $Repository $profileEnv
         if ($version.Code -ne 0 -or $version.Text -notmatch '^4\.[\w.-]+$') { throw 'A Godot 4 executable is required.' }

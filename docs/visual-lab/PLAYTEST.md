@@ -2,6 +2,8 @@
 
 Double-click **Planet Killer Visual Lab** on Josh's Windows desktop. **Play Codex** opens the amber-and-ivory Fieldworks edition. **Play Claude** opens the indigo-and-silver Night Observatory edition. **Play Original** opens the shared gameplay baseline. Choose **Refresh versions** to load the latest published revisions from GitHub.
 
+The separate **Planet Killer - Fieldworks (Codex)** desktop script follows the selected Fieldworks industry branch. From its title, choose **New conveyor trial** to try a complete working factory. Like other Lab launches, this script uses a fresh test profile each time. **Planet Killer** on the desktop uses the regular expedition library for ongoing play.
+
 Both editions have pull requests with screenshots and test results. [Fieldworks #10](https://github.com/Joshs-DevAcc/PlanetKiller/pull/10) · [Night Observatory #11](https://github.com/Joshs-DevAcc/PlanetKiller/pull/11)
 
 For a hybrid, choose the source of the **interface**, **tool models**, **animation** and **world graphics** separately, then click **Play my mix**. The chooser remembers those selections. **Copy my choices** includes the versions you reviewed. Send that text to the project chat when you want them integrated into the main game. The regular Planet Killer shortcut continues to open the gameplay build.
