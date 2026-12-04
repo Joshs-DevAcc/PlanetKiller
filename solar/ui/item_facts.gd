@@ -29,7 +29,7 @@ const COLLECTOR_REQUIRED := true
 const METRICS := {
 	"radius": ["Cut radius", "m", 2, false],
 	"pockets": ["Pockets per cut", "", 0, false],
-	"pocket_units": ["Rock per pocket, at most", "units", 0, false],
+	"pocket_units": ["Rock per pocket (max)", "units", 0, false],
 	"depth": ["Bite into the face", "m", 2, false],
 	"reach": ["Reach", "m", 1, false],
 	"cooldown": ["Time between cuts", "s", 2, true],
@@ -139,7 +139,7 @@ const ADVICE := {
 	"hovercraft": ["A surface vehicle with its own cutter. Press V on a planet to board, and cross broken ground without the jetpack.", "Starts at {hover_speed} with a {hover_radius} cutter and {hover_height} ride height. Hovercraft research raises each of these."],
 	"first_line": ["Everything for a first freight line in one batch. Deploy the bore, put the intake within 3.5 m of it and lay belts toward the stockpile.", "bore → intake → belt → belt → belt → belt → stockpile. Each belt carries {belt}, more than the {bore_ups} a bore cuts at full yield."],
 	"inlet": ["Starts a freight line. Place it within 3.5 m of a bore and point its arrow down the line.", "bore → intake → belt → belt → stockpile carries the hopper home. An intake passes up to {fitting}."],
-	"belt": ["Carries ore one grid bay toward its arrow. Everything feeding a belt shares its throughput.", "A bore produces up to {bore_ups}. One {belt} belt keeps up with {bores_per_belt} bore(s) at full yield. Feed a third bore into the same belt and the hoppers back up: add a second line or Belt overdrive."],
+	"belt": ["Carries ore one grid bay toward its arrow. Everything feeding a belt shares its throughput.", "A bore cuts up to {bore_ups}. A belt carries {belt}, enough for {bores_per_belt} bore(s) at full yield. Feed more bores into one belt and their hoppers back up: add a second line or research Belt overdrive."],
 	"junction": ["Turns a line or joins lines on any of its four sides.", "bore → intake → belt → junction → belt runs the line around a corner to a stockpile behind the bore."],
 	"splitter": ["One rear input feeds the front and side exits that still have room.", "intake → splitter → two stockpiles. When the front stockpile fills, ore keeps flowing out of the side exit instead of backing up."],
 	"merger": ["Three inputs share one forward exit. Use it to bring several bores into one line.", "Two bores → two intakes → merger → belt → stockpile. The shared belt still carries only {belt}, so keep the bores' combined output below that."],
@@ -300,8 +300,11 @@ static func compare(before: Dictionary, after: Dictionary, keys: Array, include_
 		if same and not include_same:
 			continue
 		var lower: bool = false if generic else METRICS[key][3]
+		var better: bool = (b < a) == lower
+		if key == "cuts_per_cell" and (a < 0.0 or b < 0.0):
+			better = b < 0.0
 		var label: String = key.trim_prefix("stat:").capitalize() if generic else METRICS[key][0]
-		rows.append({"key": key, "label": label, "now": format(key, a), "next": format(key, b), "same": same, "better": (b < a) == lower if not same else false})
+		rows.append({"key": key, "label": label, "now": format(key, a), "next": format(key, b), "same": same, "better": better and not same})
 	return rows
 
 static func _tokens(before: Dictionary, after: Dictionary) -> Dictionary:

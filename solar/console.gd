@@ -758,7 +758,12 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		var facts_scroll := ScrollContainer.new()
 		facts_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		side.add_child(facts_scroll)
-		fact_box = _stack(facts_scroll,7)
+		# Keep the readings clear of the scrollbar.
+		var gutter := MarginContainer.new()
+		gutter.add_theme_constant_override("margin_right",12)
+		gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		facts_scroll.add_child(gutter)
+		fact_box = _stack(gutter,7)
 		fact_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		page.add_child(list_scroll)
@@ -814,7 +819,10 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	else:
 		list_scroll.set_deferred("scroll_vertical",previous)
 	if inspected.has(tab):
-		_inspect(_default_inspection())
+		var shown := _default_inspection()
+		_inspect(shown)
+		if previous == 0 and not is_instance_valid(requested) and row_panels.has(shown):
+			_reveal(row_panels[shown])
 
 ## Keep the current choice when it is still listed; otherwise prefer the guide's row,
 ## then the first row that can be used now.
@@ -834,6 +842,15 @@ func _default_inspection() -> String:
 				first = entry.id
 	return first
 
+## Scroll the list to a row once its container has laid it out.
+func _reveal(panel: Control) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(panel) and is_instance_valid(list_scroll) and panel.is_inside_tree():
+		list_scroll.ensure_control_visible(panel)
+
 func _row_clicked(event: InputEvent, id: String) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_inspect(id)
@@ -844,8 +861,9 @@ func _row_look(panel: PanelContainer, id: String) -> void:
 		marked.set_border_width_all(2)
 		panel.add_theme_stylebox_override("panel",marked)
 	elif inspected.get(tab,"") == id and inspected.has(tab):
-		var chosen := _style(CARD,MINT,11,11)
+		var chosen := _style(CARD,MINT,8,8)
 		chosen.border_width_left = 3
+		chosen.border_width_top = 2
 		panel.add_theme_stylebox_override("panel",chosen)
 	else:
 		var surface := _style(Ink.PANEL,BORDER,8,8)
