@@ -34,7 +34,8 @@ var inspector: VBoxContainer
 var branch_buttons := {}
 var tree_scale: Label
 var later_button: Button
-var chosen_group := "Field tools"
+var chosen_group := "Mining Tools"
+var contract_series := "Survey"
 var chosen_skill := ""
 var show_later := false
 var tree_view := {}
@@ -216,24 +217,30 @@ func _gradient() -> void:
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func title(has_save: bool, complete := false, restart_confirmation := false) -> void:
+static func supports_quit() -> bool:
+	return OS.get_name() in ["Windows","macOS","Linux","FreeBSD","NetBSD","OpenBSD","BSD"]
+
+func title(has_save: bool, expedition_name := "") -> void:
 	_clear("title")
 	_gradient()
-	var v := _stack(self,10)
-	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(64,-192,466,193))
+	var v := _stack(self,8)
+	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(52,-210,485,212))
 	_txt(v,"P L A N E T   K I L L E R",18,MINT,true)
-	var hero := _txt(v,"Solar Frontier",60,TEXT,true)
-	hero.add_theme_constant_override("line_spacing",-8)
-	_txt(v,"Your orbital station is home. Deploy to the surface, mine a world and open the next route.",21,MUTED,false,true)
-	var launch := _cmd(v,"Continue expedition" if has_save else "Begin at orbital station","play","",true)
-	launch.custom_minimum_size.y = 49
-	var other := _row(v)
-	_cmd(other,"Explore star chart","chart")
-	_cmd(other,"Original quarry","legacy")
-	if has_save or complete:
-		if restart_confirmation:
-			_txt(v,"Your current expedition will be archived before a new system is generated.",16,AMBER,false,true)
-		_cmd(v,"Archive and begin at station" if restart_confirmation else "New expedition","restart")
+	_txt(v,"Solar Frontier",54,TEXT,true)
+	if has_save:
+		var resume_button := _cmd(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
+		resume_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		resume_button.tooltip_text = expedition_name
+	_cmd(v,"New expedition","restart","",not has_save)
+	_cmd(v,"Load expedition","library")
+	if has_save:
+		_cmd(v,"Create manual save point","checkpoint","",false,true)
+	var other := _row(v,6)
+	_cmd(other,"Star chart","chart","",false,true)
+	_act(other,"Audio settings",show_audio_settings,false,true)
+	_cmd(other,"Original quarry","legacy","",false,true)
+	if supports_quit():
+		_cmd(v,"Exit game","quit","",false,true)
 	_toasts()
 
 func station_home() -> void:
@@ -266,7 +273,10 @@ func station_home() -> void:
 	_cmd(tabs,"Skill tree","tab","research")
 	_cmd(tabs,"Workshop","tab","craft")
 	_cmd(tabs,"Star chart","chart")
-	_cmd(v,"Board shuttle","launch")
+	var ports := _row(v)
+	_cmd(ports,"Board shuttle","launch")
+	_cmd(ports,"Expeditions","library")
+	_cmd(ports,"Main menu","title","",false,true)
 	_guide_card()
 	_toasts()
 
@@ -303,7 +313,7 @@ func play() -> void:
 	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-90,548,-18))
 	var prompts := _stack(bottom,2)
 	hud_use = _txt(prompts,"",16,TEXT,false,true)
-	_txt(prompts,"Tab  Menu     M  Star chart     F1  Controls",14,MUTED)
+	_txt(prompts,"Tab  Menu     B  Build     M  Star chart     F1  Controls",14,MUTED)
 	_guide_card()
 	_toasts()
 
@@ -367,18 +377,52 @@ func _process(delta: float) -> void:
 		if toast_left <= 0 and is_instance_valid(toast_label):
 			toast_label.text = ""
 
+func show_audio_settings() -> void:
+	var mixer := get_node_or_null("/root/Sfx")
+	if mixer == null:
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Audio settings"
+	dialog.exclusive = true
+	dialog.ok_button_text = "Done"
+	add_child(dialog)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation",10)
+	dialog.add_child(box)
+	for category: String in ["Master", "Tools", "Machinery", "Vehicles", "World", "Interface"]:
+		var line := _row(box)
+		var name_label := _txt(line, category, 16)
+		name_label.custom_minimum_size.x = 95
+		var slider := HSlider.new()
+		slider.custom_minimum_size.x = 164
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.min_value = 0
+		slider.max_value = 100
+		slider.step = 1
+		slider.value = roundf(float(mixer.call("volume_for", category)) * 100.0)
+		line.add_child(slider)
+		var percent := _txt(line, "%d%%" % int(slider.value), 16, MINT)
+		percent.custom_minimum_size.x = 50
+		slider.value_changed.connect(func(value: float) -> void:
+			mixer.call("change_volume", category, value * .01)
+			percent.text = "%d%%" % int(value))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(420, 310))
+
 func help() -> void:
 	_clear("help")
 	var v := _page_parent()
 	var header := _row(v)
 	_txt(header,"Pilot handbook",34,TEXT,true)
 	_flex(header)
+	_act(header,"Audio settings",show_audio_settings,false,true)
 	_cmd(header,"Back","close")
 	for category in [
-		["On foot","WASD move   ·   Mouse look   ·   Space jump / hold for jetpack\nLeft click to mine. Right click to scan rock, open a door or collect a bore hopper."],
-		["Construction","3–6 select a floor, wall, door or window. R rotates. Left click places a kit. E reclaims it.\n1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
-		["Vehicles","V deploys or stows your surface hovercraft. F boards the shuttle under open sky.\nIn the shuttle, WASD thrusts, Space and Ctrl adjust altitude, Shift boosts, X brakes, and F lands or docks."],
-		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll or use + and − to zoom. Select a skill to inspect it before buying."]
+		["On foot","Tap Space to jump. Hold Space to jet where you aim. WASD steers and X brakes. Research Hover assist to hold position with X.\nLeft click mines. Right click scans, opens doors or collects machinery."],
+		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
+		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
+		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape returns from field play to the main menu."]
 	]:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)
@@ -482,10 +526,17 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_toasts()
 
 func _research(page: VBoxContainer) -> void:
-	var bar := _row(page,7)
+	var tabs := HFlowContainer.new()
+	tabs.add_theme_constant_override("h_separation", 4)
+	tabs.add_theme_constant_override("v_separation", 4)
+	page.add_child(tabs)
 	branch_buttons.clear()
-	for branch in SkillMap.GROUPS:
-		branch_buttons[branch] = _act(bar,branch,_choose_group.bind(branch),branch==chosen_group,true)
+	for i in SkillMap.GROUPS.size():
+		var branch: String = SkillMap.GROUPS[i]
+		var button := _act(tabs,SkillMap.SHORT_NAMES[i],_choose_group.bind(branch),branch==chosen_group,true)
+		button.tooltip_text = branch
+		branch_buttons[branch] = button
+	var bar := _row(page,7)
 	later_button = _act(bar,"",func(): tree_map.show_all(not tree_map.preview_all),false,true)
 	_flex(bar)
 	_act(bar,"−",func(): tree_map.zoom_at(tree_map.size*0.5,1.0/1.2),false,true).tooltip_text="Zoom out"
@@ -535,7 +586,7 @@ func _describe_skill(id: String) -> void:
 		return
 	var item: Dictionary = Catalog.RESEARCH[id]
 	var row: Dictionary = tree_map.rows[id]
-	_txt(inspector,str(item.branch).to_upper(),14,MINT,true)
+	_txt(inspector,SkillMap.group_for(id).to_upper(),14,MINT,true)
 	_txt(inspector,item.name,28,TEXT,true,true)
 	_txt(inspector,item.desc,18,TEXT,false,true)
 	_rule(inspector)
@@ -551,6 +602,8 @@ func _describe_skill(id: String) -> void:
 		if item.get("equipment","") == "hovercraft" and not eco.has_vehicle("hovercraft"):
 			_txt(inspector,"A hovercraft is required.",16,AMBER,false,true)
 			_act(inspector,"View hovercraft blueprint",_show_vehicle_recipe,false,true)
+		if item.has("sample") and eco.metric(item.sample) == 0:
+			_txt(inspector,"Recover a sample of %s." % Catalog.ORES[item.sample].name,16,AMBER,false,true)
 		var parents: Array = item.get("requires",[])
 		if not parents.is_empty():
 			_txt(inspector,"PREREQUISITES",13,MUTED,true)
@@ -570,14 +623,19 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	var intro := {"craft":"Use ore from your cargo to fabricate equipment and building kits.","market":"Sell ore for credits or spend credits on supplies.","contracts":"Complete a commission, then claim its credit and XP reward."}
 	_txt(page,intro[tab],17,MUTED,false,true)
 	var toolbar := _row(page)
+	if tab == "contracts":
+		for series in ["Survey","Specialist"]:
+			_act(toolbar,series+" contracts",_contract_filter.bind(series),contract_series==series,true)
 	if tab == "market":
 		for id in ["sell","buy"]:
 			_act(toolbar,"Sell cargo" if id=="sell" else "Buy supplies",_market_filter.bind(id),market_mode==id,true)
 	elif tab == "craft":
-		for id in ["Equipment","Construction","Charges"]:
+		for id in ["Equipment","Components","Construction","Industry","Charges"]:
 			_act(toolbar,id,_work_filter.bind(id),work_mode==id,true)
 	if tab != "contracts":
 		_txt(page,eco.inventory_text(),15,MINT,false,true)
+		if tab == "craft" and work_mode == "Equipment" and eco.tool_id() != "pick":
+			_cmd(toolbar,"Equip survey pick","equip","pick",false,true).tooltip_text = "Switch to the unpowered starter tool"
 	list_scroll=ScrollContainer.new()
 	list_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	list_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -586,6 +644,8 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var requested: Control
 	for entry in eco.rows(tab):
+		if tab == "contracts" and (Catalog.CONTRACTS[entry.id].get("series","") == "specialist") != (contract_series == "Specialist"):
+			continue
 		if tab=="market" and not str(entry.id).begins_with(market_mode+"_"):
 			continue
 		if tab=="craft" and _recipe_group(entry.id) != work_mode:
@@ -603,6 +663,11 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		_txt(details,entry.title,18,TEXT,true)
 		_txt(details,entry.detail,15,MUTED,false,true)
+		if tab == "craft" and Catalog.TOOLS.has(entry.id) and eco.owns_tool(entry.id):
+			var equipped: bool = eco.tool_id() == entry.id
+			var change := _cmd(line, "Equipped" if equipped else "Equip", "equip", entry.id, false, true)
+			change.disabled = equipped
+			continue
 		var b:=_cmd(line,entry.action,"perform",entry.id,entry.enabled,true)
 		b.disabled=not entry.enabled
 		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -613,6 +678,10 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	else:
 		list_scroll.set_deferred("scroll_vertical",previous)
 
+func _contract_filter(id: String) -> void:
+	contract_series = id
+	desk("contracts")
+
 func _market_filter(id: String) -> void:
 	market_mode=id
 	desk("market")
@@ -622,6 +691,8 @@ func _work_filter(id: String) -> void:
 	desk("craft")
 
 func _recipe_group(id: String) -> String:
+	if Catalog.RECIPES.has(id) and Catalog.RECIPES[id].has("group"):
+		return str(Catalog.RECIPES[id].group)
 	if id in ["floor","wall","door","window"]:
 		return "Construction"
 	if id=="dynamite":

@@ -5,6 +5,7 @@ const Worlds = preload("res://solar/world/system.gd")
 var root := "user://expeditions"
 var legacy := "user://solar-frontier-v1.save"
 var recovered := false
+var _damaged_primaries := {}
 
 func _id() -> String:
 	return Crypto.new().generate_random_bytes(12).hex_encode()
@@ -46,7 +47,12 @@ func _write(path: String, first: Dictionary, second := {}, keep_backup := true) 
 func _meta(id: String) -> Dictionary:
 	if not _safe(id):
 		return {}
-	return _record(_path(id).path_join("details"))
+	var path := _path(id).path_join("details")
+	for candidate in [path,path + ".bak"]:
+		var meta := _record(candidate,false)
+		if meta.get("archived") is bool and meta.get("name") is String:
+			return meta
+	return {}
 
 static func valid(data: Variant) -> bool:
 	return data is Dictionary and data.get("version") in [1,2] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary
@@ -128,6 +134,9 @@ func list_slots(archived: bool) -> Array:
 	rows.sort_custom(func(a,b): return a.played > b.played if a.played != b.played else a.id < b.id)
 	return rows
 
+func display_name(id: String) -> String:
+	return str(_meta(id).get("name",""))
+
 func most_recent() -> String:
 	var id := str(_record(root.path_join("current")).get("id",""))
 	var meta := _meta(id)
@@ -170,8 +179,12 @@ func read_state(id: String, point := "") -> Dictionary:
 			continue
 		var data = file.get_var(false)
 		if valid(data):
-			recovered = candidate != path
+			if point.is_empty():
+				recovered = candidate != path
+				if recovered: _damaged_primaries[id] = true
+				else: _damaged_primaries.erase(id)
 			return {"data":data,"preview":preview}
+	if point.is_empty(): _damaged_primaries[id] = true
 	return {}
 
 func save(id: String, data: Dictionary, seconds: float, manual := false) -> bool:
@@ -180,8 +193,9 @@ func save(id: String, data: Dictionary, seconds: float, manual := false) -> bool
 		return false
 	var preview := _preview(data,seconds,int(Time.get_unix_time_from_system()))
 	var file := "point-" + _id() if manual else "autosave"
-	var ok := _write(_path(id).path_join(file),preview,data,not recovered and not manual)
+	var ok := _write(_path(id).path_join(file),preview,data,not _damaged_primaries.has(id) and not manual)
 	if ok and not manual:
+		_damaged_primaries.erase(id)
 		recovered = false
 	return ok
 

@@ -18,6 +18,10 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await preload("res://solar/world/world_checks.gd").run(system, check)
 	await preload("res://solar/station/station_checks.gd").run(game.station,check)
 	check.call(game.ui.screen == "title" and ProjectSettings.get_setting("application/run/main_scene") == "res://solar/frontier.tscn", "a fresh launch opens the Solar Frontier title")
+	var menu_labels := PackedStringArray()
+	for button in game.ui.find_children("*","Button",true,false):
+		menu_labels.append(button.text)
+	check.call("New expedition" in menu_labels and "Load expedition" in menu_labels and ("Exit game" in menu_labels) == game.ui.supports_quit(),"the main menu offers new and saved voyages and a platform-appropriate exit")
 	game._command("chart","")
 	game._command("select","2")
 	check.call(game.selected == 2 and game.orbit.current and not pilot.active, "the orbital chart can inspect Cinder before starting")
@@ -128,6 +132,10 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	for i in 3:
 		game._save()
 	var id: String = game.expedition_id
+	var elapsed: float = game.play_seconds
+	game.autosave_left = 0.1
+	game._process(0.2)
+	check.call(game.library.read_state(id).preview.seconds >= elapsed+0.19,"the play clock and periodic autosave advance together")
 	var primary: String = game.library.root.path_join(id).path_join("autosave")
 	check.call(game.library.read_state(id).data.world == state.world and FileAccess.file_exists(primary+".bak"),"repeated disk saves round-trip exact terrain and retain a backup")
 	var resumed = Scene.instantiate()
@@ -135,10 +143,11 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	viewport.add_child(resumed)
 	check.call(resumed.has_save and resumed.ui.screen == "title" and resumed.economy.credits == game.economy.credits and resumed.world.serialize() == state.world,"a fresh game instance discovers the expedition and resumes the saved terrain")
 	resumed.free()
+	var saved_pilot: Dictionary = game.library.read_state(id).data.pilot
 	var broken := FileAccess.open(primary,FileAccess.WRITE)
 	broken.store_var({"incomplete":true})
 	broken.close()
-	check.call(game.library.read_state(id).data.pilot == state.pilot and game.library.recovered,"a damaged primary save recovers the previous flight")
+	check.call(game.library.read_state(id).data.pilot == saved_pilot and game.library.recovered,"a damaged primary save recovers the previous flight")
 	game._save()
 	check.call(FileAccess.file_exists(primary + ".bak") and not game.library.recovered,"saving after recovery preserves the valid backup")
 	game._title()

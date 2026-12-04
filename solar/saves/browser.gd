@@ -6,11 +6,12 @@ static func time_label(seconds: float) -> String:
 		return "%ds" % maxi(0,int(seconds))
 	return "%dh %02dm" % [floori(minutes/60.0),minutes%60] if minutes >= 60 else "%dm" % minutes
 
-static func date_label(stamp: int) -> String:
-	return Time.get_datetime_string_from_unix_time(stamp,true).left(16) + " UTC"
+static func date_label(stamp: int, seconds := false) -> String:
+	return Time.get_datetime_string_from_unix_time(stamp,true).left(19 if seconds else 16) + " UTC"
 
 static func details(row: Dictionary) -> String:
-	return "%s   ·   %s played   ·   Level %d   ·   %d technologies" % [row.location,time_label(row.seconds),row.level,row.skills]
+	var research := "1 technology" if row.skills == 1 else "%d technologies" % row.skills
+	return "%s   ·   %s played   ·   Level %d   ·   %s" % [row.location,time_label(row.seconds),row.level,research]
 
 static func show(ui, library, archived: bool, id: String, current: String) -> void:
 	ui._clear("library")
@@ -63,7 +64,7 @@ static func show(ui, library, archived: bool, id: String, current: String) -> vo
 				if points.is_empty():
 					ui._txt(card,"No manual save points yet.",14,ui.MUTED)
 				for point in points:
-					ui._cmd(card,"%s   ·   %s   ·   %s played" % [date_label(point.played),point.location,time_label(point.seconds)],"load_point",point.id,false,true)
+					ui._cmd(card,"%s   ·   %s   ·   %s played" % [date_label(point.played,true),point.location,time_label(point.seconds)],"load_point",point.id,false,true)
 	ui._toasts()
 
 static func _confirm_delete(ui,row: Dictionary) -> void:
