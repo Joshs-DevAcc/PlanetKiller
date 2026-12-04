@@ -2,10 +2,11 @@ extends Control
 ## Field overlay drawn over the play HUD: a reticle that says what a click will do,
 ## floating pickups, the jetpack gauge and screen fades between scenes.
 
-const MINT := Color("#8ae7c8")
-const AMBER := Color("#ffd091")
-const TEXT := Color("#f3efe2")
-const INK := Color("#0b1821")
+const Ink = preload("res://solar/ui/field_ink.gd")
+const MINT := Ink.ICE
+const AMBER := Ink.COPPER
+const TEXT := Ink.PAPER
+const INK := Ink.INK
 
 ## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper) or "vehicle".
 var aim := "none"
@@ -67,8 +68,11 @@ func _draw() -> void:
 		draw_line(a, b, Color(INK, .55*color.a), 4.0, true)
 		draw_line(a, b, color, 2.0, true)
 	draw_circle(c, 1.6, color)
-	if aim in ["ore", "use"] and _aim_blend > .05:
-		draw_arc(c, gap+length+5.0, 0, TAU, 32, Color(color, .35*_aim_blend), 1.5, true)
+	if aim in ["ore", "use","build"] and _aim_blend > .05:
+		var r := gap+length+4.0
+		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+			var elbow := c + Vector2(corner)*r
+			draw_polyline(PackedVector2Array([elbow-Vector2(corner.x*4,0),elbow,elbow-Vector2(0,corner.y*4)]), Color(color,.86*_aim_blend),1.5,true)
 	if not aim_label.is_empty() and _aim_blend > .05 and font:
 		_text(aim_label, c + Vector2(0, 38), 15, Color(color, _aim_blend))
 	# Jet fuel: a thin arc left of the reticle, only while it is being used or refilling.
@@ -78,7 +82,11 @@ func _draw() -> void:
 		var sweep := PI*0.60
 		draw_arc(c, radius, start, start+sweep, 24, Color(INK, .5*_fuel_alpha), 6.0, true)
 		var tint := MINT if fuel > .25 else Color("#ff8a6b")
-		draw_arc(c, radius, start+sweep*(1.0-fuel), start+sweep, 24, Color(tint, .9*_fuel_alpha), 3.0, true)
+		for i in 6:
+			var a := start + sweep*i/6.0
+			var level := clampf(fuel*6.0 - float(5-i),0,1)
+			if level > .01:
+				draw_arc(c,radius,a+.02,a+.02+(sweep/6.0-.04)*level,6,Color(tint,.95*_fuel_alpha),3,true)
 	for p in _pickups:
 		var t: float = p.age/1.5
 		var alpha := 1.0 - t*t

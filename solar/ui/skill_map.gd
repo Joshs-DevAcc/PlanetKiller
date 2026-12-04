@@ -10,12 +10,13 @@ const DEPARTMENTS := {
 	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Cargo and Inventory",
 	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel"
 }
-const BLUE := Color("#11232c")
-const EDGE := Color("#547179")
-const TEXT := Color("#f6f1e5")
-const MINT := Color("#85e8c8")
-const GOLD := Color("#ffd191")
-const MUTED := Color("#a8bec0")
+const Ink = preload("res://solar/ui/field_ink.gd")
+const BLUE := Ink.INK
+const EDGE := Ink.LINE
+const TEXT := Ink.PAPER
+const MINT := Ink.ICE
+const GOLD := Ink.COPPER
+const MUTED := Ink.QUIET
 const CARD := Vector2(176,64)
 const STEP := Vector2(223,91)
 var eco
@@ -257,13 +258,15 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size), BLUE)
 	if font == null:
 		return
-	var spacing := 30.0 * scale_factor
-	if spacing < 12:
-		spacing *= 3
+	var spacing := 42.0 * scale_factor
+	if spacing < 14: spacing *= 3
 	var offset := Vector2(fposmod(translation.x,spacing),fposmod(translation.y,spacing))
 	for x in range(ceili(size.x/spacing)+1):
-		for y in range(ceili(size.y/spacing)+1):
-			draw_circle(offset+Vector2(x,y)*spacing,1,Color("#29404a"))
+		var col := offset.x+x*spacing
+		draw_line(Vector2(col,0),Vector2(col,size.y),Color(MINT,.065),1)
+	for y in range(ceili(size.y/spacing)+1):
+		var row := offset.y+y*spacing
+		draw_line(Vector2(0,row),Vector2(size.x,row),Color(MINT,.065),1)
 	draw_set_transform(translation,0,Vector2.ONE*scale_factor)
 	for id in centers:
 		var parents: Array = Catalog.RESEARCH[id].get("requires", [])
@@ -274,7 +277,7 @@ func _draw() -> void:
 				direct = true
 		if not direct:
 			_link(origin + Vector2(18,0), Vector2(centers[id])-Vector2(CARD.x*0.5,0),true)
-	draw_circle(origin,19,Color("#284d4c"))
+	draw_circle(origin,20,Ink.PLATE)
 	draw_arc(origin,19,0,TAU,32,MINT,2,true)
 	_icon(origin, group, MINT)
 	for id in centers:
@@ -283,11 +286,12 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size), Color("#3a555f"),false,1)
 
 func _link(from: Vector2, to: Vector2, owned: bool) -> void:
-	var bend := maxf(16.0, (to.x - from.x)*0.48)
-	var line := PackedVector2Array()
-	for i in 16:
-		line.append(from.bezier_interpolate(from+Vector2(bend,0),to-Vector2(bend,0),to,i/15.0))
-	draw_polyline(line, MINT.darkened(0.17) if owned else EDGE, 2.5,true)
+	var sine := signf(to.y-from.y)
+	var turn := minf(13.0,absf(to.y-from.y)*.5)
+	var mid := (from.x+to.x)*.5
+	var points := PackedVector2Array([from,Vector2(mid-turn,from.y),Vector2(mid,from.y+turn*sine),
+		Vector2(mid,to.y-turn*sine),Vector2(mid+turn,to.y),to])
+	draw_polyline(points,Color(MINT,.82) if owned else EDGE,1.8,true)
 
 func _trim(value: String, max_width: float, typeface: Font, pt: int) -> String:
 	if typeface.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x <= max_width:
@@ -301,13 +305,17 @@ func _node(id: String) -> void:
 	var box := Rect2(Vector2(centers[id])-CARD*0.5,CARD)
 	var row: Dictionary = rows[id]
 	var installed := _installed(id)
-	var accent := MINT if installed or row.enabled else MUTED
-	var bg := Color("#1d3c3d") if installed else Color("#1a303b")
-	draw_rect(box, bg)
-	draw_rect(box, GOLD if id == selected else accent.darkened(0.27), false, 2.5 if id == selected else 1)
-	draw_line(box.position+Vector2(0,5), box.position+Vector2(0,CARD.y-5),accent,3)
-	var txt := box.position+Vector2(12,25)
-	draw_string(strong,txt,_trim(row.title,CARD.x-24,strong,18),HORIZONTAL_ALIGNMENT_LEFT,-1,18,TEXT)
+	var accent := MINT if installed else (GOLD if row.enabled else MUTED)
+	var bg := Ink.PLATE if installed or id == selected else Ink.PANEL
+	var tl := box.position
+	var br := box.end
+	var outline := PackedVector2Array([tl,Vector2(br.x-10,tl.y),Vector2(br.x,tl.y+10),br,Vector2(tl.x,br.y)])
+	draw_colored_polygon(outline,bg)
+	outline.append(tl)
+	draw_polyline(outline,GOLD if id == selected else EDGE,2.0 if id == selected else 1.0,true)
+	draw_line(tl+Vector2(0,8),tl+Vector2(0,CARD.y-8),accent,3)
+	var txt := tl+Vector2(12,25)
+	draw_string(strong,txt,_trim(row.title,CARD.x-24,strong,17),HORIZONTAL_ALIGNMENT_LEFT,-1,17,TEXT)
 	var entry: Dictionary = Catalog.RESEARCH[id]
 	var status := "%d cr" % entry.cost
 	if installed:
@@ -318,6 +326,8 @@ func _node(id: String) -> void:
 		status += "   ·   Available"
 	draw_string(font,txt+Vector2(0,22),status,HORIZONTAL_ALIGNMENT_LEFT,-1,15,accent)
 	draw_circle(Vector2(box.position.x,box.get_center().y),3,accent)
+	if installed:
+		draw_polyline(PackedVector2Array([br-Vector2(21,15),br-Vector2(17,11),br-Vector2(10,19)]),MINT,1.7,true)
 
 func _icon(at: Vector2, branch: String, color: Color) -> void:
 	match branch:

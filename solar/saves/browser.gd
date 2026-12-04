@@ -19,7 +19,8 @@ static func show(ui, library, archived: bool, id: String, current: String) -> vo
 	ui._clear("library")
 	var page: VBoxContainer = ui._page_parent()
 	var top: HBoxContainer = ui._row(page)
-	ui._txt(top,"Load expedition",36,ui.TEXT,true)
+	ui._glyph(top,"insignia",42,ui.AMBER)
+	ui._txt(top,"Load expedition",38,ui.TEXT,true)
 	ui._flex(top)
 	ui._cmd(top,"Back","library_back")
 	var tabs: HBoxContainer = ui._row(page)
@@ -37,17 +38,23 @@ static func show(ui, library, archived: bool, id: String, current: String) -> vo
 	for row in entries:
 		var panel: PanelContainer = ui._panel(rows)
 		var card: VBoxContainer = ui._stack(panel)
-		var head: HBoxContainer = ui._row(card)
-		ui._txt(head,row.name,22,ui.TEXT,true,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ui._cmd(head,"Manage" if id != row.id else "Close details","library_select",row.id if id != row.id else "",false,true)
-		ui._txt(card,details(row),16,ui.MUTED,false,true)
-		ui._txt(card,"Last played " + date_label(row.played),14,ui.MUTED)
-		if not archived:
-			if row.can_resume:
-				ui._cmd(card,"Resume expedition","load_slot",row.id,true,true)
-			else:
-				ui._txt(card,"Autosave unavailable. Open Manage to browse manual save points.",15,ui.AMBER,false,true)
+		var head: HBoxContainer = ui._row(card,15)
+		var body := str(row.get("location",""))
+		ui._glyph(head,"insignia" if body == "Orbital station" else "globe",55,ui.MINT,-.55 + float(absi(body.hash())%80)/100.0)
+		var info: VBoxContainer = ui._stack(head,4)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ui._txt(info,row.name,24,ui.TEXT,true,true)
+		ui._txt(info,details(row),15,ui.MUTED,false,true)
+		ui._readout(info,"Last played  " + date_label(row.played),13,ui.MINT)
+		if not archived and row.can_resume:
+			var resume: Button = ui._cmd(head,"Resume expedition","load_slot",row.id,true,true)
+			resume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var manage: Button = ui._cmd(head,"Manage" if id != row.id else "Close details","library_select",row.id if id != row.id else "",false,true)
+		manage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if not archived and not row.can_resume:
+			ui._txt(card,"Autosave unavailable. Open Manage to browse manual save points.",15,ui.AMBER,false,true)
 		if row.id == id:
+			ui._rule(card)
 			var field := LineEdit.new()
 			field.text = row.name
 			field.placeholder_text = "Expedition name"

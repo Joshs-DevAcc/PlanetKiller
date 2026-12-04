@@ -4,13 +4,17 @@ signal command(action: String, argument: String)
 const SkillMap = preload("res://solar/ui/skill_map.gd")
 const HudFx = preload("res://solar/ui/hud_fx.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
-const INK := Color("#0b1821")
-const CARD := Color("#142932")
-const TEXT := Color("#f3efe2")
-const MUTED := Color("#aec4c4")
-const MINT := Color("#8ae7c8")
-const AMBER := Color("#ffd091")
-const BORDER := Color("#3b555e")
+const Ink = preload("res://solar/ui/field_ink.gd")
+const SurveyPaper = preload("res://solar/ui/survey_paper.gd")
+const SurveyGlyph = preload("res://solar/ui/survey_glyph.gd")
+const FieldButton = preload("res://solar/ui/field_button.gd")
+const INK := Ink.INK
+const CARD := Ink.PLATE
+const TEXT := Ink.PAPER
+const MUTED := Ink.QUIET
+const MINT := Ink.ICE
+const AMBER := Ink.COPPER
+const BORDER := Ink.LINE
 const TABS := {"research":"Skill tree", "craft":"Workshop", "market":"Market", "contracts":"Contracts"}
 var eco
 var world
@@ -18,6 +22,8 @@ var screen := ""
 var tab := "research"
 var title_face: SystemFont
 var body_face: SystemFont
+var readout_face: SystemFont
+var page_motion: Tween
 var hud_loc: Label
 var hud_tool: Label
 var hud_stats: Label
@@ -63,6 +69,18 @@ func configure(state, system) -> void:
 	ui_theme.default_font = body_face
 	ui_theme.default_font_size = 16
 	theme = ui_theme
+	readout_face = SystemFont.new()
+	readout_face.font_names = PackedStringArray(["IBM Plex Mono","Consolas","DejaVu Sans Mono","monospace"])
+	var edit_style := _style(Ink.INK,BORDER)
+	var edit_focus := _style(Ink.INK,MINT)
+	ui_theme.set_stylebox("normal","LineEdit",edit_style)
+	ui_theme.set_stylebox("focus","LineEdit",edit_focus)
+	ui_theme.set_color("font_color","LineEdit",TEXT)
+	ui_theme.set_color("font_placeholder_color","LineEdit",MUTED)
+	for scrollbar in ["VScrollBar","HScrollBar"]:
+		ui_theme.set_stylebox("scroll",scrollbar,_style(INK,INK,3,3))
+		ui_theme.set_stylebox("grabber",scrollbar,_style(BORDER,BORDER,3,3))
+		ui_theme.set_stylebox("grabber_highlight",scrollbar,_style(MINT,MINT,3,3))
 
 func _clear(page: String) -> void:
 	if is_instance_valid(tree_map):
@@ -83,19 +101,20 @@ func _clear(page: String) -> void:
 		c.queue_free()
 	var changed := page != screen
 	screen = page
-	# Menus ease in instead of popping; the field HUD appears at once.
+	if page_motion:
+		page_motion.kill()
+	modulate.a = 1.0
 	if changed and page != "play" and is_inside_tree():
-		modulate.a = 0.0
-		create_tween().tween_property(self,"modulate:a",1.0,.16)
-	else:
-		modulate.a = 1.0
+		modulate.a = 0.35
+		page_motion = create_tween()
+		page_motion.tween_property(self,"modulate:a",1.0,.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _style(color: Color, outline: Color, horizontal := 13, vertical := 8) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
 	result.bg_color = color
 	result.border_color = outline
 	result.set_border_width_all(1)
-	result.set_corner_radius_all(4)
+	result.set_corner_radius_all(2)
 	result.content_margin_left = horizontal
 	result.content_margin_right = horizontal
 	result.content_margin_top = vertical
@@ -120,29 +139,53 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",body_face)
 	b.add_theme_font_size_override("font_size",15 if compact else 17)
-	b.add_theme_stylebox_override("normal",_style(MINT if primary else CARD,MINT if primary else BORDER,12,6 if compact else 9))
-	b.add_theme_stylebox_override("hover",_style(Color("#d6fae9"),MINT,12,6 if compact else 9))
-	b.add_theme_stylebox_override("pressed",_style(AMBER,AMBER,12,6 if compact else 9))
-	b.add_theme_stylebox_override("disabled",_style(Color("#1a2c34"),BORDER,12,6 if compact else 9))
-	var focus := _style(Color.TRANSPARENT,AMBER)
+	var x := 12 if compact else 17
+	var y := 5 if compact else 9
+	var normal := _style(AMBER if primary else CARD,AMBER if primary else BORDER,x,y)
+	var hover := _style(Ink.SUN if primary else MINT,MINT,x,y)
+	var pressed := _style(MINT,MINT,x,y)
+	if b is FieldButton and b.menu_entry:
+		for state in [normal,hover,pressed]:
+			state.content_margin_right = 43
+	b.add_theme_stylebox_override("normal",normal)
+	b.add_theme_stylebox_override("hover",hover)
+	b.add_theme_stylebox_override("pressed",pressed)
+	b.add_theme_stylebox_override("disabled",_style(Ink.PANEL,BORDER,x,y))
+	var focus := _style(Color.TRANSPARENT,MINT)
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_color_override("font_color",INK if primary else TEXT)
 	b.add_theme_color_override("font_hover_color",INK)
 	b.add_theme_color_override("font_pressed_color",INK)
-	b.add_theme_color_override("font_disabled_color", MUTED)
-	if not b.mouse_entered.is_connected(_hover_button):
-		b.mouse_entered.connect(_hover_button.bind(b,true))
-		b.mouse_exited.connect(_hover_button.bind(b,false))
-		b.resized.connect(func(): b.pivot_offset = b.size*0.5)
+	b.add_theme_color_override("font_disabled_color",MUTED)
 
-func _hover_button(b: Button, over: bool) -> void:
-	if b.disabled and over:
-		return
-	b.create_tween().tween_property(b,"scale",Vector2.ONE*(1.03 if over else 1.0),.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+func _readout(parent: Control, caption: String, pt := 13, tint := MINT) -> Label:
+	var label := _txt(parent,caption,pt,tint)
+	label.add_theme_font_override("font",readout_face)
+	return label
+
+func _glyph(parent: Control, kind: String, side: int, tint := MINT, bearing := -0.35) -> Control:
+	var icon := SurveyGlyph.new()
+	icon.kind = kind
+	icon.tint = tint
+	icon.bearing = bearing
+	icon.custom_minimum_size = Vector2.ONE*side
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	parent.add_child(icon)
+	return icon
+
+func _entry(parent: Control, caption: String, action: String, argument := "", primary := false) -> Button:
+	var button: Button = _cmd(parent,caption,action,argument,primary)
+	button.set("menu_entry",true)
+	_button_style(button,primary)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 43
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.tooltip_text = caption
+	return button
 
 func _act(parent: Control, caption: String, callback: Callable, primary := false, compact := false) -> Button:
-	var b := Button.new()
+	var b := FieldButton.new()
 	b.text = caption
 	_button_style(b,primary,compact)
 	b.pressed.connect(callback)
@@ -188,27 +231,38 @@ func _anchor(node: Control, anchors: Vector4, margins: Vector4) -> void:
 	node.offset_right=margins.z
 	node.offset_bottom=margins.w
 
+func _slide_in(frame: Control) -> void:
+	var left := frame.offset_left
+	var right := frame.offset_right
+	frame.offset_left -= 12
+	frame.offset_right -= 12
+	var opening := frame.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	opening.tween_property(frame,"offset_left",left,.23)
+	opening.tween_property(frame,"offset_right",right,.23)
+
 func _panel(parent: Control, opaque := true, padding := 16) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",_style(Color("#12262f") if opaque else Color(0.025,0.061,0.08,0.89),BORDER,padding,padding))
+	var surface := _style(Ink.PANEL if opaque else Color(INK,.91),BORDER,padding,padding)
+	surface.border_width_top = 2
+	panel.add_theme_stylebox_override("panel",surface)
 	parent.add_child(panel)
 	return panel
 
 func _page_parent() -> VBoxContainer:
-	var backdrop := ColorRect.new()
-	backdrop.color = Color("#0d1b24")
+	var backdrop := SurveyPaper.new()
 	add_child(backdrop)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := _stack(self,12)
-	_anchor(frame,Vector4(0,0,1,1),Vector4(30,20,-30,-24))
+	_anchor(frame,Vector4(0,0,1,1),Vector4(36,28,-36,-28))
 	return frame
 
 func _gradient() -> void:
 	var shade := TextureRect.new()
 	var ramp := Gradient.new()
-	ramp.set_color(0,Color(0.02,0.056,0.074,0.98))
-	ramp.set_color(1,Color(0.02,0.056,0.074,0.0))
-	ramp.add_point(0.40, Color(0.02,0.056,0.074,0.86))
+	ramp.set_color(0,Color(INK,.98))
+	ramp.set_color(1,Color(INK,.02))
+	ramp.add_point(.32,Color(INK,.95))
+	ramp.add_point(.58,Color(INK,.48))
+	ramp.add_point(.76,Color(INK,.06))
 	var tex := GradientTexture2D.new()
 	tex.gradient = ramp
 	tex.fill_to = Vector2(1,0)
@@ -216,6 +270,9 @@ func _gradient() -> void:
 	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var marks := SurveyPaper.new()
+	marks.camera_view = true
+	add_child(marks)
 
 static func supports_quit() -> bool:
 	return OS.get_name() in ["Windows","macOS","Linux","FreeBSD","NetBSD","OpenBSD","BSD"]
@@ -223,33 +280,51 @@ static func supports_quit() -> bool:
 func title(has_save: bool, expedition_name := "") -> void:
 	_clear("title")
 	_gradient()
-	var v := _stack(self,8)
-	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(52,-210,485,212))
-	_txt(v,"P L A N E T   K I L L E R",18,MINT,true)
-	_txt(v,"Solar Frontier",54,TEXT,true)
+	var v := _stack(self,9)
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(58,-260,469,266))
+	_slide_in(v)
+	var mast := _row(v,9)
+	_glyph(mast,"insignia",38)
+	_readout(mast,"S O L A R   F R O N T I E R",14,MINT)
+	var mark := _txt(v,"PLANET\nKILLER",82,TEXT,true)
+	mark.add_theme_constant_override("line_spacing",-17)
+	_rule(v)
 	if has_save:
-		var resume_button := _cmd(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
-		resume_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		resume_button.tooltip_text = expedition_name
-	_cmd(v,"New expedition","restart","",not has_save)
-	_cmd(v,"Load expedition","library")
+		_entry(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
+		var journeys := _row(v,6)
+		_cmd(journeys,"New expedition","restart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(journeys,"Load expedition","library").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_entry(v,"New expedition","restart","",true)
+		_cmd(v,"Load expedition","library")
 	if has_save:
 		_cmd(v,"Create manual save point","checkpoint","",false,true)
 	var other := _row(v,6)
-	_cmd(other,"Star chart","chart","",false,true)
 	_act(other,"Audio settings",show_audio_settings,false,true)
 	_cmd(other,"Original quarry","legacy","",false,true)
 	if supports_quit():
-		_cmd(v,"Exit game","quit","",false,true)
+		_cmd(other,"Exit game","quit","",false,true)
+	var chart := _panel(self,false,12)
+	_anchor(chart,Vector4(1,1,1,1),Vector4(-298,-136,-38,-38))
+	chart.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var layout := _row(chart,10)
+	_glyph(layout,"globe",48,MINT,-.48)
+	var state := _stack(layout,4)
+	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_readout(state,"%d WORLDS IN SYSTEM" % world.body_count(),12)
+	_cmd(state,"Star chart","chart","",false,true)
 	_toasts()
 
 func station_home() -> void:
 	_clear("station")
 	_gradient()
-	var v := _stack(self,12)
-	_anchor(v,Vector4(0,0.5,0,0.5),Vector4(54,-217,450,215))
-	_txt(v,"HOME PORT",16,MINT,true)
-	_txt(v,"Orbital station",43,TEXT,true)
+	var v := _stack(self,10)
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(48,-242,482,240))
+	_slide_in(v)
+	var head := _row(v,8)
+	_glyph(head,"insignia",30)
+	_readout(head,"H O M E   P O R T",13,MINT)
+	_txt(v,"Orbital station",46,TEXT,true)
 	var target := 0
 	for i in world.body_count():
 		if world.can_land(i) and not world.is_fractured(i):
@@ -257,42 +332,49 @@ func station_home() -> void:
 	var destination: String = world.body_name(target)
 	var active: bool = world.can_land(target) and not world.is_fractured(target)
 	if active:
-		_txt(v,"Ready to descend to %s." % destination,19,TEXT,false,true)
-		_cmd(v,"Deploy to %s" % destination,"deploy",str(target),true)
+		var path := _panel(v,false,12)
+		var manifest := _row(path,10)
+		_glyph(manifest,"globe",48)
+		var data := _stack(manifest,1)
+		data.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_readout(data,"SURFACE DEPLOYMENT",12)
+		_txt(data,world.geology(target),16,TEXT,false,true)
+		_entry(v,"Deploy to %s" % destination,"deploy",str(target),true)
 		for next in world.body_count():
 			if not world.can_land(next) and not world.is_fractured(next):
-				_txt(v,"%s route   ·   %s" % [world.body_name(next),world.unlock_hint(next)],15,MUTED,false,true)
+				_txt(v,world.unlock_hint(next),15,MUTED,false,true)
 				break
 	else:
 		_txt(v,"Survey complete. Explore the debris fields from your shuttle.",18,MUTED,false,true)
 	_rule(v)
-	var deck_actions := _row(v)
-	_cmd(deck_actions,"Build on station","build")
-	_cmd(deck_actions,"Walk the deck","close")
-	var tabs := _row(v)
-	_cmd(tabs,"Skill tree","tab","research")
-	_cmd(tabs,"Workshop","tab","craft")
-	_cmd(tabs,"Star chart","chart")
-	var ports := _row(v)
-	_cmd(ports,"Board shuttle","launch")
-	_cmd(ports,"Expeditions","library")
+	var deck_actions := _row(v,6)
+	for pair in [["Build on station","build"],["Walk the deck","close"]]:
+		_cmd(deck_actions,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tabs := _row(v,6)
+	_cmd(tabs,"Skill tree","tab","research").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(tabs,"Workshop","tab","craft").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(tabs,"Star chart","chart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ports := _row(v,6)
+	_cmd(ports,"Board shuttle","launch","",false,true)
+	_cmd(ports,"Expeditions","library","",false,true)
 	_cmd(ports,"Main menu","title","",false,true)
 	_guide_card()
 	_toasts()
 
 func play() -> void:
 	_clear("play")
-	var left := _panel(self,false,10)
-	_anchor(left,Vector4(0,0,0,0),Vector4(18,17,306,18))
-	var lv := _stack(left,1)
-	hud_loc = _txt(lv,"",17,MINT,true)
-	hud_tool = _txt(lv,"",15)
-	# The status card grows leftwards so long readouts never run off the screen.
+	var left := _panel(self,false,9)
+	_anchor(left,Vector4(0,0,0,0),Vector4(18,17,309,18))
+	var instrument := _row(left,7)
+	_glyph(instrument,"insignia",34)
+	var lv := _stack(instrument,1)
+	hud_loc = _txt(lv,"",18,MINT,true)
+	hud_tool = _txt(lv,"",14,TEXT)
 	var right := _panel(self,false,10)
 	_anchor(right,Vector4(1,0,1,0),Vector4(-18,17,-18,18))
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	var rv := _stack(right,6)
-	hud_stats = _txt(rv,"",15)
+	var rv := _stack(right,5)
+	hud_stats = _readout(rv,"",14,TEXT)
 	hud_cargo = ProgressBar.new()
 	hud_cargo.show_percentage = false
 	hud_cargo.custom_minimum_size = Vector2(220,5)
@@ -309,11 +391,17 @@ func play() -> void:
 	hud_fx = HudFx.new()
 	hud_fx.font = body_face
 	add_child(hud_fx)
-	var bottom := _panel(self,false,12)
-	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-90,548,-18))
-	var prompts := _stack(bottom,2)
-	hud_use = _txt(prompts,"",16,TEXT,false,true)
-	_txt(prompts,"Tab  Menu     B  Build     M  Star chart     F1  Controls",14,MUTED)
+	var bottom := _panel(self,false,10)
+	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-98,528,-18))
+	var prompts := _stack(bottom,5)
+	hud_use = _txt(prompts,"",15,TEXT,false,true)
+	var keys := _row(prompts,5)
+	for pair in [["TAB","Menu"],["B","Build"],["M","Chart"],["F1","Controls"]]:
+		var keycap := PanelContainer.new()
+		keycap.add_theme_stylebox_override("panel",_style(Ink.PLATE,BORDER,4,0))
+		keys.add_child(keycap)
+		_readout(keycap,pair[0],12,MINT)
+		_txt(keys,pair[1]+"  ",13,MUTED)
 	_guide_card()
 	_toasts()
 
@@ -507,17 +595,17 @@ func desk(topic: String, keep_scroll := false) -> void:
 	if _guiding():
 		# Leave room for the guide card under the list.
 		page.offset_bottom = -170
-	var nav := _row(page)
+	var header := _row(page,10)
+	_glyph(header,{"research":"insignia","craft":"components","market":"crystal","contracts":"contract"}[tab],40,AMBER)
+	_txt(header,TABS[tab],38,TEXT,true)
+	_flex(header)
+	_readout(header,"LV %02d   /   %d cr" % [eco.level,eco.credits],16,MINT)
+	_cmd(header,"Controls","help","",false,true)
+	_cmd(header,"Back","close","",false,true)
+	var nav := _row(page,5)
 	for id in TABS:
 		_cmd(nav,TABS[id],"tab",id,id==tab,true)
-	_flex(nav)
-	_cmd(nav,"Controls","help","",false,true)
-	_cmd(nav,"Back","close","",false,true)
 	_rule(page)
-	var header := _row(page)
-	_txt(header,TABS[tab],33,TEXT,true)
-	_flex(header)
-	_txt(header,"Level %d    ·    %d cr" % [eco.level,eco.credits],19,AMBER,true)
 	if tab == "research":
 		_research(page)
 	else:
@@ -526,29 +614,38 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_toasts()
 
 func _research(page: VBoxContainer) -> void:
-	var tabs := HFlowContainer.new()
-	tabs.add_theme_constant_override("h_separation", 4)
-	tabs.add_theme_constant_override("v_separation", 4)
-	page.add_child(tabs)
+	var content := _row(page,9)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rail := _panel(content,true,8)
+	rail.custom_minimum_size.x = 151
+	var rail_stack := _stack(rail,6)
+	_readout(rail_stack,"DISCIPLINES",12,MINT)
+	var access := ScrollContainer.new()
+	access.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	access.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_stack.add_child(access)
+	var departments := _stack(access,3)
+	departments.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	branch_buttons.clear()
 	for i in SkillMap.GROUPS.size():
 		var branch: String = SkillMap.GROUPS[i]
-		var button := _act(tabs,SkillMap.SHORT_NAMES[i],_choose_group.bind(branch),branch==chosen_group,true)
+		var button := _act(departments,SkillMap.SHORT_NAMES[i],_choose_group.bind(branch),branch==chosen_group,true)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.tooltip_text = branch
 		branch_buttons[branch] = button
-	var bar := _row(page,7)
+	var drawing := _stack(content,6)
+	drawing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bar := _row(drawing,5)
 	later_button = _act(bar,"",func(): tree_map.show_all(not tree_map.preview_all),false,true)
 	_flex(bar)
 	_act(bar,"−",func(): tree_map.zoom_at(tree_map.size*0.5,1.0/1.2),false,true).tooltip_text="Zoom out"
-	tree_scale = _txt(bar,"100%",15,MUTED)
+	tree_scale = _readout(bar,"100%",13)
 	_act(bar,"+",func(): tree_map.zoom_at(tree_map.size*0.5,1.2),false,true).tooltip_text="Zoom in"
 	_act(bar,"Fit",func(): tree_map.fit_map(),false,true)
-	var content := _row(page,12)
-	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	tree_map=SkillMap.new()
 	tree_map.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	tree_map.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	content.add_child(tree_map)
+	drawing.add_child(tree_map)
 	var side := _panel(content,true,15)
 	side.custom_minimum_size.x=clampf(size.x*0.25,239,330)
 	var scroll := ScrollContainer.new()
@@ -586,7 +683,7 @@ func _describe_skill(id: String) -> void:
 		return
 	var item: Dictionary = Catalog.RESEARCH[id]
 	var row: Dictionary = tree_map.rows[id]
-	_txt(inspector,SkillMap.group_for(id).to_upper(),14,MINT,true)
+	_readout(inspector,SkillMap.group_for(id).to_upper(),13,MINT)
 	_txt(inspector,item.name,28,TEXT,true,true)
 	_txt(inspector,item.desc,18,TEXT,false,true)
 	_rule(inspector)
@@ -621,7 +718,7 @@ func _show_vehicle_recipe() -> void:
 
 func _catalog_page(page: VBoxContainer, previous: int) -> void:
 	var intro := {"craft":"Use ore from your cargo to fabricate equipment and building kits.","market":"Sell ore for credits or spend credits on supplies.","contracts":"Complete a commission, then claim its credit and XP reward."}
-	_txt(page,intro[tab],17,MUTED,false,true)
+	_txt(page,intro[tab],15,MUTED,false,true)
 	var toolbar := _row(page)
 	if tab == "contracts":
 		for series in ["Survey","Specialist"]:
@@ -650,7 +747,7 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 			continue
 		if tab=="craft" and _recipe_group(entry.id) != work_mode:
 			continue
-		var panel:=_panel(list,true,11)
+		var panel:=_panel(list,true,8)
 		if tab == "craft" and entry.id == recipe_to_show:
 			requested = panel
 			panel.add_theme_stylebox_override("panel",_style(CARD,MINT,11,11))
@@ -659,6 +756,15 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 			marked.set_border_width_all(2)
 			panel.add_theme_stylebox_override("panel",marked)
 		var line:=_row(panel,10)
+		var symbol := "contract" if tab == "contracts" else "crystal"
+		if tab == "craft":
+			symbol = {"Components":"components","Construction":"construction","Industry":"machinery","Charges":"charges"}.get(work_mode,"drill")
+			if work_mode == "Equipment":
+				if entry.id == "extractor": symbol = "machinery"
+				elif "hover" in entry.id: symbol = "vehicle"
+				elif "pick" in entry.id: symbol = "mining"
+				elif not Catalog.TOOLS.has(entry.id): symbol = "cargo"
+		_glyph(line,symbol,40,AMBER if entry.enabled else MUTED)
 		var details:=_stack(line,2)
 		details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		_txt(details,entry.title,18,TEXT,true)
@@ -712,10 +818,10 @@ func _guide_card() -> void:
 	guide_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guide_card)
 	if screen == "play":
-		_anchor(guide_card,Vector4(0.5,0,0.5,0),Vector4(-300,17,300,18))
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-426,-102,-18,-18))
 	else:
-		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-150,-24,-24))
-		guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-140,-36,-28))
+	guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var v := _stack(guide_card,2)
 	guide_label = _txt(v,"",13,AMBER,true)
 	guide_title = _txt(v,"",20,TEXT,true,true)
@@ -748,7 +854,7 @@ func _mark_buttons(node: Node) -> void:
 		if child is Button and child.has_meta("primary"):
 			_button_style(child,child.get_meta("primary"),child.get_meta("compact"))
 			if _guiding() and child.text in guide.get("buttons",[]):
-				var ring := _style(MINT if child.get_meta("primary") else CARD,AMBER,12,6 if child.get_meta("compact") else 9)
+				var ring := _style(Ink.SUN if child.get_meta("primary") else Ink.PLATE,AMBER,12,6 if child.get_meta("compact") else 9)
 				ring.set_border_width_all(2)
 				child.add_theme_stylebox_override("normal",ring)
 		_mark_buttons(child)
