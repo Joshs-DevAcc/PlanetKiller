@@ -246,7 +246,12 @@ func _recipe_row(id: String) -> Dictionary:
 		var need := int(rec.parts[part])
 		detail += " · %s %d/%d" % [Catalog.RECIPES[part].name, have, need]
 		supplied = supplied and have >= need
-	if not rec.get("equipment", false):
+	if rec.has("outputs"):
+		var contents := PackedStringArray()
+		for kit in rec.outputs:
+			contents.append("%d × %s" % [rec.outputs[kit], Catalog.RECIPES[kit].name])
+		detail += " · " + ", ".join(contents)
+	elif not rec.get("equipment", false):
 		detail += " · %d owned" % int(items.get(rec.get("product",id), 0))
 	return _row(id, rec.name, detail, "Fabricate", supplied and _can_pay(rec.cost))
 
@@ -426,6 +431,9 @@ func perform(tab: String, id: String) -> String:
 				if Catalog.TOOLS.has(id):
 					equip(id)
 				_stats.clear()
+			elif rec.has("outputs"):
+				for kit in rec.outputs:
+					items[kit] = int(items.get(kit, 0)) + int(rec.outputs[kit])
 			else:
 				var product: String = rec.get("product", id)
 				items[product] = int(items.get(product, 0)) + int(rec.count)
@@ -528,9 +536,14 @@ func restore(data: Dictionary) -> void:
 	for id in Catalog.RECIPES:
 		if Catalog.RECIPES[id].get("equipment", false):
 			equipment_ids.append(id)
-		else:
+		elif not Catalog.RECIPES[id].has("outputs"):
 			kit_ids.append(id)
-	items = _counts(data.get("items", {"dynamite": 1, "floor": 2, "wall": 2, "door": 1, "window": 1}), kit_ids)
+	# Older expeditions carried pneumatic sections. Each section becomes one belt kit.
+	var inventory: Variant = data.get("items", {"dynamite": 1, "floor": 2, "wall": 2, "door": 1, "window": 1})
+	items = _counts(inventory, kit_ids)
+	var converted := int(_counts(inventory, ["pipe"]).get("pipe", 0))
+	if converted > 0:
+		items["belt"] = int(items.get("belt", 0)) + converted
 	var equipment = data.get("equipment", {})
 	_equipment = _flags(equipment, equipment_ids)
 	var selected: String = str(data.get("selected_tool", ""))

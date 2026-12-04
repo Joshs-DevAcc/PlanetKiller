@@ -21,7 +21,7 @@ static func _contracts(check: Callable) -> void:
 	var before := int(eco.items.get("extractor",0))
 	var filed := eco.perform("contracts","field_trial") != "Unavailable"
 	filed = filed and eco.perform("contracts","freight_commission") != "Unavailable"
-	check.call(filed and eco.items.extractor == before + 1 and eco.items.pipe == 4 and eco.perform("contracts","field_trial") == "Unavailable","specialist awards grant working equipment exactly once")
+	check.call(filed and eco.items.extractor == before + 1 and eco.items.belt == 4 and eco.perform("contracts","field_trial") == "Unavailable","specialist awards grant working equipment exactly once")
 	for tool in ["auger_drill","laser_drill","industrial_drill"]:
 		eco.record_powered_cut(tool,{"stone":1})
 	var recharge := eco.stat("tool_recharge")
