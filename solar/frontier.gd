@@ -13,7 +13,7 @@ const SAVE := "user://solar-frontier-v1.save"
 const Industry = preload("res://solar/industry/operations.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
-const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","pipe","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
+const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
 var industry := Industry.new()
 static var use_saves := true
 var save_path := SAVE
@@ -318,6 +318,8 @@ func _command(action: String, argument: String) -> void:
 		"station":
 			if pilot.at_station(): _home()
 			elif pilot.dispatch_station(): _play()
+		"conveyor_trial":
+			if ui.screen == "title": _conveyor_trial()
 		"restart":
 			if ui.screen == "title":
 				_new_expedition()
@@ -394,6 +396,7 @@ func _command(action: String, argument: String) -> void:
 				_draw_chart()
 			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and world.fracture(selected):
 				outposts.retire_body(selected)
+				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
 				confirm_core = false
 				_draw_chart()
@@ -469,7 +472,7 @@ func _input(event: InputEvent) -> void:
 			KEY_N: survey_on = not survey_on
 			KEY_B:
 				if pilot.mode == "foot": industry.palette(self)
-			KEY_R: turns = (turns + 1) % 4
+			KEY_R: turns += 1
 			KEY_E:
 				if not _station_terminal(): _reclaim()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
@@ -526,7 +529,8 @@ func _plan(hit: Dictionary) -> Dictionary:
 	var panel: bool = hit.collider.has_meta("kit")
 	if home and not (station.buildable_hit(hit) or (panel and hit.collider.get_meta("home_body",-2) == -1)):
 		return {}
-	if not home and not (hit.collider.has_meta("solar_body") or panel):
+	var bore_socket: bool = SLOTS[slot] == "inlet" and hit.collider.has_meta("solar_bore")
+	if not home and not (hit.collider.has_meta("solar_body") or panel or bore_socket):
 		return {}
 	var up: Vector3 = station.up_axis() if home else Vector3.ZERO
 	var heading: Vector3 = -pilot.camera.global_basis.z
@@ -535,6 +539,7 @@ func _plan(hit: Dictionary) -> Dictionary:
 		socket.x = snappedf(socket.x,Outposts.BAY)
 		socket.z = snappedf(socket.z,Outposts.BAY)
 		hit = hit.duplicate()
+		hit.aim_position = hit.position
 		hit.position = station.to_global(socket)
 		heading = -station.global_basis.z
 	var plan: Dictionary = outposts.layout(SLOTS[slot],hit,world.center_of(pilot.body_id),heading,turns,up)
@@ -564,7 +569,7 @@ func _primary() -> void:
 		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position)):
 			_notice("Choose clear rock at least 5 m from another bore, with a bore kit in stock.")
 			return
-		_notice("Automated bore deployed. Right-click its hopper to collect ore.")
+		_notice("Bore deployed. Aim a drill intake at its base to start a belt line, or right-click to collect ore.")
 		_sound("place")
 	elif slot >= 2:
 		var plan := _plan(hit)
@@ -683,6 +688,8 @@ func _update_instruments() -> void:
 	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
 	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
 	var cue := "Mine with left click   ·   Tab opens skills"
+	var building: bool = pilot.mode == "foot" and slot >= 2 and slot != 6
+	var plan := _plan(_target()) if building else {}
 	if pilot.mode == "shuttle":
 		tool = "Shuttle   ·   %.1f m/s" % pilot.velocity.length()
 		cue = "M to plot a route or return to the station"
@@ -690,7 +697,7 @@ func _update_instruments() -> void:
 		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
 		cue = "Space rise   ·   Ctrl descend   ·   X brake   ·   Click to cut   ·   V stow"
 	elif slot >= 2 and slot != 6:
-		cue = "Left click to build   ·   R rotate   ·   E reclaim"
+		cue = str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
 	elif slot == 6:
 		cue = "Left click to place a bore   ·   Right click to collect"
 	elif pilot.at_station():
@@ -715,8 +722,8 @@ func _update_instruments() -> void:
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
 	ui.metrics(loc, tool, stock, cue)
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
-	_update_aim()
-	outposts.show_preview(_plan(_target()) if slot >= 2 and slot != 6 else {})
+	_update_aim(plan)
+	outposts.show_preview(plan)
 
 func _ore_color(ore: String, body: int) -> Color:
 	var index := Body.MATERIALS.find(ore)
@@ -741,7 +748,7 @@ func _cut_in(duration: float) -> void:
 	t.tween_property(fader,"modulate:a",0.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 ## Tells the reticle what the next click does, so the player never clicks blind.
-func _update_aim() -> void:
+func _update_aim(plan: Dictionary = {}) -> void:
 	if pilot.mode == "shuttle":
 		ui.aim("none")
 		return
@@ -752,7 +759,7 @@ func _update_aim() -> void:
 		if names.has(kind):
 			ui.aim("use", names[kind])
 		elif slot >= 2 and slot != 6:
-			ui.aim("build" if not _plan(_target()).is_empty() else "none")
+			ui.aim("build" if not plan.is_empty() else "none")
 		else:
 			ui.aim("none")
 		return
@@ -761,7 +768,7 @@ func _update_aim() -> void:
 		ui.aim("none")
 		return
 	if slot >= 2 and slot != 6:
-		ui.aim("build" if not _plan(hit).is_empty() else "none")
+		ui.aim("build" if not plan.is_empty() else "none")
 		return
 	if not hit.collider.has_meta("solar_body"):
 		var kit := str(hit.collider.get_meta("kit",""))
@@ -912,7 +919,9 @@ func _fractured_count() -> int:
 	return count
 
 func snapshot() -> Dictionary:
-	return {"version":2, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(), "structures":outposts.serialize(), "extractors":extractors.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot":slot}
+	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
+		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
+		"cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
 
 func _load_state(data: Dictionary) -> void:
 	world.restore(data.world)
@@ -927,6 +936,7 @@ func _load_state(data: Dictionary) -> void:
 	outposts.restore(data.get("structures", []))
 	economy.restore(data.economy)
 	extractors.restore(data.get("extractors",[]))
+	outposts.network.restore(data.get("freight",{}))
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	economy.vehicle_access = pilot.mode == "hovercraft"
@@ -941,7 +951,34 @@ func _load_state(data: Dictionary) -> void:
 	for i in mini(world.body_count(),cores.size()):
 		core_seen[i] = bool(cores[i])
 	survey_on = bool(data.get("survey",true))
-	slot = 0 if pilot.mode == "hovercraft" else clampi(int(data.get("slot",0)),0,SLOTS.size()-1)
+	if data.has("slot_kind"):
+		slot = maxi(0,SLOTS.find(data.slot_kind))
+	else:
+		# The former pipe slot followed the belt. Older later slots shift down by one.
+		var old_slot := int(data.get("slot",0))
+		slot = clampi(old_slot - int(old_slot > SLOTS.find("belt")), 0, SLOTS.size()-1)
+	if pilot.mode == "hovercraft": slot = 0
+
+func _conveyor_trial() -> void:
+	var data: Dictionary = preload("res://solar/industry/conveyor_trial.gd").expedition()
+	var id := ""
+	if use_saves:
+		id = library.create("Vesper conveyor trial", data)
+		if id.is_empty() or not library.select(id):
+			_notice("Could not open the conveyor trial. Check available save storage.")
+			return
+	_load_state(data)
+	expedition_id = id
+	play_seconds = 0.0
+	autosave_left = 12.0
+	has_save = use_saves
+	fresh_system = false
+	station_introduction = false
+	turns = 0
+	strike_left = 0.0
+	latched = false
+	_play()
+	_notice("Follow a rock from the bore to the stockpile. Right-click the stockpile to collect it.")
 
 func _new_expedition() -> void:
 	var previous := snapshot()
@@ -955,6 +992,7 @@ func _new_expedition() -> void:
 	shift = FirstShift.new()
 	shift.hidden = veteran
 	extractors.restore([])
+	outposts.network.restore({})
 	extractors.setup(world,economy)
 	economy.set_world_count(world.body_count())
 	ui.eco = economy

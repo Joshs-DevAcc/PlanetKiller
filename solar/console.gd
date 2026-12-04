@@ -305,7 +305,7 @@ func title(has_save: bool, expedition_name := "") -> void:
 	if supports_quit():
 		_cmd(other,"Exit game","quit","",false,true)
 	var chart := _panel(self,false,12)
-	_anchor(chart,Vector4(1,1,1,1),Vector4(-298,-136,-38,-38))
+	_anchor(chart,Vector4(1,1,1,1),Vector4(-306,-178,-38,-38))
 	chart.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var layout := _row(chart,10)
 	_glyph(layout,"globe",48,MINT,-.48)
@@ -313,6 +313,8 @@ func title(has_save: bool, expedition_name := "") -> void:
 	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_readout(state,"%d WORLDS IN SYSTEM" % world.body_count(),12)
 	_cmd(state,"Star chart","chart","",false,true)
+	var trial := _cmd(state,"New conveyor trial","conveyor_trial","",false,true)
+	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
 	_toasts()
 
 func station_home() -> void:

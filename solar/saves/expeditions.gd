@@ -55,7 +55,7 @@ func _meta(id: String) -> Dictionary:
 	return {}
 
 static func valid(data: Variant) -> bool:
-	return data is Dictionary and data.get("version") in [1,2] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary
+	return data is Dictionary and data.get("version") in [1,2,3] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary and data.get("freight",{}) is Dictionary
 
 func _preview(data: Dictionary, seconds: float, stamp: int) -> Dictionary:
 	var pilot: Dictionary = data.pilot

@@ -43,6 +43,7 @@ func _ready() -> void:
 	network.standby = standby
 	network.busy = warning
 	var freight_display := preload("res://solar/industry/freight_display.gd").new()
+	freight_display.name = "FreightLoads"
 	freight_display.network = network
 	add_child(freight_display)
 	preview = MeshInstance3D.new()
