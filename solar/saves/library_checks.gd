@@ -22,6 +22,14 @@ static func run(game,check: Callable) -> void:
 		library.save(id,snapshot,3720)
 		var row: Dictionary = library.list_slots(false)[0]
 		check.call(row.seconds == 3720 and row.level == game.economy.level and row.location == "Orbital station" and row.played > 0 and row.has("skills"),"save previews show location, playtime, research and last played")
+		library.save(id,snapshot,3700,true)
+		var auto_path := library.root.path_join(id).path_join("autosave")
+		for path in [auto_path,auto_path+".bak"]:
+			var damaged := FileAccess.open(path,FileAccess.WRITE)
+			damaged.store_var({"interrupted":true})
+			damaged.close()
+		var surviving: Dictionary = library.list_slots(false)[0]
+		check.call(not surviving.can_resume and surviving.seconds == 3700 and library.read_state(id,library.points(id)[0].id).data.world == snapshot.world,"a manual checkpoint can recover an expedition after both rolling saves are damaged")
 		library.erase(id)
 		library.open_library()
 		check.call(library.list_slots(false).is_empty(),"deleting a migrated expedition does not resurrect the legacy copy")

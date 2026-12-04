@@ -152,6 +152,9 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(FileAccess.file_exists(primary + ".bak") and not game.library.recovered,"saving after recovery preserves the valid backup")
 	game._title()
 	game._command("checkpoint","")
+	game._resume()
+	game.economy.credits += 91
+	game._title()
 	game._command("restart","")
 	var second: String = game.expedition_id
 	check.call(second != id and game.library.list_slots(false).size() == 2,"starting another expedition keeps the original active")
@@ -167,6 +170,11 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._command("library_select",id)
 	game._command("load_point",game.library.points(id)[0].id)
 	check.call(game.expedition_id == id and game.world.serialize() == state.world and game.economy.credits == state.economy.credits,"loading an older expedition's checkpoint restores its terrain and ledger")
+	var newer_balance := 0
+	for saved_point in game.library.points(id):
+		if saved_point.get("label","") == "Before checkpoint restore":
+			newer_balance = int(game.library.read_state(id,saved_point.id).data.economy.credits)
+	check.call(newer_balance == state.economy.credits+91,"restoring a checkpoint preserves the newer autosave as an independently loadable point")
 	game._command("library","")
 	game._command("library_select",second)
 	var delete_button: Button = null

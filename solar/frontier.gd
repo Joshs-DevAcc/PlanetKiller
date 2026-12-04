@@ -60,8 +60,14 @@ var autosave_left := 12.0
 var strike_left := 0.0
 var latched := false
 var fader: ColorRect
+var manages_window_quit := false
+var previous_quit_policy := true
 
 func _ready() -> void:
+	if get_parent() == get_tree().root and Console.supports_quit():
+		manages_window_quit = true
+		previous_quit_policy = get_tree().auto_accept_quit
+		get_tree().auto_accept_quit = false
 	var saved := {}
 	if use_saves:
 		library.legacy = save_path
@@ -70,6 +76,13 @@ func _ready() -> void:
 		library.open_library()
 		expedition_id = library.most_recent()
 		var loaded := library.read_state(expedition_id)
+		if loaded.is_empty() and not expedition_id.is_empty():
+			for row in library.list_slots(false):
+				if row.id == expedition_id or not row.can_resume: continue
+				loaded = library.read_state(row.id)
+				if not loaded.is_empty():
+					expedition_id = row.id
+					break
 		if not loaded.is_empty():
 			saved = loaded.data
 			play_seconds = loaded.preview.seconds
@@ -973,9 +986,14 @@ func _show_library() -> void:
 	SaveBrowser.show(ui,library,library_archived,library_selected,expedition_id)
 
 func _switch_state(id: String, point := "") -> bool:
+	var previous := library.read_state(id) if not point.is_empty() else {}
 	var loaded := library.read_state(id,point)
-	if loaded.is_empty() or not library.select(id):
+	if loaded.is_empty():
 		return false
+	if not previous.is_empty() and previous.data != loaded.data:
+		if not library.save(id,previous.data,previous.preview.seconds,true,"Before checkpoint restore"):
+			return false
+	if not library.select(id): return false
 	_load_state(loaded.data)
 	expedition_id = id
 	play_seconds = loaded.preview.seconds
@@ -1005,8 +1023,14 @@ func _save() -> bool:
 	return true
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_PAUSED] and started:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and manages_window_quit:
+		if _save(): get_tree().quit()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and started:
 		_save()
+
+func _exit_tree() -> void:
+	if manages_window_quit:
+		get_tree().auto_accept_quit = previous_quit_policy
 
 func _shift_place() -> String:
 	if pilot.at_station():

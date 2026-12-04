@@ -126,8 +126,14 @@ func list_slots(archived: bool) -> Array:
 		var path := _path(id).path_join("autosave")
 		var preview := _record(path)
 		if not _valid_preview(preview): preview = _record(path + ".bak",false)
-		if not _valid_preview(preview):
-			continue
+		var can_resume := _valid_preview(preview)
+		if not can_resume:
+			var checkpoints := points(id)
+			if checkpoints.is_empty():
+				preview = {"played":int(FileAccess.get_modified_time(_path(id).path_join("details")))}
+			else:
+				preview = checkpoints[0].duplicate()
+		preview.can_resume = can_resume
 		preview.merge(meta,true)
 		preview.id = id
 		rows.append(preview)
@@ -140,10 +146,13 @@ func display_name(id: String) -> String:
 func most_recent() -> String:
 	var id := str(_record(root.path_join("current")).get("id",""))
 	var meta := _meta(id)
-	if not meta.is_empty() and not meta.archived:
-		return id
 	var rows := list_slots(false)
-	return "" if rows.is_empty() else rows[0].id
+	if not meta.is_empty() and not meta.archived:
+		for row in rows:
+			if row.id == id and row.can_resume: return id
+	for row in rows:
+		if row.can_resume: return row.id
+	return ""
 
 func select(id: String) -> bool:
 	var meta := _meta(id)
@@ -187,11 +196,12 @@ func read_state(id: String, point := "") -> Dictionary:
 	if point.is_empty(): _damaged_primaries[id] = true
 	return {}
 
-func save(id: String, data: Dictionary, seconds: float, manual := false) -> bool:
+func save(id: String, data: Dictionary, seconds: float, manual := false, label := "") -> bool:
 	var meta := _meta(id)
 	if meta.is_empty() or meta.archived:
 		return false
 	var preview := _preview(data,seconds,int(Time.get_unix_time_from_system()))
+	if not label.is_empty(): preview.label = label
 	var file := "point-" + _id() if manual else "autosave"
 	var ok := _write(_path(id).path_join(file),preview,data,not _damaged_primaries.has(id) and not manual)
 	if ok and not manual:
@@ -204,6 +214,7 @@ func points(id: String) -> Array:
 	if _meta(id).is_empty():
 		return rows
 	var dir := DirAccess.open(_path(id))
+	if not dir: return rows
 	for file in dir.get_files():
 		if file.begins_with("point-") and _safe(file.trim_prefix("point-")):
 			var meta := _record(_path(id).path_join(file),false)
@@ -222,6 +233,7 @@ func erase(id: String) -> bool:
 	if DirAccess.rename_absolute(_path(id),trash) != OK:
 		return false
 	var dir := DirAccess.open(trash)
+	if not dir: return true
 	for file in dir.get_files():
 		dir.remove(file)
 	dir = null

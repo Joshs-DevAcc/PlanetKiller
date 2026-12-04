@@ -10,6 +10,8 @@ static func date_label(stamp: int, seconds := false) -> String:
 	return Time.get_datetime_string_from_unix_time(stamp,true).left(19 if seconds else 16) + " UTC"
 
 static func details(row: Dictionary) -> String:
+	if not row.has("location"):
+		return "Save preview unavailable"
 	var research := "1 technology" if row.skills == 1 else "%d technologies" % row.skills
 	return "%s   ·   %s played   ·   Level %d   ·   %s" % [row.location,time_label(row.seconds),row.level,research]
 
@@ -41,7 +43,10 @@ static func show(ui, library, archived: bool, id: String, current: String) -> vo
 		ui._txt(card,details(row),16,ui.MUTED,false,true)
 		ui._txt(card,"Last played " + date_label(row.played),14,ui.MUTED)
 		if not archived:
-			ui._cmd(card,"Resume expedition","load_slot",row.id,true,true)
+			if row.can_resume:
+				ui._cmd(card,"Resume expedition","load_slot",row.id,true,true)
+			else:
+				ui._txt(card,"Autosave unavailable. Open Manage to browse manual save points.",15,ui.AMBER,false,true)
 		if row.id == id:
 			var field := LineEdit.new()
 			field.text = row.name
@@ -64,7 +69,9 @@ static func show(ui, library, archived: bool, id: String, current: String) -> vo
 				if points.is_empty():
 					ui._txt(card,"No manual save points yet.",14,ui.MUTED)
 				for point in points:
-					ui._cmd(card,"%s   ·   %s   ·   %s played" % [date_label(point.played,true),point.location,time_label(point.seconds)],"load_point",point.id,false,true)
+					var label := str(point.get("label",""))
+					var caption := "%s   ·   %s   ·   %s played" % [date_label(point.played,true),point.location,time_label(point.seconds)]
+					ui._cmd(card,label + "   ·   " + caption if not label.is_empty() else caption,"load_point",point.id,false,true)
 	ui._toasts()
 
 static func _confirm_delete(ui,row: Dictionary) -> void:
