@@ -11,6 +11,8 @@ Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_
 
 FIELDWORKS INDUSTRY
 -------------------
+
+Fieldworks bores support straight, zigzag and spiral cuts. Saved rigs retain their chosen path and stroke. The Skimrunner keeps its lift aligned to the planet while the pilot aims in any direction.
 Fieldworks is the chosen art direction. Normal new expeditions begin at the station.
 New conveyor trial creates a separate expedition beside a functioning factory on
 Vesper (seed 15731). The bore starts with an empty hopper. Each visible load is

@@ -138,6 +138,13 @@ static func _check_core_controls(tree: SceneTree, pilot, center: Vector3, check:
 	pilot.global_transform = Transform3D(Basis.IDENTITY, center + Vector3.UP * .6)
 	pilot.velocity = Vector3.ZERO
 	pilot._change_mode("hovercraft")
+	pilot._pitch = 0
+	pilot._look_pending = Vector2(0,PI/2.0/pilot.LOOK_SPEED)
+	pilot._apply_mouse()
+	check.call((-pilot.camera.global_basis.z).dot(-pilot.basis.y) > .999,"hovercraft mouse aim reaches directly beneath the hull")
+	pilot._look_pending = Vector2(0,TAU/pilot.LOOK_SPEED)
+	pilot._apply_mouse()
+	check.call(absf(pilot._pitch+PI/2) < .001,"vertical hovercraft orbit completes a full revolution")
 	_key(KEY_CTRL, true)
 	for frame in 41:
 		await tree.physics_frame

@@ -1,11 +1,11 @@
 extends RefCounted
 ## Camera-local motion consumes the rig's existing strike clock and mount.
 const PICK_REST := Vector3(.33,-.245,-.55)
-const PICK_ANGLE := Vector3(-.10,.18,-.10)
+const PICK_ANGLE := Vector3(-.10,-.65,-.10)
 const MACHINE_REST := Vector3(.335,-.218,-.55)
 const MACHINE_ANGLE := Vector3(.065,.23,-.09)
-const CONTACT_POS := Vector3(.24,-.24,-.69)
-const CONTACT_ANGLE := Vector3(-.83,-.03,.15)
+const CONTACT_POS := Vector3(.18,-.16,-.71)
+const CONTACT_ANGLE := Vector3(-.36,-1.48,.12)
 var last_tool := ""
 var last_swing := 10.0
 var equip_age := 1.0
@@ -41,7 +41,8 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		var recoil := impulse*sin(minf(strike_time*39.0,PI*2.0))
 		pos += Vector3(.007,.008,.046)*recoil*weight
 		rot += Vector3(.11,-.026,.046)*recoil*weight
-		pos += Vector3(-.012,.003,-.023)*charge
+		pos += Vector3(-.012,.003,-.075)*maxf(charge,impulse)
+		pos.y += sin(spindle_angle*4.0)*.003*impulse
 		if head:
 			_spindle(head,id,delta,strike_time,charge)
 		if heavy:

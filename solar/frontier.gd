@@ -57,6 +57,7 @@ var zoom := 3.35
 var dragging := false
 var refresh_left := 0.0
 var autosave_left := 12.0
+var fuse_marker: MeshInstance3D
 var strike_left := 0.0
 var latched := false
 var fader: ColorRect
@@ -148,7 +149,13 @@ func _ready() -> void:
 	_remember_routes()
 	_title()
 
+func _cancel_fuse() -> void:
+	if is_instance_valid(fuse_marker):
+		fuse_marker.queue_free()
+	fuse_marker = null
+
 func _title() -> void:
+	_cancel_fuse()
 	if started and not _save():
 		return
 	started = false
@@ -566,7 +573,7 @@ func _primary() -> void:
 		_notice("Aim at nearby ground." if slot < 2 else "Aim at the ground or an existing panel.")
 		return
 	if slot == 6:
-		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position)):
+		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position), turns % 3):
 			_notice("Choose clear rock at least 5 m from another bore, with a bore kit in stock.")
 			return
 		_notice("Bore deployed. Aim a drill intake at its base to start a belt line, or right-click to collect ore.")
@@ -595,14 +602,52 @@ func _primary() -> void:
 			_notice("Cutter recharging. Equip the survey pick in the workshop for an unpowered cut.")
 			strike_left = 0.45
 			return
-		pilot.play_strike(blast)
+		if not blast:
+			pilot.play_strike()
 		var point: Vector3 = hit.position - hit.normal * 0.30
 		var id: int = world.nearest_body(point)
 		if not world.can_land(id):
 			_notice(world.unlock_hint(id))
 			return
+		var mounted: bool = pilot.mode == "hovercraft"
+		var side: Vector3 = pilot.camera.global_basis.x
+		if blast:
+			if is_instance_valid(fuse_marker):
+				return
+			var charge := MeshInstance3D.new()
+			var shell := CylinderMesh.new()
+			shell.top_radius = .095
+			shell.bottom_radius = .095
+			shell.height = .36
+			var paint := StandardMaterial3D.new()
+			paint.albedo_color = Color("#b94728")
+			paint.emission_enabled = true
+			paint.emission = Color("#ff842f")
+			shell.material = paint
+			charge.mesh = shell
+			add_child(charge)
+			charge.quaternion = Quaternion(Vector3.UP,Vector3(hit.normal).normalized())
+			var planted := Vector3(hit.position) + Vector3(hit.normal)*.13
+			charge.global_position = pilot.camera.to_global(Vector3(.19,-.17,-.5))
+			charge.scale = Vector3.ONE*.4
+			var pulse := charge.create_tween()
+			pulse.tween_property(charge,"global_position",planted,.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			pulse.parallel().tween_property(charge,"scale",Vector3.ONE,.08)
+			for flash in 3:
+				pulse.tween_property(paint,"emission_energy_multiplier",3.0,.08)
+				pulse.tween_property(paint,"emission_energy_multiplier",.2,.08)
+			fuse_marker = charge
+			_sound("place")
+			latched = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+			await get_tree().create_timer(.56).timeout
+			if not is_instance_valid(charge) or charge != fuse_marker:
+				return
+			_cancel_fuse()
+			if world.is_fractured(id) or int(economy.items.get("dynamite",0)) <= 0:
+				return
+			pilot.add_shake(.65)
 		var report := {}
-		var removed: Dictionary = ExcavationHead.excavate(world, economy, id, hit.position, hit.normal, pilot.camera.global_basis.x, blast, pilot.mode == "hovercraft", report)
+		var removed: Dictionary = ExcavationHead.excavate(world, economy, id, hit.position, hit.normal, side, blast, mounted, report)
 		if removed.is_empty():
 			return
 		if blast:
@@ -699,7 +744,7 @@ func _update_instruments() -> void:
 	elif slot >= 2 and slot != 6:
 		cue = str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
 	elif slot == 6:
-		cue = "Left click to place a bore   ·   Right click to collect"
+		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[turns % 3]
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   B for construction kits"
 	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
@@ -787,6 +832,16 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		ui.aim("vehicle" if pilot.mode == "hovercraft" else "rock")
 
 func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body := 0) -> void:
+	if blast:
+		var flash := OmniLight3D.new()
+		flash.light_color = Color("#ffbd79")
+		flash.light_energy = 4.0
+		flash.omni_range = 7.0
+		add_child(flash)
+		flash.global_position = point + normal*.35
+		var decay := flash.create_tween()
+		decay.tween_property(flash,"light_energy",0.0,.14)
+		decay.tween_callback(flash.queue_free)
 	# Chips take the colour of what was actually cut, with ore picked out first.
 	var tint := Color("#ffc172") if blast else _ore_color("stone", body)
 	var best := 0
@@ -794,8 +849,7 @@ func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body :
 		if ore != "stone" and int(removed[ore]) > best:
 			best = int(removed[ore])
 			tint = _ore_color(ore, body)
-	if not blast or best > 0:
-		_dust(point, normal, _ore_color("stone", body), 1.6 if blast else 1.0)
+	_dust(point, normal, _ore_color("stone", body), 1.6 if blast else 1.0)
 	var particles := CPUParticles3D.new()
 	particles.one_shot = true
 	particles.amount = 44 if blast else 14
@@ -924,6 +978,7 @@ func snapshot() -> Dictionary:
 		"cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
 
 func _load_state(data: Dictionary) -> void:
+	_cancel_fuse()
 	world.restore(data.world)
 	if int(data.get("version",1)) == 1:
 		var visited: Dictionary = data.economy.get("landings",{})

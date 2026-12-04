@@ -500,7 +500,7 @@ func _apply_mouse() -> void:
 	_look_pending = Vector2.ZERO
 	_turn = lerpf(_turn, clampf(motion.x*.02,-1.0,1.0), .35)
 	if mode == "hovercraft":
-		_pitch = clampf(_pitch-motion.y*LOOK_SPEED,-1.05,.45)
+		_pitch = wrapf(_pitch-motion.y*LOOK_SPEED,-PI,PI)
 		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)).orthonormalized()
 	elif mode == "shuttle":
 		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)*Basis(Vector3.RIGHT,-motion.y*LOOK_SPEED)).orthonormalized()
@@ -764,6 +764,8 @@ func _update_camera(delta: float) -> void:
 	if mode != "foot":
 		var full := Vector3(0,1.85,3.65) if mode == "hovercraft" else Vector3(0,1.7,5.8)
 		var pivot := Vector3(0,.55,0)
+		if mode == "hovercraft":
+			full = pivot + Basis(Vector3.RIGHT,_pitch) * Vector3(0,.45,3.65)
 		var hit := _ray(to_global(pivot),to_global(full))
 		var wanted := full
 		if not hit.is_empty():
@@ -847,7 +849,7 @@ func restore(data: Dictionary) -> void:
 		if incoming.is_finite():
 			velocity = incoming.limit_length(250.0)
 	fuel = clampf(float(data.get("fuel",100)),0,100)
-	_pitch = clampf(float(data.get("pitch",-.18)),-1.53,1.53)
+	_pitch = wrapf(float(data.get("pitch",-.18)),-PI,PI) if saved_mode == "hovercraft" else clampf(float(data.get("pitch",-.18)),-1.53,1.53)
 	body_id = int(_system.call("nearest_body",global_position))
 	if _on_station:
 		body_id = 0

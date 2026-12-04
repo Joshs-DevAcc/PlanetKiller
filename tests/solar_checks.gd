@@ -83,6 +83,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game.slot = 1
 	game.strike_left = 0.0
 	game._primary()
+	check.call(system.progress(0) == cleared_before and is_instance_valid(game.fuse_marker),"a planted charge is visible before it excavates")
+	await tree.create_timer(.65).timeout
 	check.call(system.progress(0) > cleared_before and int(game.economy.items.get("dynamite",0)) == charges_before - 1,"a flux charge removes real ground and spends one charge")
 	game.slot = 0
 	pilot.land_at(0)

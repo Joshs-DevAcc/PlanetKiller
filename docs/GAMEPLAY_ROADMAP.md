@@ -2,6 +2,8 @@
 
 ## Fieldworks industry playtest
 
+Equip a bore with **7**, then press **R** before placing it to cycle **Straight**, **Zigzag** and **Spiral**. A straight bore reaches depth fastest. The other two descend more slowly to expose more of each layer while the intake stays connected at the surface.
+
 Fieldworks is the selected art direction. **New conveyor trial** starts a separate expedition with a working line on Vesper. Watch one load from the bore to the bin, test a right-hand bend, load hand-mined ore at the intake, then open a stockpile while a delivery is approaching. Check whether a new player can explain the difference between faster bearings and a higher dispatch rate. The two original art editions remain available in the [Visual Lab](visual-lab/PLAYTEST.md).
 
 ## Solar Frontier expedition
