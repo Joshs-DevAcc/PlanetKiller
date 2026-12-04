@@ -20,7 +20,9 @@ The image below combines the Fieldworks tool and motion with the original HUD an
 
 ## Factory floor
 
-The survey pick rolls its tapered end into the face. Powered drills press along the spindle axis. Flux charges travel from the hand to the rock, pulse through a short fuse and illuminate the chips and dust at detonation.
+The pick’s tapered end reaches the reticle as the rock breaks. The grip stays below the cutting head through recovery. Powered drills feed along the spindle axis. The held and planted flux charge share a red casing and dark clamps. Its amber indicator pulses during the short fuse, then the flash lights the chips and dust.
+
+[Watch the pick, auger, charge and downward Skimrunner cut in game](fieldworks-industry/mining-playtest.mp4)
 
 The copper outriggers and moving chuck identify the bore even when the hopper is empty. Chevron treads and an open-sided bend show where ore is headed. Each visible stone follows its actual shipment position. The receipt and stockpile fill follow deliveries. Installation lights distinguish movement, standby and a blocked line. The green placement outline joins the two sockets before the player spends a kit.
 

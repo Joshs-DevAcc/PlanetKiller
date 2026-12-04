@@ -6,6 +6,8 @@ Equip a bore with **7**, then press **R** before placing it to cycle **Straight*
 
 Fieldworks is the selected art direction. **New conveyor trial** starts a separate expedition with a working line on Vesper. Watch one load from the bore to the bin, test a right-hand bend, load hand-mined ore at the intake, then open a stockpile while a delivery is approaching. Check whether a new player can explain the difference between faster bearings and a higher dispatch rate. The two original art editions remain available in the [Visual Lab](visual-lab/PLAYTEST.md).
 
+On the Vesper trial’s starting patch, using the same bore, intake and belt line, the straight route delivered 56 mineral units, zigzag delivered 123 and spiral delivered 140. The stockpile held 96. Collecting its contents allowed the wider routes to finish delivery. These figures are specific to this patch and seed.
+
 ## Solar Frontier expedition
 
 The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route through the nine worlds to Ilyra. Each fresh save generates a different layout and geology.

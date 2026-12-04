@@ -13,6 +13,7 @@ FIELDWORKS INDUSTRY
 -------------------
 
 Fieldworks bores support straight, zigzag and spiral cuts. Saved rigs retain their chosen path and stroke. The Skimrunner keeps its lift aligned to the planet while the pilot aims in any direction.
+The pick samples the rock under the reticle at contact. On a steep downward hovercraft aim, the hull fades so the pilot can see the cutter target.
 Fieldworks is the chosen art direction. Normal new expeditions begin at the station.
 New conveyor trial creates a separate expedition beside a functioning factory on
 Vesper (seed 15731). The bore starts with an empty hopper. Each visible load is
