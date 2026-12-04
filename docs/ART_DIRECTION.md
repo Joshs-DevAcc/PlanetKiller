@@ -28,6 +28,8 @@ The copper outriggers and moving chuck identify the bore even when the hopper is
 
 The amber boom follows the cutting head above each open-pit bench. A vertical cable lowers the teeth onto the rock and short bursts of chips mark actual ore removal. The belt ghost marks coupled ends with amber rings. A bore preview shows the housing and the perimeter of a planned open pit.
 
+[Two-ended belt preview on Vesper](fieldworks-industry/bridge-preview.png)
+
 [Watch the Vesper pit open, including a pass at normal cutter speed](fieldworks-industry/open-pit-sweep.mp4)
 
 ![The working bore, conveyor bend and stockpile on Vesper](fieldworks-industry/conveyor-trial.png)

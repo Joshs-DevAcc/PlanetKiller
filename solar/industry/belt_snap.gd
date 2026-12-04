@@ -187,13 +187,12 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 		if lift < -MAX_SINK or lift > MAX_LIFT: return {}
 		lift = maxf(lift, 0.0)
 	var host_name := "Bore discharge" if bore else Plans.label(anchor.get_meta("kit"))
-	var hint := "%s to %s" % [host_name,Plans.label(kind)] if downstream else "%s to %s" % [Plans.label(kind),host_name]
+	var shape := Plans.label(kind)
 	if kind == "belt":
-		var shape := "Right bend" if bend > 0 else ("Left bend" if bend < 0 else "Straight belt")
-		hint += " · %s · R to change" % shape
-	if lift >= LEG_MIN: hint += " · on %.1f m legs" % lift
+		shape = "Right bend" if bend > 0 else ("Left bend" if bend < 0 else "Straight belt")
+	var chain := PackedStringArray([host_name,shape] if downstream else [shape,host_name])
 	var plan := {"kind":kind,"pose":pose,"body":body_id,"parent":parent_id,"anchored":on_ground and lift < LEG_MIN,
-		"port_version":1,"bend":bend,"snap_hint":hint,"joined_socket":socket}
+		"port_version":1,"bend":bend,"joined_socket":socket}
 	if kind == "belt":
 		var free_side: int = Ports.sides(kind,downstream,bend)[0]
 		var far := Ports.socket(pose,free_side)
@@ -206,10 +205,15 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 				var facing: Vector3 = other.global_basis*Ports.DIRECTIONS[port]
 				if facing.dot(pose.basis*Ports.DIRECTIONS[free_side]) > -.73: continue
 				plan.far_socket = mate
-				plan.snap_hint += " · Joins "+Plans.label(remote)
+				if downstream: chain.append(Plans.label(remote))
+				else: chain.insert(0,Plans.label(remote))
 				break
 			if plan.has("far_socket"): break
-	if lift >= LEG_MIN: plan.lift = snappedf(lift, 0.01)
+	plan.snap_hint = " → ".join(chain)
+	if kind == "belt": plan.snap_hint += " · R to change"
+	if lift >= LEG_MIN:
+		plan.lift = snappedf(lift,.01)
+		plan.snap_hint += " · %.1f m legs" % lift
 	return plan
 
 # Tilt a too-steep grade back to the steepest the fitting accepts, keeping its
