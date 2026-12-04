@@ -123,8 +123,10 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 		grid = base.basis
 		axes = grid.rotated(grid.y,turns*PI/2)
 		if kind in Plans.WALLS: axes = grid.rotated(grid.y,(turns%2)*PI)
-	elif hit.normal.dot(normal) < .4:
+	elif hit.normal.dot(normal) < (.12 if kind in Plans.LINKS else .4):
 		return {}
+	elif kind in Plans.LINKS and deck_up.is_zero_approx():
+		axes = _align_to_neighbours(point, normal, direction.normalized(), turns, axes)
 	var home := world.nearest_body(point) as int if deck_up.is_zero_approx() else -1
 	var body_id: int = footing.get_meta("home_body",home) if is_instance_valid(footing) else home
 	for piece in pieces:
@@ -150,6 +152,30 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 		if not BeltSnap.footprint_free(pieces, kind, pose, body_id, parent_id): return {}
 		plan.port_version = 1
 	return plan
+
+# A free-standing fitting near other fittings joins their grid. Its heading
+# turns to the closest of their four sides, then R still rotates it.
+func _align_to_neighbours(point: Vector3, normal: Vector3, heading: Vector3, turns: int, fallback: Basis) -> Basis:
+	var nearest: StaticBody3D = null
+	var best := 36.0
+	for piece in pieces:
+		if piece.get_meta("kit") not in Plans.LINKS: continue
+		var gap := piece.global_position.distance_squared_to(point)
+		if gap < best:
+			best = gap
+			nearest = piece
+	if nearest == null: return fallback
+	var forward := (-nearest.global_basis.z).slide(normal)
+	if forward.length_squared() < 0.01: return fallback
+	forward = forward.normalized()
+	var best_dot := -2.0
+	var chosen := forward
+	for quarter in 4:
+		var candidate := forward.rotated(normal, quarter*PI/2)
+		if candidate.dot(heading) > best_dot:
+			best_dot = candidate.dot(heading)
+			chosen = candidate
+	return Basis.looking_at(chosen, normal).rotated(normal, turns*PI/2)
 
 func show_preview(plan: Dictionary) -> void:
 	var belt: bool = not plan.is_empty() and plan.get("kind", "") in Plans.LINKS
@@ -192,6 +218,10 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	pieces.append(body)
 	if Plans.RECIPES.has(kind):
 		Fittings.install(self,body,kind)
+		var lift := float(plan.get("lift", 0.0))
+		if kind in Plans.LINKS and lift >= BeltSnap.LEG_MIN and lift <= BeltSnap.MAX_LIFT:
+			body.set_meta("lift", lift)
+			_trestle(body, kind, lift)
 	elif kind == "floor":
 		_box(body, Vector3(BAY, 0.18, BAY), Vector3.UP * 0.09, steel)
 		for side in [-1, 1]:
@@ -225,6 +255,20 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 				if opened:
 					_swing_door(1.0, leaf)
 	return body
+
+# Fittings that bridge a dip or a slope stand on braced legs down to the ground.
+func _trestle(body: StaticBody3D, kind: String, lift: float) -> void:
+	var size := Fittings.dimensions(kind)
+	var half_x := minf(size.x*0.5 - 0.12, 1.2)
+	var ends := [-0.85, 0.85] if lift > 1.6 or size.x > 2.0 else [0.0]
+	for end: float in ends:
+		for side in [-1.0, 1.0]:
+			var foot := Vector3(side*half_x, -lift*0.5, end)
+			_box(body, Vector3(0.12, lift, 0.12), foot, trim, false)
+			_box(body, Vector3(0.30, 0.06, 0.30), Vector3(side*half_x, -lift+0.03, end), steel, false)
+		if lift > 0.9:
+			var brace := _box(body, Vector3(half_x*2.0, 0.07, 0.07), Vector3(0, -lift*0.55, end), signal_paint, false)
+			brace.rotation.z = atan2(lift*0.5, half_x*2.0)
 
 func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material, solid := true) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
@@ -332,7 +376,7 @@ func serialize() -> Array:
 	for p in pieces:
 		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
 			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
-		for key in ["freight","deposited","filter","port_version","bend"]:
+		for key in ["freight","deposited","filter","port_version","bend","lift"]:
 			if p.has_meta(key):
 				var value: Variant = p.get_meta(key)
 				record[key] = value.duplicate() if value is Dictionary else value

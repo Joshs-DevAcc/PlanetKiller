@@ -121,6 +121,106 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(rigs.serialize().is_empty() and rigs.interact(obstacle).is_empty(), "fracturing a planet retires its rigs and other objects cannot transfer ore")
 	view.queue_free()
 	await tree.process_frame
+	await _open_pit(tree, check)
+
+# Open-pit bores dig a wide terraced pit with a ramp instead of a thin shaft.
+static func _open_pit(tree: SceneTree, check: Callable) -> void:
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	tree.root.add_child(view)
+	var world := System.new()
+	view.add_child(world)
+	var state := Economy.new()
+	var rigs := Bores.new()
+	view.add_child(rigs)
+	rigs.setup(world, state)
+	rigs.set_active(false)
+	for n in 3:
+		await tree.physics_frame
+	check.call(Bores.route_for(0) == Bores.PIT and Bores.ROUTES[Bores.PIT] == "Open pit", "a newly selected bore starts on the open-pit path")
+	var surface := Vector3.ZERO
+	for direction: Vector3 in [Vector3.UP, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK, Vector3.DOWN]:
+		var point: Vector3 = world.surface_point(0, direction)
+		var hit := rigs._ray(point + direction*0.9, point - direction*0.8)
+		if not hit.is_empty() and hit.normal.dot(direction) > 0.7:
+			surface = point
+			break
+	state.items["extractor"] = 2
+	var placed := rigs.deploy(surface, 0, Bores.PIT)
+	check.call(placed, "an open-pit bore deploys on level rock")
+	if not placed:
+		view.queue_free()
+		return
+	var site: Dictionary = rigs._sites[0]
+	var center: Vector3 = world.center_of(0)
+	var cells: PackedVector3Array = rigs._pit_cells(site)
+	var middle: Vector3 = rigs._pit_center(site) - center
+	var widest := 0.0
+	var deepest := 0.0
+	var nearest_rig := INF
+	for cell in cells:
+		widest = maxf(widest, (cell - middle).slide(middle.normalized()).length())
+		deepest = maxf(deepest, (site.pos - center).length() - cell.length())
+		nearest_rig = minf(nearest_rig, cell.distance_to(site.pos - center))
+	check.call(widest > 7.0 and deepest > 6.0 and cells.size() > 900,
+		"the planned pit is about %d m wide and %d m deep with %d samples" % [roundi(widest*2.0), roundi(deepest), cells.size()])
+	check.call(nearest_rig > 1.6, "the pit leaves the rig's outriggers on solid ground")
+	check.call(not rigs.deploy(world.surface_point(0, rigs._pit_center(site).normalized()), 0, Bores.PIT) and state.items.extractor == 1,
+		"a second rig cannot stand inside an open pit")
+	# A crate standing in the pit holds back the samples around it until it moves.
+	var guarded := -1
+	for i in range(200, cells.size()):
+		if world.bodies[0].solid_at(cells[i]):
+			guarded = i
+			break
+	var crate := StaticBody3D.new()
+	var crate_shape := CollisionShape3D.new()
+	crate_shape.shape = BoxShape3D.new()
+	crate_shape.shape.size = Vector3.ONE * 0.5
+	crate.add_child(crate_shape)
+	view.add_child(crate)
+	crate.global_position = center + cells[guarded]
+	for n in 3:
+		await tree.physics_frame
+	var start: int = world.bodies[0].remaining
+	rigs.set_active(true)
+	var mined := 0
+	var resumed := false
+	var held := false
+	for n in 700:
+		if is_instance_valid(crate) and rigs._sites[0].step > guarded + 400:
+			held = world.bodies[0].solid_at(cells[guarded]) and rigs._sites[0].deferred >= 0
+			crate.queue_free()
+			for f in 3:
+				await tree.physics_frame
+		rigs._physics_process(4.0)
+		var info: Dictionary = rigs.serialize()[0]
+		mined += _sum(info.hopper)
+		if not info.hopper.is_empty():
+			rigs.interact(site.rig)
+			state.perform("market","sell_all")
+			if not rigs.serialize()[0].hopper.is_empty():
+				state.cargo.clear()
+				rigs._sites[0].hopper.clear()
+		if n == 40 and not resumed:
+			var saved := rigs.serialize()
+			rigs.restore(saved)
+			site = rigs._sites[0]
+			resumed = rigs.serialize() == saved and rigs._pit_cells(site) == cells
+		if not info.stop.is_empty() and info.stop != Bores.PIT_BLOCKED:
+			break
+	var final: Dictionary = rigs.serialize()[0]
+	check.call(held, "a structure in the pit keeps the samples around it in place")
+	check.call(resumed, "a reloaded pit resumes at its saved step with the same plan")
+	check.call(final.stop == "Open pit complete" and start - world.bodies[0].remaining == mined,
+		"the pit runs to completion and every removed sample reaches the hopper (%s, %d units)" % [final.stop, mined])
+	check.call(mined > 400, "an open pit yields far more than a single shaft (%d units)" % mined)
+	var standing := 0
+	for cell in cells:
+		if world.bodies[0].solid_at(cell): standing += 1
+	check.call(standing == 0, "nothing planned is left standing in a finished pit, including where a structure stood")
+	view.queue_free()
+	await tree.process_frame
 
 static func _sum(data: Dictionary) -> int:
 	var result := 0

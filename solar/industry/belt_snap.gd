@@ -2,9 +2,17 @@ extends RefCounted
 const Ports = preload("res://solar/industry/belt_ports.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
-const SNAP_RADIUS := 1.25
+const SNAP_RADIUS := 1.9
 const TILE := Ports.HALF_TILE * 2
 const MAX_GRADE_COS := 0.79
+# Steeper ground is followed at this limit (about 44 degrees) instead of being
+# refused. The fitting stands on trestle legs where the slope falls away.
+const CLAMP_GRADE_COS := 0.72
+# A fitting may span a dip or a pit edge on legs up to this height.
+const MAX_LIFT := 8.0
+const LEG_MIN := 0.22
+# Ground may rise this far into the base of a fitting before it is refused.
+const MAX_SINK := 0.45
 
 # Return null for ordinary free placement. An empty Dictionary means the player
 # aimed at a socket but its footprint, orientation or foundation is unsuitable.
@@ -37,8 +45,10 @@ static func layout(builder, kind: String, hit: Dictionary, center: Vector3, turn
 				var along: Vector3 = pose.basis * Ports.DIRECTIONS[side]
 				var end := Ports.socket(pose, side)
 				var ground_end := end - pose.basis.y * Ports.DECK_HEIGHT
-				var separation := aim.distance_squared_to(ground_end + along*Ports.HALF_TILE)
-				var score := minf(aim.distance_squared_to(ground_end), separation)
+				# Compare in the socket's own deck plane. Aiming at uneven ground
+				# below or above an elevated socket still finds it.
+				var up_axis := pose.basis.y
+				var score := minf(_plane_distance(aim, ground_end, up_axis), _plane_distance(aim, ground_end + along*Ports.HALF_TILE, up_axis))
 				if not direct and score > SNAP_RADIUS*SNAP_RADIUS: continue
 				# At the center of a machine, extend an output before an input.
 				if not output: score += 0.035
@@ -49,6 +59,11 @@ static func layout(builder, kind: String, hit: Dictionary, center: Vector3, turn
 	if best.is_empty(): return {} if direct else null
 	if _occupied(builder.pieces, best.anchor, best.side): return {}
 	return _join(builder, kind, best.anchor, best.output, best.along, best.end, body_id, center, deck_up, turns, false)
+
+static func _plane_distance(a: Vector3, b: Vector3, up: Vector3) -> float:
+	var delta := a - b
+	var rise := delta.dot(up)
+	return (delta - up*rise).length_squared() + 0.12*rise*rise
 
 static func _occupied(pieces: Array, host: StaticBody3D, side: int) -> bool:
 	var location := host.global_position
@@ -62,21 +77,31 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 	var guess := socket + direction*Ports.HALF_TILE - anchor.global_basis.y*Ports.DECK_HEIGHT
 	var radial := guess.direction_to(center) * -1.0 if body_id >= 0 else deck_up
 	var query := PhysicsRayQueryParameters3D.create(guess + radial*2.0, guess - radial*2.8, 1, [anchor.get_rid()])
-	var floor_hit: Dictionary = builder.get_world_3d().direct_space_state.intersect_ray(query)
-	if floor_hit.is_empty(): return {}
-	var floor_body := floor_hit.collider as StaticBody3D
-	if not floor_body: return {}
+	var space: PhysicsDirectSpaceState3D = builder.get_world_3d().direct_space_state
+	var floor_hit: Dictionary = space.intersect_ray(query)
+	var floor_body: StaticBody3D = null
+	if not floor_hit.is_empty(): floor_body = floor_hit.collider as StaticBody3D
 	var parent_id := 0
-	var on_ground: bool = floor_body.get_meta("solar_body", -2) == body_id
-	if floor_body.get_meta("kit", "") in Plans.PANELS and floor_body.get_meta("home_body") == body_id:
+	var on_ground := false
+	var suspended := false
+	if floor_body and floor_body.get_meta("kit", "") in Plans.PANELS and floor_body.get_meta("home_body") == body_id:
 		parent_id = floor_body.get_meta("site")
 		radial = floor_body.global_basis.y
-	elif not (on_ground or (body_id < 0 and floor_body.has_meta("station_deck"))):
+	elif floor_body and floor_body.get_meta("solar_body", -2) == body_id and floor_hit.normal.dot(radial) >= 0.2:
+		on_ground = true
+	elif floor_body and body_id < 0 and floor_body.has_meta("station_deck"):
+		pass
+	elif body_id >= 0:
+		# No usable ground right under the next bay (a dip, a pit edge, an
+		# overhang or a cliff face). Continue level from the socket on legs.
+		suspended = true
+	else:
 		return {}
-	if floor_hit.normal.dot(radial) < 0.45: return {}
 	# Pivot the new fitting about the shared edge. The two ends coincide even on
 	# a curved planet or when the next segment rises onto a raised floor.
-	var along: Vector3 = socket.direction_to(floor_hit.position + radial*Ports.DECK_HEIGHT)
+	var along: Vector3 = direction.slide(radial).normalized()
+	if not suspended:
+		along = socket.direction_to(floor_hit.position + radial*Ports.DECK_HEIGHT)
 	if on_ground:
 		# Sample the far end too. A single height sample at the midpoint can
 		# amplify little ridges into an alternating uphill/downhill line.
@@ -84,14 +109,17 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 		var far_up := (far-center).normalized()
 		query.from = far + far_up*2.0
 		query.to = far - far_up*2.8
-		var far_hit: Dictionary = builder.get_world_3d().direct_space_state.intersect_ray(query)
+		var far_hit: Dictionary = space.intersect_ray(query)
 		if not far_hit.is_empty() and far_hit.collider.get_meta("solar_body", -2) == body_id:
 			var grade: Vector3 = socket.direction_to(far_hit.position + far_up*Ports.DECK_HEIGHT)
 			var middle: Vector3 = socket + grade*Ports.HALF_TILE - radial.slide(grade).normalized()*Ports.DECK_HEIGHT
 			var clearance: float = (middle-floor_hit.position).dot(radial)
 			if clearance >= -0.12 and clearance <= .48:
 				along = grade
-	if along.dot(direction) < MAX_GRADE_COS: return {}
+	if along.dot(direction) < MAX_GRADE_COS:
+		if not (on_ground or suspended): return {}
+		along = _clamp_grade(along, direction, radial)
+		if along.is_zero_approx(): return {}
 	var up := radial.slide(along).normalized()
 	if up.is_zero_approx(): return {}
 	var bend := 0
@@ -105,12 +133,40 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 	var side: int = choices[posmod(turns, choices.size())]
 	var pose := _joined_pose(along, up, socket, side)
 	if not footprint_free(builder.pieces, kind, pose, body_id, parent_id, bend, anchor): return {}
+	var lift := 0.0
+	if on_ground or suspended:
+		lift = ground_gap(space, pose, body_id, [anchor.get_rid()])
+		if lift < -MAX_SINK or lift > MAX_LIFT: return {}
+		lift = maxf(lift, 0.0)
 	var hint := "Snapped to bore discharge" if bore else "Ports connected"
 	if kind == "belt":
 		var shape := "Right bend" if bend > 0 else ("Left bend" if bend < 0 else "Straight belt")
 		hint = "%s · R to change" % shape
-	return {"kind":kind,"pose":pose,"body":body_id,"parent":parent_id,"anchored":on_ground,
+	if lift >= LEG_MIN: hint += " · on %.1f m legs" % lift
+	var plan := {"kind":kind,"pose":pose,"body":body_id,"parent":parent_id,"anchored":on_ground and lift < LEG_MIN,
 		"port_version":1,"bend":bend,"snap_hint":hint}
+	if lift >= LEG_MIN: plan.lift = snappedf(lift, 0.01)
+	return plan
+
+# Tilt a too-steep grade back to the steepest the fitting accepts, keeping its
+# uphill or downhill sense.
+static func _clamp_grade(along: Vector3, direction: Vector3, radial: Vector3) -> Vector3:
+	var level := direction.slide(radial).normalized()
+	if level.is_zero_approx(): return Vector3.ZERO
+	var rise := signf(along.dot(radial))
+	var sine := sqrt(maxf(0.0, 1.0 - CLAMP_GRADE_COS*CLAMP_GRADE_COS))
+	var result := (level*CLAMP_GRADE_COS + radial*rise*sine).normalized()
+	# The clamp is measured from local level. Socket direction may already tilt.
+	return result if result.dot(direction) > 0.3 else level
+
+# Height of a fitting's deck base above the ground under its center: negative
+# where the ground rises into it, INF when no ground lies within reach.
+static func ground_gap(space: PhysicsDirectSpaceState3D, pose: Transform3D, body_id: int, exclude: Array[RID] = []) -> float:
+	var up := pose.basis.y
+	var query := PhysicsRayQueryParameters3D.create(pose.origin + up*(MAX_SINK+0.6), pose.origin - up*(MAX_LIFT+0.5), 1, exclude)
+	var hit := space.intersect_ray(query)
+	if hit.is_empty() or hit.collider.get_meta("solar_body", -2) != body_id: return INF
+	return (pose.origin - hit.position).dot(up)
 
 static func _joined_pose(along: Vector3, up: Vector3, socket: Vector3, side: int) -> Transform3D:
 	var forward := (-along).rotated(up, side * PI / 2.0)

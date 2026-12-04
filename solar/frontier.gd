@@ -577,8 +577,8 @@ func _primary(at_contact := false) -> void:
 		_notice("Aim at nearby ground." if slot < 2 else "Aim at the ground or an existing panel.")
 		return
 	if slot == 6:
-		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position), turns % 3):
-			_notice("Choose clear rock at least 5 m from another bore, with a bore kit in stock.")
+		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position), extractors.route_for(turns)):
+			_notice("Choose clear rock at least 5 m from another bore and outside its pit, with a bore kit in stock.")
 			return
 		_notice("Bore deployed. Aim a drill intake at its base to start a belt line, or right-click to collect ore.")
 		_sound("place")
@@ -756,7 +756,10 @@ func _update_instruments() -> void:
 	elif slot >= 2 and slot != 6:
 		cue = str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
 	elif slot == 6:
-		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[turns % 3]
+		var route: int = extractors.route_for(turns)
+		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[route]
+		if route == extractors.PIT:
+			cue = "Open pit bore · %.0f m wide, ramps down behind the rig   ·   R change path   ·   Click to place" % (extractors.pit_width()*2.0)
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   B for construction kits"
 	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):

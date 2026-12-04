@@ -34,7 +34,7 @@ const BASE_STATS := {
 	"jet_force": 17.0, "jet_capacity": 6.5, "jet_recharge": 0.85,
 	"hover_speed": 4.1, "hover_height": 1.45, "hover_accel": 8.0,
 	"hover_radius": 1.05, "hover_reach": 4.4, "hover_cycle": 0.82, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
-	"bore_interval": 3.6, "bore_capacity": 16.0,
+	"bore_interval": 3.6, "bore_capacity": 16.0, "bore_width": 8.0,
 	"xp_bonus": 0.0, "stock_discount": 0.0, "contract_bonus": 0.0, "rare_recovery": 0.0, "rare_sale": 0.0,
 }
 

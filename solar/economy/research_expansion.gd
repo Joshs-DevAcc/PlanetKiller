@@ -70,9 +70,12 @@ const RESEARCH := {
 	"composite_tanks": {"name": "Composite tanks", "branch": "Jetpack Technology", "level": 11, "cost": 2300, "requires": ["lean_burn", "tanks"], "desc": "+3.5 s jetpack fuel.", "bonus": {"jet_capacity": 3.5}},
 
 	# Industrial Equipment.
+	"sweep_boom": {"name": "Sweep boom", "branch": "Industrial Equipment", "level": 3, "cost": 220, "requires": ["indexer"], "desc": "Newly deployed open-pit bores dig a pit 1.5 m wider in radius, and deeper with it.", "bonus": {"bore_width": 1.5}},
+	"bench_planner": {"name": "Bench planner", "branch": "Industrial Equipment", "level": 6, "cost": 700, "requires": ["sweep_boom"], "desc": "Newly deployed open-pit bores dig a pit 2 m wider in radius, with another turn of ramp.", "bonus": {"bore_width": 2.0}},
 	"wear_plates": {"name": "Hardened wear plates", "branch": "Industrial Equipment", "level": 5, "cost": 480, "requires": ["indexer"], "desc": "Each bore holds 20 more units.", "bonus": {"bore_capacity": 20.0}},
 	"capacitor_bank": {"name": "Bore capacitor bank", "branch": "Industrial Equipment", "level": 9, "cost": 1500, "requires": ["stator_windings"], "desc": "Recharge bore accumulators faster again. This raises sustained digging, not just the stroke timer.", "bonus": {"bore_recharge": 0.15}},
 	"cavity_probe": {"name": "Long-range cavity probe", "branch": "Industrial Equipment", "level": 10, "cost": 1800, "requires": ["cavity_guides"], "desc": "The bore searches four more empty strokes before it stops.", "bonus": {"bore_void_limit": 4.0}},
+	"strip_gantry": {"name": "Strip-mining gantry", "branch": "Industrial Equipment", "level": 11, "cost": 2400, "requires": ["bench_planner", "bore_cartridge"], "desc": "Newly deployed open-pit bores dig a pit 2.5 m wider in radius, reaching far deeper.", "bonus": {"bore_width": 2.5}},
 	"quad_head": {"name": "Quad-head cartridge", "branch": "Industrial Equipment", "level": 17, "cost": 4400, "requires": ["tri_head", "capacitor_bank"], "desc": "A bore makes a fourth cut per stroke.", "bonus": {"bore_output": 1.0}},
 
 	# Automation and Logistics.
