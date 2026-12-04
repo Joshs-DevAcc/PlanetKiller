@@ -306,6 +306,8 @@ func title(has_save: bool, expedition_name := "") -> void:
 	else:
 		_entry(v,"New expedition","restart","",true)
 		_cmd(v,"Load expedition","library")
+	var trial := _cmd(v,"New conveyor trial","conveyor_trial","",false,true)
+	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
 	if has_save:
 		_cmd(v,"Create manual save point","checkpoint","",false,true)
 	var other := _row(v,6)
@@ -322,8 +324,6 @@ func title(has_save: bool, expedition_name := "") -> void:
 	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_readout(state,"%d WORLDS IN SYSTEM" % world.body_count(),12)
 	_cmd(state,"Star chart","chart","",false,true)
-	var trial := _cmd(state,"New conveyor trial","conveyor_trial","",false,true)
-	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
 	_toasts()
 
 func station_home() -> void:

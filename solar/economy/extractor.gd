@@ -4,6 +4,7 @@ extends Node3D
 const Catalog = preload("res://solar/economy/catalog.gd")
 const MAX_RIGS := 6
 const SEPARATION := 5.0
+const ROUTES := ["Straight", "Zigzag", "Spiral"]
 const STROKE := 1.08
 const CORE_CLEARANCE := 4.0
 
@@ -38,7 +39,7 @@ func set_active(value: bool) -> void:
 	_active = value
 	set_physics_process(value)
 
-func deploy(pos: Vector3, body: int) -> bool:
+func deploy(pos: Vector3, body: int, route := 0) -> bool:
 	if _world == null or not pos.is_finite() or body < 0 or body >= _world.body_count() or _world.is_fractured(body) or not _world.can_land(body):
 		return false
 	if _sites.size() >= max_rigs() or _economy.items.get("extractor", 0) < 1:
@@ -55,13 +56,13 @@ func deploy(pos: Vector3, body: int) -> bool:
 		return false
 	if not _economy.consume("extractor"):
 		return false
-	_add_site(hit.position, body, 0.65, {}, 1.0, "", 0)
+	_add_site(hit.position, body, 0.65, {}, 1.0, "", 0, 8.0, route)
 	return true
 
 func max_rigs() -> int:
 	return MAX_RIGS + (6 if _economy.installed("freight_network") else 0) + (12 if _economy.installed("sortation") else 0)
 
-func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0) -> void:
+func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0, route := 0) -> void:
 	var rig := StaticBody3D.new()
 	rig.name = "AutomaticBore"
 	rig.set_meta("solar_bore", true)
@@ -82,7 +83,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	rig.add_child(collider)
 	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
-		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1}
+		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1, "route":clampi(route,0,2)}
 	_sites.append(site)
 	_status(site)
 
@@ -188,12 +189,25 @@ func _physics_process(delta: float) -> void:
 				site.power -= 1.0
 				_stroke(site)
 
+func _cut_position(site: Dictionary, outward: Vector3) -> Vector3:
+	var origin: Vector3 = site.pos
+	var point := origin - outward * float(site.depth)
+	if site.route != 0:
+		var travel := maxf(0.0, float(site.depth) - 1.73)
+		var lateral := Vector3.ZERO
+		if site.route == 1:
+			lateral.x = 3.0 * asin(sin(travel / 3.0))
+		else:
+			lateral = Vector3(2.4*sin(travel/2.4),0,2.4*(1.0-cos(travel/2.4)))
+		point += site.rig.global_basis * lateral + outward * travel * 0.66
+	return point
+
 func _stroke(site: Dictionary) -> void:
 	var body: int = site.body
 	var origin: Vector3 = site.pos
 	var center: Vector3 = _world.center_of(body)
 	var outward := (origin - center).normalized()
-	var point := origin - outward * float(site.depth)
+	var point := _cut_position(site,outward)
 	if _world.is_fractured(body) or (point - center).dot(outward) < CORE_CLEARANCE + 1.2:
 		site.stop = "Core boundary reached"
 		_status(site)
@@ -268,7 +282,7 @@ func serialize() -> Array:
 	var data := []
 	for site in _sites:
 		data.append({"pos":site.pos, "body":site.body, "depth":site.depth, "hopper":site.hopper.duplicate(),
-			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power})
+			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power,"route":site.route})
 	return data
 
 func restore(data: Array) -> void:
@@ -292,4 +306,4 @@ func restore(data: Array) -> void:
 					hopper[id] = quantity
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
-			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8))
+			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8), int(entry.get("route",0)))

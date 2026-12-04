@@ -36,6 +36,22 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	if not placed:
 		view.queue_free()
 		return
+	var site: Dictionary = rigs._sites[0]
+	var frame: Transform3D = site.rig.global_transform
+	for route in [1,2]:
+		site.route = route
+		site.depth = 1.73 + PI * (1.5 if route == 1 else 1.2)
+		var first := frame.affine_inverse() * rigs._cut_position(site,frame.basis.y)
+		site.depth += PI * (3.0 if route == 1 else 2.4)
+		var next := frame.affine_inverse() * rigs._cut_position(site,frame.basis.y)
+		check.call(first.x > 2 and next.x < -2 and next.y < first.y,"route %d cuts opposite sides at descending elevations" % route)
+		var layout := rigs.serialize()
+		rigs.restore(layout)
+		site = rigs._sites[0]
+		check.call(rigs.serialize() == layout,"route %d resumes at its saved stroke" % route)
+	site.route = 0
+	site.depth = .65
+	await tree.physics_frame
 	state.items["extractor"] = 1
 	check.call(not rigs.deploy(surface,0) and state.items.extractor == 1, "adjacent bores cannot occupy the same stand")
 	var start := world.bodies[0].remaining
