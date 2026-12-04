@@ -85,6 +85,16 @@ static func _expansion(check: Callable) -> void:
 	xp_eco.collect({"iron": 40}, 0)
 	plain.collect({"iron": 40}, 0)
 	check.call(xp_eco.xp + xp_eco.level * 1000 > plain.xp + plain.level * 1000, "field notebooks earn more experience from the same ore")
+	var single := Progression.new()
+	var batch := Progression.new()
+	for eco_xp in [single, batch]:
+		eco_xp.credits = 1000
+		eco_xp.perform("research", "field_notes")
+		eco_xp.collect({"iron": 1}, 0)
+	for i in 20:
+		single.collect({"iron": 1}, 0)
+	batch.collect({"iron": 20}, 0)
+	check.call(single.xp == batch.xp and single.level == batch.level, "bonus experience does not depend on how ore is batched")
 	var geo := Progression.new()
 	geo.credits = 100000
 	geo.level = 30

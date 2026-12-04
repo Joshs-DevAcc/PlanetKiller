@@ -20,6 +20,7 @@ var vehicle_access := false
 var tool_energy := 75.0
 var _selected_tool := ""
 var _assay_remainder := {}
+var _xp_remainder := 0.0
 var _powered_units := 0
 var _freight_units := 0
 var _cut_profiles := {}
@@ -152,7 +153,10 @@ func collect(yields: Dictionary, body: int) -> Dictionary:
 		free -= amount
 	if not accepted.is_empty() and body >= 0 and body < _world_count:
 		_samples[str(body)] = true
-	_gain_xp(roundi(award * (1.0 + stat("xp_bonus"))))
+	# Carry fractional bonus XP so small batches earn the same as one large one.
+	var earned := award * (1.0 + stat("xp_bonus")) + _xp_remainder
+	_gain_xp(floori(earned + 0.000001))
+	_xp_remainder = clampf(earned - floori(earned + 0.000001), 0.0, 0.999999)
 	return accepted
 
 func visit(body: int) -> void:
