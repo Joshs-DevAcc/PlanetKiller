@@ -1,6 +1,8 @@
 # Planet Killer Visual Lab
 
-Double-click **Planet Killer Visual Lab** on Josh's Windows desktop. **Play Original**, **Play Codex** and **Play Claude** launch full editions. **Refresh versions** fetches newly published candidates from GitHub. An edition becomes available after its commit list is published.
+Double-click **Planet Killer Visual Lab** on Josh's Windows desktop. **Play Codex** opens the amber-and-ivory Fieldworks edition. **Play Claude** opens the indigo-and-silver Night Observatory edition. **Play Original** opens the shared gameplay baseline. Choose **Refresh versions** to load the latest published revisions from GitHub.
+
+Both editions have pull requests with screenshots and test results. [Fieldworks #10](https://github.com/Joshs-DevAcc/PlanetKiller/pull/10) · [Night Observatory #11](https://github.com/Joshs-DevAcc/PlanetKiller/pull/11)
 
 For a hybrid, choose the source of the **interface**, **tool models**, **animation** and **world graphics** separately, then click **Play my mix**. The chooser remembers those selections. **Copy my choices** includes the versions you reviewed. Send that text to the project chat when you want them integrated into the main game. The regular Planet Killer shortcut continues to open the gameplay build.
 
