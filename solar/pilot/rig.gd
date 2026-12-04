@@ -29,6 +29,10 @@ var _hover_time := 0.0
 var _charge := 0.0
 var wash: CPUParticles3D
 var equipment := "pick"
+const ObservatoryTools := preload("res://solar/pilot/observatory/tool_models.gd")
+var _observatory_kit: ObservatoryTools
+var _observatory := {} ## tool id -> Night Observatory model, built on first equip
+var _original_parts: Array[Node3D] = []
 
 func build(camera: Camera3D) -> void:
 	bronze = _mat(Color("cd8050"), 0.48, 0.32)
@@ -153,7 +157,29 @@ func _make_tools() -> void:
 		var radius := .064-i*.009
 		_strut(drill_bit,Vector3(0,0,-.231-i*.036),Vector3(0,0,-.251-i*.036),radius,radius*.73,graphite,7)
 	_heads["bore_drill"] = drill_bit
+	# The original meshes stay in place as the fallback for any tool id without a model.
+	for holder: Node3D in [pick, drill]:
+		for part in holder.get_children():
+			_original_parts.append(part)
+	_observatory_kit = ObservatoryTools.new()
 	equip("pick")
+
+## The Night Observatory model for a tool id, parented to the pick or drill holder so
+## the rig's visibility and spin rules apply unchanged. Null keeps the original mesh.
+func _observatory_model(id: String) -> Node3D:
+	if _observatory.has(id):
+		return _observatory[id]
+	var holder: Node3D = drill if "drill" in id else pick
+	var model: Node3D = _observatory_kit.build(id, holder) if _observatory_kit else null
+	if model == null:
+		return null
+	var spin := model.get_node_or_null("Spinner") as Node3D
+	if spin == null:
+		spin = Node3D.new()
+		spin.name = "Spinner"
+		model.add_child(spin)
+	_observatory[id] = model
+	return model
 
 func _tool_head(id: String) -> Node3D:
 	if _heads.has(id):
@@ -324,8 +350,18 @@ func equip(value: String) -> void:
 	pick.visible = not drill.visible
 	if _active_head:
 		_active_head.visible = false
+	for other: Node3D in _observatory.values():
+		other.visible = false
+	var model := _observatory_model(value)
+	for part in _original_parts:
+		part.visible = model == null
 	drill_bit.visible = false
-	if drill.visible:
+	if model:
+		model.visible = true
+		if drill.visible:
+			_active_head = model.get_node("Spinner")
+			_active_head.visible = true
+	elif drill.visible:
 		_active_head = _tool_head(value)
 		_active_head.visible = true
 
