@@ -1,5 +1,9 @@
 # Planet Killer gameplay roadmap
 
+## Visual playtest
+
+Compare the Fieldworks and Night Observatory candidates from the same station save. Record Josh's picks for the interface, tool geometry, tool motion and world graphics before integrating a visual direction. The Visual Lab provides the test route and captures the chosen revisions. [Playtest guide](visual-lab/PLAYTEST.md)
+
 ## Solar Frontier expedition
 
 The first choice happens at home. A pilot can deploy to Vesper or put down a floor in the orbital station. The next destination, Rime, unlocks when mining removes half of Vesper's original material. Charges, hand tools, the Skimrunner and automatic bores all contribute. The same threshold applies along the route through the nine worlds to Ilyra. Each fresh save generates a different layout and geology.

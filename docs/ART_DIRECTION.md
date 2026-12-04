@@ -1,5 +1,23 @@
 # Planet Killer art direction
 
+## Fieldworks visual candidate
+
+Fieldworks treats the station as a geological survey vessel. Copper controls mark actions; pale numerals and ruled panels carry instrument readings. The workshop and research graph use the same marks as the field HUD. In first person, each tool has its own working head and settles differently after a cut. The world pass adds raking light, visible rock beds and a copper-trimmed orbital survey dish.
+
+![Fieldworks title and orbital station](visual-fieldworks/title.png)
+
+![Fieldworks research screen](visual-fieldworks/skill-map.png)
+
+![The Fieldworks station and survey dish](visual-fieldworks/station-exterior.png)
+
+![Canopy from the geological survey](visual-fieldworks/canopy.png)
+
+The image below combines the Fieldworks tool and motion with the original HUD and environment. You can play this particular combination in the Visual Lab.
+
+![Fieldworks resonator with the original HUD on Vesper](visual-fieldworks/resonator-mix.png)
+
+[Play and compare visual editions](visual-lab/PLAYTEST.md)
+
 ## Solar Frontier
 
 The station frames Vesper through the forward observation window. The amber center aisle leads from the berth to the deployment console. Workshop bays on either side take player-built rooms. Labels on the physical terminals match their menu actions. On the station screen, the first large button names the actual destination.
