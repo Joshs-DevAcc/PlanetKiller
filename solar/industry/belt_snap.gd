@@ -2,7 +2,7 @@ extends RefCounted
 const Ports = preload("res://solar/industry/belt_ports.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
-const SNAP_RADIUS := 1.9
+const SNAP_RADIUS := 2.85
 const TILE := Ports.HALF_TILE * 2
 const MAX_GRADE_COS := 0.79
 # Steeper ground is followed at this limit (about 44 degrees) instead of being
@@ -19,46 +19,94 @@ const MAX_SINK := 0.45
 static func layout(builder, kind: String, hit: Dictionary, center: Vector3, turns: int, deck_up: Vector3) -> Variant:
 	var aim: Vector3 = hit.get("aim_position", hit.position)
 	var host := hit.get("collider") as StaticBody3D
-	var direct: bool = is_instance_valid(host) and host.get_meta("kit", "") in Plans.LINKS
-	var bore := is_instance_valid(host) and host.has_meta("solar_bore")
+	var direct: bool = host != null and host.get_meta("kit", "") in Plans.LINKS
 	var station := not deck_up.is_zero_approx()
-	var body_id := -1 if station else int(builder.world.nearest_body(aim))
-	if bore:
-		if kind != "inlet" or station: return {}
-		# The bore's assay bin is on its local +Z face.
-		var spout := host.global_transform * Vector3(0, Ports.DECK_HEIGHT, 0.66)
-		return _join(builder, kind, host, true, host.global_basis.z, spout, body_id, center, deck_up, turns, true)
-	if host and host.has_meta("kit") and not direct and host.get_meta("kit") not in Plans.PANELS:
-		return null
-	if direct: body_id = host.get_meta("home_body")
-	var best := {}
-	var nearest := INF
-	var anchors: Array = [host] if direct else builder.pieces
-	for anchor: StaticBody3D in anchors:
+	var body_id := -1 if station else int(hit.get("aim_body",builder.world.nearest_body(aim)))
+	var candidates: Array[Dictionary] = []
+	var previous: Dictionary = builder.preview_socket
+	for anchor: StaticBody3D in builder.pieces:
 		var anchor_kind: String = anchor.get_meta("kit")
 		if anchor_kind not in Plans.LINKS or anchor.get_meta("home_body") != body_id: continue
 		var pose := anchor.global_transform
-		if not direct and pose.origin.distance_squared_to(aim) > 20: continue
-		for output: bool in [true, false]:
-			if Ports.sides(kind, not output).is_empty(): continue
-			for side: int in Ports.sides(anchor_kind, output, anchor.get_meta("bend", 0)):
+		for output: bool in [true,false]:
+			if Ports.sides(kind,not output).is_empty(): continue
+			for side: int in Ports.sides(anchor_kind,output,anchor.get_meta("bend",0)):
 				var along: Vector3 = pose.basis * Ports.DIRECTIONS[side]
-				var end := Ports.socket(pose, side)
-				var ground_end := end - pose.basis.y * Ports.DECK_HEIGHT
-				# Compare in the socket's own deck plane. Aiming at uneven ground
-				# below or above an elevated socket still finds it.
-				var up_axis := pose.basis.y
-				var score := minf(_plane_distance(aim, ground_end, up_axis), _plane_distance(aim, ground_end + along*Ports.HALF_TILE, up_axis))
-				if not direct and score > SNAP_RADIUS*SNAP_RADIUS: continue
-				# At the center of a machine, extend an output before an input.
-				if not output: score += 0.035
-				if score >= nearest: continue
-				if not direct and _occupied(builder.pieces, anchor, side): continue
-				nearest = score
-				best = {"anchor":anchor,"side":side,"output":output,"along":along,"end":end}
-	if best.is_empty(): return {} if direct else null
-	if _occupied(builder.pieces, best.anchor, best.side): return {}
-	return _join(builder, kind, best.anchor, best.output, best.along, best.end, body_id, center, deck_up, turns, false)
+				var end := Ports.socket(pose,side)
+				var score := _aim_score(hit,end,along,pose.basis.y,aim)
+				if score == INF: continue
+				if _occupied(builder.pieces,anchor,side): continue
+				if previous.get("host") == anchor.get_instance_id() and previous.get("side") == side: score -= .65
+				if anchor == host: score -= .35
+				if not output: score += .035
+				candidates.append({"anchor":anchor,"score":score,"side":side,"out":output,"along":along,"end":end,"bore":false})
+	var bores: Array = []
+	if kind in ["inlet","belt"] and not station:
+		if builder.bores:
+			for site in builder.bores._sites:
+				if site.body == body_id: bores.append(site.rig)
+		if host and host.has_meta("solar_bore") and not bores.has(host): bores.append(host)
+	for rig: StaticBody3D in bores:
+		var end := rig.global_transform * Vector3(0,Ports.DECK_HEIGHT,.66)
+		var along := rig.global_basis.z
+		var score := _aim_score(hit,end,along,rig.global_basis.y,aim)
+		if score != INF:
+			candidates.append({"anchor":rig,"score":score-(1.0 if host == rig else .12),"side":-1,"out":true,"along":along,"end":end,"bore":true})
+	candidates.sort_custom(func(a,b): return a.score < b.score)
+	for c in candidates:
+		var plan := _join(builder,kind,c.anchor,c.out,c.along,c.end,body_id,center,deck_up,turns,c.bore)
+		if plan.is_empty(): continue
+		if hit.has("builder_position"):
+			var local: Vector3 = plan.pose.affine_inverse() * hit.builder_position
+			var size := Fittings.dimensions(kind)
+			if absf(local.x)<size.x*.5+.24 and absf(local.z)<size.z*.5+.24 and local.y<size.y+.54 and local.y>-.7: continue
+		if c.bore and kind == "belt": plan.fit_intake = true
+		plan.preview_socket = {"host":c.anchor.get_instance_id(),"side":c.side}
+		return plan
+	if direct or (host and host.has_meta("solar_bore")) or hit.get("aim_only",false): return {}
+	return null
+
+# Score the socket and the bay extending from it. A narrow corridor around
+# the visible segment of the crosshair ray also catches misses over a ledge.
+static func _aim_score(hit: Dictionary, end: Vector3, along: Vector3, up: Vector3, aim: Vector3) -> float:
+	var bay := end + along*Ports.HALF_TILE
+	var score := INF
+	if not hit.get("aim_only",false) and end.distance_squared_to(aim) < 30.25:
+		var flat := minf(_plane_distance(aim,end,up),_plane_distance(aim,bay,up))
+		if flat <= SNAP_RADIUS*SNAP_RADIUS: score = flat
+	if hit.has("ray_origin"):
+		var offset: Vector3 = end-hit.ray_origin
+		var depth: float = offset.dot(hit.ray_dir)
+		if depth > 0 and depth <= hit.ray_length+.32:
+			var miss: float = (offset-hit.ray_dir*depth).length_squared()
+			if miss < 1.10*1.10: score = minf(score,miss+.08+depth*.015)
+	return score
+
+# Building from the stockpile backwards: offer the open receiving end as a
+# place for a bore. The spout faces the line and the pit opens away from it.
+static func bore_layout(builder, hit: Dictionary, body: int, route: int) -> Dictionary:
+	var choices: Array[Dictionary] = []
+	for part: StaticBody3D in builder.pieces:
+		var kind: String = part.get_meta("kit")
+		if kind not in ["belt","inlet"] or part.get_meta("home_body") != body: continue
+		var outward := part.global_basis.z
+		var socket := Ports.socket(part.global_transform,2)
+		var score := _aim_score(hit,socket,outward,part.global_basis.y,hit.position)
+		if score == INF or (kind == "belt" and _occupied(builder.pieces,part,2)): continue
+		choices.append({"socket":socket,"along":outward,"up":part.global_basis.y,"score":score,"kind":kind,"part":part})
+	choices.sort_custom(func(a,b): return a.score < b.score)
+	for c in choices:
+		var base: Vector3 = c.socket+c.along*.66-c.up*Ports.DECK_HEIGHT
+		var plan: Dictionary = builder.bores.deployment(base,body,route,c.along,c.part)
+		if plan.is_empty(): continue
+		var end: Vector3 = plan.pose * Vector3(0,Ports.DECK_HEIGHT,.66)
+		if end.distance_to(c.socket) > Ports.SOCKET_GAP: continue
+		plan.joined_socket = c.socket
+		plan.anchor = c.part
+		if c.kind == "belt" and not c.part.get_meta("coupled",false): plan.fit_intake = true
+		plan.snap_hint = "Bore discharge to "+Plans.label(c.kind)
+		return plan
+	return {}
 
 static func _plane_distance(a: Vector3, b: Vector3, up: Vector3) -> float:
 	var delta := a - b
@@ -138,13 +186,29 @@ static func _join(builder, kind: String, anchor: StaticBody3D, downstream: bool,
 		lift = ground_gap(space, pose, body_id, [anchor.get_rid()])
 		if lift < -MAX_SINK or lift > MAX_LIFT: return {}
 		lift = maxf(lift, 0.0)
-	var hint := "Snapped to bore discharge" if bore else "Ports connected"
+	var host_name := "Bore discharge" if bore else Plans.label(anchor.get_meta("kit"))
+	var hint := "%s to %s" % [host_name,Plans.label(kind)] if downstream else "%s to %s" % [Plans.label(kind),host_name]
 	if kind == "belt":
 		var shape := "Right bend" if bend > 0 else ("Left bend" if bend < 0 else "Straight belt")
-		hint = "%s · R to change" % shape
+		hint += " · %s · R to change" % shape
 	if lift >= LEG_MIN: hint += " · on %.1f m legs" % lift
 	var plan := {"kind":kind,"pose":pose,"body":body_id,"parent":parent_id,"anchored":on_ground and lift < LEG_MIN,
-		"port_version":1,"bend":bend,"snap_hint":hint}
+		"port_version":1,"bend":bend,"snap_hint":hint,"joined_socket":socket}
+	if kind == "belt":
+		var free_side: int = Ports.sides(kind,downstream,bend)[0]
+		var far := Ports.socket(pose,free_side)
+		for other: StaticBody3D in builder.pieces:
+			if other == anchor or other.get_meta("home_body") != body_id or other.global_position.distance_squared_to(far) > 4: continue
+			var remote: String = other.get_meta("kit")
+			for port: int in Ports.sides(remote,not downstream,other.get_meta("bend",0)):
+				var mate := Ports.socket(other.global_transform,port)
+				if far.distance_to(mate) > Ports.SOCKET_GAP or _occupied(builder.pieces,other,port): continue
+				var facing: Vector3 = other.global_basis*Ports.DIRECTIONS[port]
+				if facing.dot(pose.basis*Ports.DIRECTIONS[free_side]) > -.73: continue
+				plan.far_socket = mate
+				plan.snap_hint += " · Joins "+Plans.label(remote)
+				break
+			if plan.has("far_socket"): break
 	if lift >= LEG_MIN: plan.lift = snappedf(lift, 0.01)
 	return plan
 

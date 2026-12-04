@@ -236,6 +236,15 @@ func _older_source(a: Dictionary, b: Dictionary) -> bool:
 	var right: Vector2i = _source_order.get(b.pos,Vector2i.ZERO)
 	return left.x < right.x
 
+func _receives_bore(part: StaticBody3D, site: Dictionary) -> bool:
+	if part.get_meta("home_body") != site.body: return false
+	var kind: String = part.get_meta("kit")
+	if kind == "inlet": return true
+	if kind != "belt" or not part.get_meta("coupled",false) or not is_instance_valid(site.get("rig")): return false
+	var rig: StaticBody3D = site.rig
+	var spout := rig.global_transform * Vector3(0,Ports.DECK_HEIGHT,.66)
+	return Ports.socket(part.global_transform,2).distance_to(spout) <= Ports.SOCKET_GAP and part.global_basis.z.dot(rig.global_basis.z) < -.65
+
 func _admit(sources: Array) -> void:
 	var used := {}
 	if turn % 2 == 0: _feed_manual(used)
@@ -252,7 +261,7 @@ func _admit(sources: Array) -> void:
 		if site.hopper.is_empty() or site.get("stop","") == "Foundation excavated": continue
 		for intake in _near(site.pos):
 			var part: StaticBody3D = nodes[intake]
-			if part.get_meta("kit") != "inlet" or part.get_meta("home_body") != site.body or not reachable.has(intake): continue
+			if not reachable.has(intake) or not _receives_bore(part,site): continue
 			var ores: Array = site.hopper.keys()
 			var order: Vector2i = _source_order.get(site.pos,Vector2i.ZERO)
 			for j in ores.size():
@@ -379,7 +388,7 @@ func _signals(sources: Array, speed: float) -> void:
 	var supplied := {}
 	for site in sources:
 		for id in _near(site.pos):
-			if nodes[id].get_meta("kit") == "inlet" and nodes[id].get_meta("home_body") == site.body:
+			if _receives_bore(nodes[id],site):
 				supplied[id] = true
 	for id in nodes:
 		var part: StaticBody3D = nodes[id]

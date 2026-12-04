@@ -4,6 +4,8 @@ const Fittings = preload("res://solar/industry/fittings.gd")
 var shapes := {}
 var visual: MeshInstance3D
 var markers: Array[MeshInstance3D] = []
+var far_joint := MeshInstance3D.new()
+var joint := MeshInstance3D.new()
 var ghost: StandardMaterial3D
 var intake: StandardMaterial3D
 var discharge: StandardMaterial3D
@@ -16,6 +18,18 @@ func setup() -> void:
 	visual.material_override = ghost
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+	var collar := TorusMesh.new()
+	collar.inner_radius = .26
+	collar.outer_radius = .39
+	collar.rings = 24
+	collar.ring_segments = 8
+	collar.material = discharge
+	joint.mesh = collar
+	joint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(joint)
+	far_joint.mesh = collar
+	far_joint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(far_joint)
 	var arrow := ArrayMesh.new()
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
@@ -51,6 +65,10 @@ func update_shape(builder, plan: Dictionary) -> void:
 	visual.mesh = shapes[key]
 	visible = true
 	global_transform = plan.pose
+	far_joint.visible = plan.has("far_socket")
+	if far_joint.visible: far_joint.position = to_local(plan.far_socket) + Vector3.UP*.12
+	joint.visible = plan.has("joined_socket")
+	if joint.visible: joint.position = to_local(plan.joined_socket) + Vector3.UP*.12
 	var ins := Ports.sides(kind, false, bend)
 	var outs := Ports.sides(kind, true, bend)
 	for side in 4:

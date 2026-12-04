@@ -11,6 +11,8 @@ const BAY := 2.8
 const HEIGHT := 2.45
 var pieces: Array[StaticBody3D] = []
 var world
+var bores
+var preview_socket := {}
 var network := Freight.new()
 var sites := {}
 var next_site := 1
@@ -20,6 +22,9 @@ var online: StandardMaterial3D
 var standby: StandardMaterial3D
 var warning: StandardMaterial3D
 var belt_preview := BeltPreview.new()
+var bore_preview := MeshInstance3D.new()
+var pit_rim := MeshInstance3D.new()
+var rim_shape := Vector2.ZERO
 var guide_arrow: MeshInstance3D
 var preview: MeshInstance3D
 var steel: StandardMaterial3D
@@ -64,6 +69,11 @@ func _ready() -> void:
 	guide_arrow.rotation.x = -PI/2
 	add_child(belt_preview)
 	belt_preview.setup()
+	bore_preview.material_override = ghost
+	bore_preview.hide()
+	add_child(bore_preview)
+	bore_preview.add_child(pit_rim)
+	pit_rim.material_override = belt_preview.discharge
 
 func _material(tint: Color, metal: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -127,6 +137,11 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 		return {}
 	elif kind in Plans.LINKS and deck_up.is_zero_approx():
 		axes = _align_to_neighbours(point, normal, direction.normalized(), turns, axes)
+		var ground_normal: Vector3 = hit.normal.normalized()
+		var tilt := normal.angle_to(ground_normal)
+		if tilt > .01:
+			var ground_up := normal.slerp(ground_normal,minf(1.0,acos(BeltSnap.CLAMP_GRADE_COS)/tilt))
+			axes = Basis.looking_at((-axes.z).slide(ground_up).normalized(),ground_up)
 	var home := world.nearest_body(point) as int if deck_up.is_zero_approx() else -1
 	var body_id: int = footing.get_meta("home_body",home) if is_instance_valid(footing) else home
 	for piece in pieces:
@@ -151,6 +166,7 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 	if kind in Plans.LINKS:
 		if not BeltSnap.footprint_free(pieces, kind, pose, body_id, parent_id): return {}
 		plan.port_version = 1
+		plan.snap_hint = "Free placement · R to rotate"
 	return plan
 
 # A free-standing fitting near other fittings joins their grid. Its heading
@@ -178,9 +194,12 @@ func _align_to_neighbours(point: Vector3, normal: Vector3, heading: Vector3, tur
 	return Basis.looking_at(chosen, normal).rotated(normal, turns*PI/2)
 
 func show_preview(plan: Dictionary) -> void:
+	preview_socket = plan.get("preview_socket",{})
 	var belt: bool = not plan.is_empty() and plan.get("kind", "") in Plans.LINKS
 	belt_preview.visible = belt
-	preview.visible = not plan.is_empty() and not belt
+	bore_preview.visible = plan.get("kind","") == "extractor"
+	preview.visible = not plan.is_empty() and not belt and not bore_preview.visible
+	if bore_preview.visible: _show_bore(plan)
 	if belt: belt_preview.update_shape(self, plan)
 	if not preview.visible: return
 	var size := Fittings.dimensions(plan.kind)
@@ -188,6 +207,37 @@ func show_preview(plan: Dictionary) -> void:
 	preview.global_transform = plan.pose.translated_local(Vector3.UP*size.y*.5)
 	guide_arrow.visible = plan.kind in Plans.MACHINES or plan.kind == "stairs"
 	guide_arrow.position = Vector3(0,size.y*.5+.10,-size.z*.25)
+
+func _show_bore(plan: Dictionary) -> void:
+	var art = preload("res://solar/industry/bore_model.gd")
+	if not art._housing:
+		var sample := StaticBody3D.new()
+		art.install(bores,sample)
+		sample.free()
+	bore_preview.mesh = art._housing
+	bore_preview.global_transform = plan.pose
+	pit_rim.visible = plan.route == bores.PIT
+	if not pit_rim.visible: return
+	var center: Vector3 = world.center_of(plan.body)
+	var radius: float = plan.pose.origin.distance_to(center)
+	var width: float = plan.pit_width
+	# In the rig's radial frame the pit always opens forward. Reuse a ring
+	# while crossing short, level patches rather than rebuilding every tick.
+	var key := Vector2(snappedf(radius,.05),width)
+	if key == rim_shape: return
+	rim_shape = key
+	var axis := Vector3.UP.rotated(Vector3.LEFT,(width+bores.PIT_SETBACK)/radius)
+	var entry := Vector3.UP.slide(axis).normalized()
+	var edge := axis.rotated(entry.cross(axis).normalized(),-width/radius)
+	var vertices := PackedVector3Array()
+	for i in 65:
+		vertices.append(edge.rotated(axis,TAU*i/64.0)*(radius+.18)-Vector3.UP*radius)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var ring := ArrayMesh.new()
+	ring.add_surface_from_arrays(Mesh.PRIMITIVE_LINE_STRIP,arrays)
+	pit_rim.mesh = ring
 
 func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	var kind := str(plan.kind)
@@ -198,6 +248,7 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	sites[id] = body
 	network.dirty = true
 	body.set_meta("kit", kind)
+	if kind == "belt" and (plan.get("fit_intake",false) or plan.get("coupled",false)): body.set_meta("coupled",true)
 	if kind in Plans.LINKS and plan.get("port_version", 0) == 1:
 		body.set_meta("port_version", 1)
 	if kind == "belt" and int(plan.get("bend", 0)) in [-1, 1]:
@@ -376,7 +427,7 @@ func serialize() -> Array:
 	for p in pieces:
 		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
 			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
-		for key in ["freight","deposited","filter","port_version","bend","lift"]:
+		for key in ["freight","deposited","filter","port_version","bend","lift","coupled"]:
 			if p.has_meta(key):
 				var value: Variant = p.get_meta(key)
 				record[key] = value.duplicate() if value is Dictionary else value

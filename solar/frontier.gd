@@ -106,6 +106,7 @@ func _ready() -> void:
 	outposts.world = world
 	extractors = Extractor.new()
 	extractors.outposts = outposts
+	outposts.bores = extractors
 	add_child(extractors)
 	extractors.setup(world,economy)
 	pilot = Pilot.new()
@@ -529,21 +530,31 @@ func _target() -> Dictionary:
 		reach = economy.stat("hover_reach")
 	return pilot.target_hit(reach)
 
-func _plan(hit: Dictionary) -> Dictionary:
-	if slot < 2 or slot == 6 or pilot.mode != "foot":
-		return {}
-	if hit.is_empty():
+func _plan(hit: Dictionary, assist_ground := true) -> Dictionary:
+	if slot < 2 or pilot.mode != "foot":
 		return {}
 	var home := bool(pilot.at_station())
-	var panel: bool = hit.collider.has_meta("kit")
-	if home and not (station.buildable_hit(hit) or (panel and hit.collider.get_meta("home_body",-2) == -1)):
+	var link: bool = SLOTS[slot] in Plans.LINKS or slot == 6
+	if slot == 6 and home: return {}
+	if hit.is_empty():
+		if not link: return {}
+		hit = {"collider":null,"normal":Vector3.UP,"position":pilot.camera.global_position-pilot.camera.global_basis.z*economy.stat("reach"),"aim_only":true}
+	var host: Object = hit.collider
+	var panel := host != null and host.has_meta("kit")
+	if host and home and not (station.buildable_hit(hit) or (panel and host.get_meta("home_body",-2) == -1)):
 		return {}
-	var bore_socket: bool = SLOTS[slot] == "inlet" and hit.collider.has_meta("solar_bore")
-	if not home and not (hit.collider.has_meta("solar_body") or panel or bore_socket):
+	if host and not home and not (host.has_meta("solar_body") or panel or (link and host.has_meta("solar_bore"))):
 		return {}
+	if link:
+		hit = hit.duplicate()
+		hit.ray_origin = pilot.camera.global_position
+		hit.ray_dir = -pilot.camera.global_basis.z
+		hit.ray_length = pilot.camera.global_position.distance_to(hit.position)
+		hit.aim_body = pilot.body_id
+		hit.builder_position = pilot.global_position
 	var up: Vector3 = station.up_axis() if home else Vector3.ZERO
 	var heading: Vector3 = -pilot.camera.global_basis.z
-	if home and not panel:
+	if home and host and not panel:
 		var socket: Vector3 = station.to_local(hit.position)
 		socket.x = snappedf(socket.x,Outposts.BAY)
 		socket.z = snappedf(socket.z,Outposts.BAY)
@@ -551,7 +562,28 @@ func _plan(hit: Dictionary) -> Dictionary:
 		hit.aim_position = hit.position
 		hit.position = station.to_global(socket)
 		heading = -station.global_basis.z
-	var plan: Dictionary = outposts.layout(SLOTS[slot],hit,world.center_of(pilot.body_id),heading,turns,up)
+	var plan: Dictionary
+	if slot == 6:
+		var route: int = extractors.route_for(turns)
+		plan = outposts.BeltSnap.bore_layout(outposts,hit,pilot.body_id,route)
+		if plan.is_empty() and host and host.has_meta("solar_body"):
+			plan = extractors.deployment(hit.position,pilot.body_id,route)
+	else:
+		plan = outposts.layout(SLOTS[slot],hit,world.center_of(pilot.body_id),heading,turns,up)
+	if plan.is_empty() and assist_ground and hit.get("aim_only",false):
+		# When the crosshair skims a shelf, try the ground just below the
+		# visible ray. Keep the normal reach, deck and footprint checks.
+		var reach: float = economy.stat("reach")
+		for fraction in [.95,.75,.55]:
+			var sample: Vector3 = hit.ray_origin + hit.ray_dir * (reach*float(fraction))
+			var radial: Vector3 = up if home else (sample-world.center_of(pilot.body_id)).normalized()
+			var footing: Dictionary = pilot._ray(sample+radial*.12,sample-radial*1.15)
+			if footing.is_empty() or pilot.camera.global_position.distance_to(footing.position) > reach: continue
+			if not footing.collider.has_meta("solar_body") and not (home and station.buildable_hit(footing)): continue
+			var grounded := _plan(footing,false)
+			if not grounded.is_empty(): return grounded
+	if plan.get("fit_intake",false):
+		plan.snap_hint += " · 1 intake kit" if economy.items.get("inlet",0) > 0 else " · Needs 1 intake kit"
 	if home and not plan.is_empty():
 		if plan.kind == "teleporter" or not station.can_build_at(plan.pose.origin):
 			return {}
@@ -573,18 +605,29 @@ func _primary(at_contact := false) -> void:
 	if slot == 0 and not at_contact and _station_terminal():
 		return
 	var hit := _target()
-	if hit.is_empty():
+	if hit.is_empty() and slot != 6 and SLOTS[slot] not in Plans.LINKS:
 		_notice("Aim at nearby ground." if slot < 2 else "Aim at the ground or an existing panel.")
 		return
 	if slot == 6:
-		if pilot.mode != "foot" or not hit.collider.has_meta("solar_body") or not extractors.deploy(hit.position, world.nearest_body(hit.position), extractors.route_for(turns)):
+		var plan := _plan(hit)
+		if plan.get("fit_intake",false) and economy.items.get("inlet",0) <= 0:
+			_notice("Fabricate one drill intake to couple this belt to the bore.")
+			return
+		if plan.is_empty() or not extractors.deploy(plan.pose.origin,plan.body,plan.route,plan.front,plan.get("anchor")):
 			_notice("Choose clear rock at least 5 m from another bore and outside its pit, with a bore kit in stock.")
 			return
-		_notice("Bore deployed. Aim a drill intake at its base to start a belt line, or right-click to collect ore.")
+		if plan.get("fit_intake",false):
+			economy.consume("inlet")
+			plan.anchor.set_meta("coupled",true)
+		_notice("Bore deployed. Snap a belt or intake to its discharge, or right-click to collect ore.")
 		_sound("place")
 	elif slot >= 2:
 		var plan := _plan(hit)
+		if plan.get("fit_intake",false) and economy.items.get("inlet",0) <= 0:
+			_notice("Fabricate one drill intake to couple this belt to the bore.")
+			return
 		if not plan.is_empty() and economy.consume(SLOTS[slot]):
+			if plan.get("fit_intake",false): economy.consume("inlet")
 			outposts.place(plan)
 			_sound("place")
 			strike_left = 0.25
@@ -700,11 +743,13 @@ func _reclaim() -> void:
 	if not problem.is_empty():
 		_notice(problem)
 		return
+	var coupled: bool = hit.collider.get_meta("coupled",false)
 	var kind: String = outposts.reclaim(hit.collider)
 	if not kind.is_empty():
 		economy.items[kind] = int(economy.items.get(kind,0)) + 1
 		_sound("remove")
-		_notice("Reclaimed one %s kit." % kind)
+		if coupled: economy.items["inlet"] = int(economy.items.get("inlet",0))+1
+		_notice("Reclaimed belt and intake kits." if coupled else "Reclaimed one %s kit." % kind)
 
 func _station_terminal() -> bool:
 	if not pilot.at_station():
@@ -745,7 +790,7 @@ func _update_instruments() -> void:
 	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
 	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
 	var cue := "Mine with left click   ·   Tab opens skills"
-	var building: bool = pilot.mode == "foot" and slot >= 2 and slot != 6
+	var building: bool = pilot.mode == "foot" and slot >= 2
 	var plan := _plan(_target()) if building else {}
 	if pilot.mode == "shuttle":
 		tool = "Shuttle   ·   %.1f m/s" % pilot.velocity.length()
@@ -754,12 +799,13 @@ func _update_instruments() -> void:
 		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
 		cue = "Space rise   ·   Ctrl descend   ·   X brake   ·   Click to cut   ·   V stow"
 	elif slot >= 2 and slot != 6:
-		cue = str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
+		cue = "Aim at an open socket or clear footing" if plan.is_empty() else str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
 	elif slot == 6:
 		var route: int = extractors.route_for(turns)
 		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[route]
 		if route == extractors.PIT:
 			cue = "Open pit bore · %.0f m wide, ramps down behind the rig   ·   R change path   ·   Click to place" % (extractors.pit_width()*2.0)
+		if plan.has("joined_socket"): cue = "%s · %s · Click to place" % [extractors.ROUTES[route],plan.snap_hint]
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   B for construction kits"
 	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
@@ -823,12 +869,12 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		else:
 			ui.aim("none")
 		return
+	if slot >= 2:
+		ui.aim("build" if not plan.is_empty() else "none")
+		return
 	var hit := _target()
 	if hit.is_empty():
 		ui.aim("none")
-		return
-	if slot >= 2 and slot != 6:
-		ui.aim("build" if not plan.is_empty() else "none")
 		return
 	if not hit.collider.has_meta("solar_body"):
 		var kit := str(hit.collider.get_meta("kit",""))

@@ -50,6 +50,55 @@ static func run(game, tree: SceneTree, check: Callable) -> bool:
 	if game.ui.screen != "play":
 		controller.use_saves = old_saves
 		return false
+	var trial: Dictionary = game.snapshot()
+	game.extractors.restore([])
+	for n in 3: await tree.physics_frame
+	var intake: StaticBody3D = game.outposts.sites[1]
+	var socket := intake.global_transform * Vector3(0,.38,1.4)
+	game.slot = 6
+	var fit: Dictionary = game._plan({"collider":intake,"position":socket,"normal":intake.global_basis.y})
+	check.call(not fit.is_empty() and fit.has("joined_socket") and game.extractors.deploy(fit.pose.origin,0,fit.route,fit.front,intake),
+		"a bore placed after a Vesper intake fits the open receiving socket")
+	if not fit.is_empty() and not game.extractors._sites.is_empty():
+		var replacement = game.extractors._sites[0].rig
+		check.call((replacement.global_transform*Vector3(0,.38,.66)).distance_to(socket) <= .34 and replacement.global_basis.z.dot(intake.global_basis.z) < -.8,
+			"the installed replacement spout faces the intake and the pit opens away from the line")
+	game._load_state(trial)
+	game.outposts.restore([])
+	for n in 3: await tree.physics_frame
+	var rig: StaticBody3D = game.extractors._sites[0].rig
+	game.pilot.global_transform = rig.global_transform.translated_local(Vector3(2.4,1.5,3.4))
+	game.pilot.camera.look_at(rig.global_position+rig.global_basis.y*.7,rig.global_basis.y)
+	game.slot = game.SLOTS.find("belt")
+	game.turns = 0
+	var belts: int = game.economy.items.belt
+	var inlets: int = game.economy.items.inlet
+	var preview: Dictionary = game._plan(game._target())
+	game.outposts.show_preview(preview)
+	game.strike_left = 0
+	game.latched = false
+	game.economy.items.erase("inlet")
+	game._primary()
+	check.call(game.outposts.pieces.is_empty() and game.economy.items.belt == belts,
+		"a missing intake kit leaves the belt and the terrain untouched")
+	game.economy.items.inlet = inlets
+	game._primary()
+	var coupled_ok: bool = game.outposts.pieces.size() == 1 and preview.get("fit_intake",false)
+	if coupled_ok:
+		var segment: StaticBody3D = game.outposts.pieces[0]
+		coupled_ok = segment.global_transform.is_equal_approx(preview.pose) and segment.get_meta("coupled",false) and game.economy.items.belt == belts-1 and game.economy.items.inlet == inlets-1
+		var installed: Array = game.outposts.serialize()
+		game.outposts.restore(installed)
+		segment = game.outposts.pieces[0]
+		coupled_ok = coupled_ok and segment.get_meta("coupled",false)
+		await tree.physics_frame
+		game.pilot.camera.look_at(segment.global_transform*Vector3(0,.28,0),rig.global_basis.y)
+		game._reclaim()
+	check.call(coupled_ok,"clicking the preview couples a belt to the bore and spends exactly one belt and one intake kit")
+	check.call(coupled_ok and game.outposts.pieces.is_empty() and game.economy.items.belt == belts and game.economy.items.inlet == inlets,
+		"reclaiming the coupled belt returns both original kits")
+	game._load_state(trial)
+	for n in 3: await tree.physics_frame
 	game._command("build","")
 	game._command("palette_group","Industry")
 	game._command("kit_info","belt")

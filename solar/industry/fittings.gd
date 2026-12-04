@@ -53,6 +53,7 @@ static func dimensions(kind: String) -> Vector3:
 	if kind == "support": return Vector3(.38,2.45,.38)
 	if kind in Plans.WALLS: return Vector3(2.8,2.45,.22)
 	if kind == "teleporter": return Vector3(2.2,.23,2.2)
+	if kind == "extractor": return Vector3(4.0,1.85,1.7)
 	if kind == "depot": return Vector3(2.8,1.52,2.8)
 	if kind == "collector": return Vector3(2.8,1.24,2.8)
 	if kind in ["merger","splitter","junction","outlet"]: return Vector3(2.8,.51,2.8)

@@ -99,6 +99,11 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var magnetic: Dictionary = build.layout("belt", ground_hit, Vector3.ZERO, Vector3.LEFT, 0, Vector3.UP)
 	check.call(not direct.is_empty() and not magnetic.is_empty() and direct.pose.is_equal_approx(magnetic.pose),
 		"aiming near the conveyor end on the deck snaps the same fitting as aiming at the socket")
+	var grazing := {"collider":null,"aim_only":true,"position":Vector3(27,1,-2),"ray_origin":Vector3(27,.65,6),
+		"ray_dir":Vector3.FORWARD,"ray_length":8.0}
+	var air: Dictionary = build.layout("belt",grazing,Vector3.ZERO,Vector3.LEFT,0,Vector3.UP)
+	check.call(not air.is_empty() and air.pose.is_equal_approx(direct.pose) and air.has("joined_socket"),
+		"a one-metre miss through open air previews the exact machine outlet")
 	if direct.is_empty(): view.queue_free(); return
 	var turning: Dictionary = build.layout("belt", out_hit, Vector3.ZERO, Vector3.LEFT, 1, Vector3.UP)
 	var left: Dictionary = build.layout("belt", out_hit, Vector3.ZERO, Vector3.LEFT, 2, Vector3.UP)
@@ -114,14 +119,21 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(build.belt_preview.visible and build.belt_preview.global_transform.is_equal_approx(piece.global_transform)
 		and Ports.connects(base, piece) and Ports.connects(piece, receiver) and not Ports.connects(piece,base),
 		"ghost, installed curved mesh and directed route share both connector positions")
-	check.call(build.layout("belt",out_hit,Vector3.ZERO,Vector3.FORWARD,0,Vector3.UP).is_empty(),
-		"an occupied outlet cannot stack a second conveyor in the same bay")
+	var continuation: Dictionary = build.layout("belt",out_hit,Vector3.ZERO,Vector3.FORWARD,0,Vector3.UP)
+	check.call(continuation.is_empty() or continuation.pose.origin.distance_to(piece.global_position) > 1.5,
+		"an occupied outlet can suggest an open neighbour but never stacks a second conveyor in the same bay")
+	check.call(fitted.has("far_socket") and build.belt_preview.far_joint.visible,"a bridging preview marks both physical couplings")
 	check.call(build.serialize().any(func(row): return row.get("site") == piece.get_meta("site") and row.get("bend") == 1 and row.get("port_version") == 1),
 		"curve geometry and socket semantics are recorded with the placed machine")
 	var end := _fixture(build, "filter", Vector3(32,0,4), -1)
 	var reverse: Dictionary = build.layout("belt",_hit(end,2),Vector3.ZERO,Vector3.FORWARD,0,Vector3.UP)
 	check.call(not reverse.is_empty() and Ports.connects(build.place(reverse),end), "building backwards mates the new output to an existing machine input")
 
+	var obstructed := _fixture(build,"filter",Vector3(19,0,-5),-1)
+	_fixture(build,"workbench",Vector3(19,0,-7.8),-1)
+	var alternate: Dictionary = build.layout("belt",_hit(obstructed,0),Vector3.ZERO,Vector3.FORWARD,0,Vector3.UP)
+	check.call(not alternate.is_empty() and Ports.connects(build.place(alternate),obstructed),
+		"if the preferred bay is obstructed, placement finds the open receiving side of the same machine")
 	var rig_shape := CylinderShape3D.new()
 	rig_shape.radius = 0.65
 	rig_shape.height = 1.6
@@ -131,6 +143,20 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		and from_bore.pose.basis.z.dot(rig.global_basis.z) < -0.9,
 		"clicking the actual bore places an intake at its assay spout facing away from the machine")
 
+	var coupled: Dictionary = build.layout("belt",{"position":rig.position,"collider":rig,"normal":Vector3.UP},Vector3.ZERO,Vector3.FORWARD,0)
+	if not coupled.is_empty():
+		var conveyor: StaticBody3D = build.place(coupled)
+		var dest := build.layout("depot", _hit(conveyor,0),Vector3.ZERO,Vector3.FORWARD,0)
+		if not dest.is_empty():
+			var bin: StaticBody3D = build.place(dest)
+			var source := {"rig":rig,"pos":rig.position,"body":0,"hopper":{"iron":3}}
+			for tick in 90: build.network.step(.1,build.pieces,[source])
+			check.call(bin.get_meta("freight").get("iron",0) == 3 and source.hopper.is_empty(),"a snapped belt carries real bore ore to storage through its fitted intake")
+			bin.set_meta("freight",{})
+			build.reclaim(bin)
+		else: check.call(false,"a stockpile snaps onto the bore-fed belt")
+		build.reclaim(conveyor)
+	else: check.call(false,"a conveyor snaps directly onto the discharge")
 	var lead := _fixture(build, "inlet", Vector3(0,16,0), 0)
 	var first_up := lead.global_basis.y
 	var count := 0
