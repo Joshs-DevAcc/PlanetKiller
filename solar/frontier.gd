@@ -1,0 +1,1278 @@
+extends Node3D
+const System = preload("res://solar/world/system.gd")
+const Station = preload("res://solar/station/station.gd")
+const Pilot = preload("res://solar/pilot/pilot.gd")
+const Progression = preload("res://solar/economy/progression.gd")
+const Outposts = preload("res://solar/outposts.gd")
+const Extractor = preload("res://solar/economy/extractor.gd")
+const Spoil = preload("res://solar/industry/spoil_piles.gd")
+var spoil := Spoil.new()
+const Console = preload("res://solar/console.gd")
+const Catalog = preload("res://solar/economy/catalog.gd")
+const Body = preload("res://solar/world/body.gd")
+const FirstShift = preload("res://solar/guide/first_shift.gd")
+const SAVE := "user://solar-frontier-v1.save"
+const Industry = preload("res://solar/industry/operations.gd")
+const Plans = preload("res://solar/industry/blueprints.gd")
+const Fittings = preload("res://solar/industry/fittings.gd")
+const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
+var industry := Industry.new()
+static var use_saves := true
+var save_path := SAVE
+const Library = preload("res://solar/saves/expeditions.gd")
+const SaveBrowser = preload("res://solar/saves/browser.gd")
+var library := Library.new()
+var expedition_id := ""
+var play_seconds := 0.0
+var library_archived := false
+var library_selected := ""
+var library_origin := "title"
+
+var world
+var station
+var pilot
+var economy
+var shift
+var outposts
+var extractors
+var ui
+var orbit: Camera3D
+var chart_tracks := MeshInstance3D.new()
+var track_seed := -1
+var selected := 0
+var slot := 0
+var turns := 0
+var survey_on := true
+var started := false
+var has_save := false
+var fresh_system := true
+var station_introduction := false
+var chart_from_title := false
+var overview := false
+var menu_origin := "play"
+var help_origin := "play"
+var core_seen: Array[bool] = []
+var known_routes: Array[bool] = []
+var confirm_core := false
+
+var yaw := 0.24
+var pitch := 0.29
+var zoom := 3.35
+var dragging := false
+var refresh_left := 0.0
+var autosave_left := 12.0
+var fuse_marker: MeshInstance3D
+var pick_contact: SceneTreeTimer
+var strike_left := 0.0
+var latched := false
+var fader: ColorRect
+var manages_window_quit := false
+var previous_quit_policy := true
+
+func _ready() -> void:
+	if get_parent() == get_tree().root and Console.supports_quit():
+		manages_window_quit = true
+		previous_quit_policy = get_tree().auto_accept_quit
+		get_tree().auto_accept_quit = false
+	var saved := {}
+	if use_saves:
+		library.legacy = save_path
+		if save_path != SAVE:
+			library.root = save_path + ".slots"
+		library.open_library()
+		expedition_id = library.most_recent()
+		var loaded := library.read_state(expedition_id)
+		if loaded.is_empty() and not expedition_id.is_empty():
+			for row in library.list_slots(false):
+				if row.id == expedition_id or not row.can_resume: continue
+				loaded = library.read_state(row.id)
+				if not loaded.is_empty():
+					expedition_id = row.id
+					break
+		if not loaded.is_empty():
+			saved = loaded.data
+			play_seconds = loaded.preview.seconds
+		else:
+			expedition_id = ""
+	economy = Progression.new()
+	shift = FirstShift.new()
+	world = System.new()
+	world.expedition_seed = int(saved.world.get("seed",0)) if not saved.is_empty() else randi_range(1, 2000000000)
+	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else System.CURRENT_LAYOUT
+	add_child(world)
+	economy.set_world_count(world.body_count())
+	core_seen.resize(world.body_count())
+	core_seen.fill(false)
+	station = Station.new()
+	add_child(station)
+	outposts = Outposts.new()
+	add_child(outposts)
+	outposts.world = world
+	extractors = Extractor.new()
+	extractors.spoil_ejected.connect(func(body, outlet, ore): spoil.deposit(world,body,outlet,ore))
+	extractors.outposts = outposts
+	outposts.bores = extractors
+	add_child(extractors)
+	extractors.setup(world,economy)
+	pilot = Pilot.new()
+	add_child(pilot)
+	pilot.configure(world)
+	pilot.set_station(station)
+	pilot.dock_station()
+	pilot.set_stats(economy)
+	pilot.primary_pressed.connect(_primary)
+	pilot.secondary_pressed.connect(_interact)
+	pilot.notice.connect(_notice)
+	pilot.mode_changed.connect(_mode_changed)
+	orbit = Camera3D.new()
+	orbit.fov = 46.0
+	orbit.near = 0.08
+	orbit.far = 9000.0
+	add_child(orbit)
+	chart_tracks.hide()
+	chart_tracks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(chart_tracks)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	ui = Console.new()
+	layer.add_child(ui)
+	ui.configure(economy, world)
+	ui.command.connect(_command)
+	# A black veil above every menu covers the cut between station, orbit and surface.
+	var veil := CanvasLayer.new()
+	veil.layer = 20
+	add_child(veil)
+	fader = ColorRect.new()
+	fader.color = Color("#05090d")
+	fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fader.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fader.modulate.a = 0.0
+	veil.add_child(fader)
+	pilot.mode_changed.connect(_veil_on_mode)
+	if not saved.is_empty():
+		station_introduction = int(saved.get("version",1)) == 1
+		fresh_system = false
+		_load_state(saved)
+		if not saved.has("shift"):
+			shift.adopt_existing_save()
+		has_save = true
+	_remember_routes()
+	_title()
+
+func _cancel_fuse() -> void:
+	if is_instance_valid(fuse_marker):
+		fuse_marker.queue_free()
+	fuse_marker = null
+
+func _title() -> void:
+	pick_contact = null
+	_cancel_fuse()
+	if started and not _save():
+		return
+	started = false
+	extractors.set_active(false)
+	chart_from_title = true
+	pilot.set_active(false)
+	selected = 0
+	yaw = 0.15
+	pitch = 0.39
+	zoom = 2.65
+	orbit.fov = 62
+	orbit.make_current()
+
+	ui.title(has_save,library.display_name(expedition_id))
+	_update_orbit()
+
+func _resume() -> void:
+	fresh_system = false
+	if pilot.at_station():
+		_home()
+	else:
+		_play()
+		if station_introduction:
+			_notice("Your station is in orbit. Board the shuttle with F, then choose Fly home in the star chart.")
+	station_introduction = false
+	_save()
+
+func _home() -> void:
+	started = true
+	chart_from_title = false
+	menu_origin = "station"
+	extractors.set_active(true)
+	pilot.set_active(false)
+	pilot.camera.make_current()
+	ui.station_home()
+
+func _play() -> void:
+	chart_from_title = false
+	menu_origin = "play"
+	started = true
+	extractors.set_active(true)
+	ui.play()
+	pilot.camera.make_current()
+	pilot.set_active(true)
+	if not pilot.at_station() and pilot.mode != "shuttle" and not world.is_fractured(pilot.body_id):
+		economy.visit(pilot.body_id)
+	refresh_left = 0.0
+	_update_instruments()
+
+func _open_chart() -> void:
+	chart_from_title = ui.screen == "title"
+	menu_origin = ui.screen
+	overview = chart_from_title or pilot.at_station()
+	pilot.set_active(false)
+	selected = 0 if chart_from_title else int(pilot.body_id)
+	yaw = 0.24
+	pitch = 0.34
+	zoom = 3.35
+	orbit.fov = 46
+	confirm_core = false
+	orbit.make_current()
+	_draw_chart()
+
+func _draw_chart() -> void:
+	var status := ""
+	var cleared := _fractured_count()
+	var possible: bool = not chart_from_title and pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and not world.is_fractured(selected)
+	if cleared == world.body_count():
+		status = "Expedition complete  ·  All worlds fractured."
+	elif world.is_fractured(selected):
+		status = "Debris field  ·  Core fractured"
+	elif not chart_from_title:
+		if not economy.atlas_complete():
+			status = "Complete the system atlas to authorize core breakup."
+		elif not core_seen[selected]:
+			status = "Bore to within 4 m of this world's center to expose its core."
+		elif pilot.mode != "shuttle":
+			status = "Core exposed. Board the shuttle for breakup."
+		else:
+			status = "Breakup permanently consumes the remaining ore and outposts on this world."
+	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title)
+	_update_orbit()
+
+func _update_orbit() -> void:
+	if ui.screen == "title":
+		orbit.fov = 65.0
+		orbit.global_position = station.to_global(Vector3(16.0 + sin(yaw)*5.0,10.5,32.0))
+		orbit.look_at(station.global_position,station.deck_up())
+		orbit.look_at(station.global_position - orbit.global_basis.x*6.5,station.deck_up())
+		return
+	if ui.screen == "chart" and overview and world.layout_version >= 2:
+		if DisplayServer.get_name() != "headless" and track_seed != world.expedition_seed:
+			chart_tracks.mesh = world.orbits.chart_mesh()
+			track_seed = world.expedition_seed
+		var crown: Vector3 = world.center_of(System.Orbits.CROWN)
+		chart_tracks.position = crown
+		chart_tracks.show()
+		var plane := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
+		var size := get_viewport().get_visible_rect().size
+		var sidebar: float = ui.chart_sidebar.get_global_rect().end.x + 15.0
+		var width := float(System.Orbits.LANE_RADII[-1])*2.20
+		var height := maxf(width, width*size.y/maxf(size.x-sidebar-20.0,1.0))
+		var focus := crown - plane.x * (sidebar*0.5/size.y)*height
+		orbit.fov = 12.0
+		orbit.far = maxf(9000.0,height*7.0)
+		orbit.global_transform = Transform3D(plane,focus + plane.z*(height*.5/tan(deg_to_rad(6.0))))
+		ui.plot_labels(orbit)
+		return
+	if ui.screen == "chart" and overview:
+		var view := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
+		var bounds := Rect2()
+		for i in world.body_count():
+			var p: Vector3 = view.inverse() * world.center_of(i)
+			var radius: float = world.radius_of(i) * (2.3 if i == 2 else 1.3)
+			var box := Rect2(Vector2(p.x-radius,p.y-radius),Vector2.ONE*radius*2.0)
+			bounds = box if i == 0 else bounds.merge(box)
+		var aspect: float = get_viewport().get_visible_rect().size.aspect()
+		# A long lens frames a near-plan view while preserving the sky's angular projection.
+		orbit.fov = 12.0
+		var height := maxf(bounds.size.y*1.36, bounds.size.x/(aspect*0.55))
+		var mid := bounds.get_center()
+		var focus := view * Vector3(mid.x - height*aspect*0.16, mid.y, 0)
+		var distance := height * 0.5 / tan(deg_to_rad(orbit.fov * 0.5))
+		orbit.global_transform = Transform3D(view, focus + view.z*distance)
+		ui.plot_labels(orbit)
+		return
+	orbit.fov = 46
+	var focus: Vector3 = world.center_of(selected)
+	var rad: float = world.radius_of(selected)
+	var eye := Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))
+	orbit.global_position = focus + eye * rad * zoom
+	orbit.look_at(focus, Vector3.UP)
+	var width: float = get_viewport().get_visible_rect().size.aspect()
+	var offset := rad * zoom * tan(deg_to_rad(orbit.fov * 0.5)) * width * 0.32
+	orbit.look_at(focus - orbit.global_basis.x * offset, Vector3.UP)
+
+func _desk(topic: String) -> void:
+	if ui.screen != "desk":
+		menu_origin = "station" if pilot.at_station() else "play"
+	pilot.set_active(false)
+	ui.desk(topic)
+
+func _close_menu() -> void:
+	if ui.screen == "help":
+		match help_origin:
+			"title": _title()
+			"station": _home()
+			"desk": ui.desk(ui.tab, true)
+			"chart": _draw_chart()
+			_: _play()
+	elif ui.screen == "station":
+		_play()
+	elif chart_from_title:
+		_title()
+	elif menu_origin == "station" and pilot.at_station():
+		_home()
+	else:
+		_play()
+
+func _command(action: String, argument: String) -> void:
+	if ui.screen == "industry" and industry.command(self,action,argument): return
+	match action:
+		"play":
+			if has_save or not use_saves: _resume()
+			else: _new_expedition()
+		"home":
+			if pilot.at_station(): _home()
+		"help":
+			help_origin = ui.screen
+			pilot.set_active(false)
+			ui.help()
+		"research": _desk("research")
+		"build":
+			if pilot.mode == "foot": industry.palette(self)
+		"deploy":
+			var id := argument.to_int()
+			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				_cut_in(.6)
+				_play()
+				_save()
+			else:
+				_notice(world.unlock_hint(id) if not world.can_land(id) else "No safe landing site remains.")
+		"launch":
+			if pilot.at_station() and pilot.launch_shuttle(): _play()
+		"station":
+			if pilot.at_station(): _home()
+			elif pilot.dispatch_station(): _play()
+		"conveyor_trial":
+			if ui.screen == "title": _conveyor_trial()
+		"restart":
+			if ui.screen == "title":
+				_new_expedition()
+		"title": _title()
+		"quit":
+			if Console.supports_quit() and _save():
+				get_tree().quit()
+		"library":
+			library_origin = ui.screen
+			if started and not _save(): return
+			library_archived = false
+			library_selected = expedition_id
+			_show_library()
+		"library_back":
+			if library_origin == "station" and started: _home()
+			else: _title()
+		"library_tab":
+			library_archived = argument == "archive"
+			library_selected = ""
+			_show_library()
+		"library_select":
+			library_selected = argument
+			_show_library()
+		"load_slot": _open_expedition(argument)
+		"load_point": _open_expedition(library_selected,argument)
+		"rename_slot":
+			if library.rename(library_selected,argument): _show_library()
+			else: _notice("Enter a name and check that storage is writable.")
+		"archive_slot", "delete_slot":
+			if argument != library_selected or ui.screen != "library": return
+			var changed := library.erase(argument) if action == "delete_slot" else library.archive(argument,not library_archived)
+			if not changed:
+				_notice("The expedition could not be changed.")
+				return
+			if argument == expedition_id:
+				started = false
+				extractors.set_active(false)
+				has_save = false
+				expedition_id = ""
+				var recent := library.most_recent()
+				if not recent.is_empty(): _switch_state(recent)
+			library_selected = ""
+			_show_library()
+		"checkpoint":
+			if expedition_id.is_empty() or not use_saves: return
+			if library.save(expedition_id,snapshot(),play_seconds,true):
+				if ui.screen == "library": _show_library()
+				_notice("Manual save point created.")
+			else: _notice("Save point failed. Check available storage.")
+		"legacy":
+			if _save(): get_tree().change_scene_to_file("res://scenes/main.tscn")
+		"chart": _open_chart()
+		"overview":
+			overview = true
+			confirm_core = false
+			_draw_chart()
+		"select":
+			overview = false
+			selected = clampi(argument.to_int(), 0, world.body_count()-1)
+			confirm_core = false
+			_draw_chart()
+		"close": _close_menu()
+		"transfer":
+			if not world.can_land(selected):
+				_notice(world.unlock_hint(selected))
+				return
+			if pilot.mode == "shuttle" and pilot.dispatch_to(selected):
+				_play()
+			else:
+				_notice("Board the shuttle with F to start a transfer.")
+		"fracture":
+			if not confirm_core:
+				confirm_core = true
+				_draw_chart()
+			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and world.fracture(selected):
+				outposts.retire_body(selected)
+				outposts.network.retire_body(selected)
+				extractors.retire_body(selected)
+				spoil.retire_body(selected)
+				confirm_core = false
+				_draw_chart()
+				_sound("split")
+				_notice("Expedition complete. All worlds reclaimed." if _fractured_count() == world.body_count() else "%s fractured. Debris field recorded." % world.body_name(selected))
+				_save()
+		"tab": _desk(argument)
+		"equip":
+			if economy.equip(argument):
+				pilot.set_stats(economy)
+				ui.desk("craft", true)
+				_notice("Equipped %s" % economy.tool_name())
+				_save()
+		"perform":
+			var result: String = economy.perform(ui.tab, argument)
+			shift.note_action(ui.tab, argument, result)
+			pilot.set_stats(economy)
+			ui.desk(ui.tab, true)
+			_notice(result)
+			_sound("craft" if ui.tab == "craft" else "buy")
+			_update_shift()
+			_save()
+		"guide":
+			_toggle_guide()
+
+func _input(event: InputEvent) -> void:
+	if ui == null:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		latched = false
+	if ui.screen == "chart":
+		if event is InputEventMouseButton:
+			var right_of_menu: bool = event.position.x > 410
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				dragging = event.pressed and right_of_menu
+			if event.pressed and right_of_menu:
+				if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+					zoom = maxf(1.85, zoom * 0.89)
+				elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					zoom = minf(10.0, zoom * 1.12)
+				_update_orbit()
+		if dragging and event is InputEventMouseMotion:
+			yaw -= event.relative.x * 0.009
+			pitch = clampf(pitch + event.relative.y * 0.008, -1.48, 1.48)
+			_update_orbit()
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var key: Key = event.physical_keycode
+	if key == 0:
+		key = event.keycode
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit:
+		if key == KEY_ESCAPE: focus.release_focus()
+		return
+	if ui.screen == "library":
+		if key != KEY_ESCAPE: return
+		_command("library_back","")
+	elif key == KEY_F1:
+		_command("close" if ui.screen == "help" else "help","")
+	elif key == KEY_H and ui.screen != "title":
+		_toggle_guide()
+	elif ui.screen == "title" and key == KEY_ENTER and not focus is BaseButton:
+		_command("play","")
+	elif key == KEY_F5 and started:
+		_command("checkpoint","")
+	elif ui.screen == "play":
+		match key:
+			KEY_ESCAPE: _title()
+			KEY_M: _open_chart()
+			KEY_TAB:
+				if pilot.at_station(): _home()
+				else: _desk("research")
+			KEY_N: survey_on = not survey_on
+			KEY_B:
+				if pilot.mode == "foot": industry.palette(self)
+			KEY_R: turns += 1
+			KEY_E:
+				if not _station_terminal(): _reclaim()
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
+				if pilot.mode != "foot":
+					return
+				slot = key - KEY_1
+				turns = 0
+			_: return
+	elif ui.screen in ["chart", "desk", "station", "help","industry"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
+		_command("close", "")
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+func _physics_process(delta: float) -> void:
+	if ui == null or world.layout_version < 2 or ui.screen == "library":
+		return
+	if not started and ui.screen != "chart":
+		return
+	var previous: Array[Vector3] = world.centers.duplicate()
+	world.advance_orbits(delta)
+	outposts.follow_worlds(previous)
+	extractors.follow_worlds(previous)
+	outposts.network.follow_worlds(previous,world.centers,extractors._sites)
+	pilot.follow_worlds(previous)
+
+
+func _process(delta: float) -> void:
+	if ui == null:
+		return
+	if ui.screen != "chart" or not overview or world.layout_version < 2:
+		chart_tracks.hide()
+	strike_left = maxf(0, strike_left - delta)
+	if ui.screen == "title":
+		yaw += delta * 0.026
+		_update_orbit()
+	elif ui.screen == "chart":
+		_update_orbit()
+	if started and ui.screen != "library":
+		economy.recharge(delta)
+		play_seconds += delta
+		autosave_left -= delta
+		if autosave_left <= 0:
+			autosave_left = 12.0
+			_save()
+	refresh_left -= delta
+	if refresh_left <= 0:
+		refresh_left = 0.10
+		if started and ui.screen != "library":
+			_check_routes()
+			_update_shift()
+		if ui.screen == "play":
+			_update_instruments()
+		else:
+			outposts.show_preview({})
+
+func _target() -> Dictionary:
+	var reach: float = economy.stat("reach")
+	if pilot.mode == "hovercraft":
+		reach = economy.stat("hover_reach")
+	return pilot.target_hit(reach)
+
+func _plan(hit: Dictionary, assist_ground := true) -> Dictionary:
+	if slot < 2 or pilot.mode != "foot":
+		return {}
+	var home := bool(pilot.at_station())
+	var link: bool = SLOTS[slot] in Plans.LINKS or slot == 6
+	if slot == 6 and home: return {}
+	if hit.is_empty():
+		if not link: return {}
+		hit = {"collider":null,"normal":Vector3.UP,"position":pilot.camera.global_position-pilot.camera.global_basis.z*economy.stat("reach"),"aim_only":true}
+	var host: Object = hit.collider
+	var panel := host != null and host.has_meta("kit")
+	if host and home and not (station.buildable_hit(hit) or (panel and host.get_meta("home_body",-2) == -1)):
+		return {}
+	if host and not home and not (host.has_meta("solar_body") or panel or (link and host.has_meta("solar_bore"))):
+		return {}
+	if link:
+		hit = hit.duplicate()
+		hit.ray_origin = pilot.camera.global_position
+		hit.ray_dir = -pilot.camera.global_basis.z
+		hit.ray_length = pilot.camera.global_position.distance_to(hit.position)
+		hit.aim_body = pilot.body_id
+		hit.builder_position = pilot.global_position
+	var up: Vector3 = station.up_axis() if home else Vector3.ZERO
+	var heading: Vector3 = -pilot.camera.global_basis.z
+	if home and host and not panel:
+		var socket: Vector3 = station.to_local(hit.position)
+		socket.x = snappedf(socket.x,Outposts.BAY)
+		socket.z = snappedf(socket.z,Outposts.BAY)
+		hit = hit.duplicate()
+		hit.aim_position = hit.position
+		hit.position = station.to_global(socket)
+		heading = -station.global_basis.z
+	var plan: Dictionary
+	if slot == 6:
+		var route: int = extractors.route_for(turns)
+		plan = outposts.BeltSnap.bore_layout(outposts,hit,pilot.body_id,route)
+		if plan.is_empty() and host and host.has_meta("solar_body"):
+			plan = extractors.deployment(hit.position,pilot.body_id,route)
+	else:
+		plan = outposts.layout(SLOTS[slot],hit,world.center_of(pilot.body_id),heading,turns,up)
+	if plan.is_empty() and assist_ground and hit.get("aim_only",false):
+		# When the crosshair skims a shelf, try the ground just below the
+		# visible ray. Keep the normal reach, deck and footprint checks.
+		var reach: float = economy.stat("reach")
+		for fraction in [.95,.75,.55]:
+			var sample: Vector3 = hit.ray_origin + hit.ray_dir * (reach*float(fraction))
+			var radial: Vector3 = up if home else (sample-world.center_of(pilot.body_id)).normalized()
+			var footing: Dictionary = pilot._ray(sample+radial*.12,sample-radial*1.15)
+			if footing.is_empty() or pilot.camera.global_position.distance_to(footing.position) > reach: continue
+			if not footing.collider.has_meta("solar_body") and not (home and station.buildable_hit(footing)): continue
+			var grounded := _plan(footing,false)
+			if not grounded.is_empty(): return grounded
+	if plan.get("fit_intake",false):
+		plan.snap_hint += " · 1 intake kit" if economy.items.get("inlet",0) > 0 else " · Needs 1 intake kit"
+	if home and not plan.is_empty():
+		if plan.kind == "teleporter" or not station.can_build_at(plan.pose.origin):
+			return {}
+		plan.body = -1
+	if not plan.is_empty():
+		var local_player: Vector3 = plan.pose.affine_inverse() * pilot.global_position
+		var bounds := Fittings.dimensions(plan.kind)
+		if absf(local_player.x) < bounds.x*.5+.24 and absf(local_player.z) < bounds.z*.5+.24 and local_player.y < bounds.y+.54 and local_player.y > -.7:
+			return {}
+	return plan
+
+const ExcavationHead = preload("res://solar/economy/excavation_head.gd")
+
+func _primary(at_contact := false) -> void:
+	if ui.screen != "play" or pilot.mode == "shuttle" or (strike_left > 0 and not at_contact) or (slot > 0 and latched):
+		return
+	if pick_contact != null and not at_contact:
+		return
+	if slot == 0 and not at_contact and _station_terminal():
+		return
+	var hit := _target()
+	if hit.is_empty() and slot != 6 and SLOTS[slot] not in Plans.LINKS:
+		_notice("Aim at nearby ground." if slot < 2 else "Aim at the ground or an existing panel.")
+		return
+	if slot == 6:
+		var plan := _plan(hit)
+		if plan.get("fit_intake",false) and economy.items.get("inlet",0) <= 0:
+			_notice("Fabricate one drill intake to couple this belt to the bore.")
+			return
+		if plan.is_empty() or not extractors.deploy(plan.pose.origin,plan.body,plan.route,plan.front,plan.get("anchor")):
+			_notice("Choose clear rock at least 5 m from another bore and outside its pit, with a bore kit in stock.")
+			return
+		if plan.get("fit_intake",false):
+			economy.consume("inlet")
+			plan.anchor.set_meta("coupled",true)
+		_notice("Bore deployed. Snap a belt or intake to its discharge, or right-click to collect ore.")
+		_sound("place")
+	elif slot >= 2:
+		var plan := _plan(hit)
+		if plan.get("fit_intake",false) and economy.items.get("inlet",0) <= 0:
+			_notice("Fabricate one drill intake to couple this belt to the bore.")
+			return
+		if not plan.is_empty() and economy.consume(SLOTS[slot]):
+			if plan.get("fit_intake",false): economy.consume("inlet")
+			outposts.place(plan)
+			_sound("place")
+			strike_left = 0.25
+		else:
+			_notice("Find a clear footing or fabricate another kit at the desk.")
+	elif not hit.collider.has_meta("solar_body"):
+		_notice("Aim at rock to excavate.")
+		return
+	else:
+		var empty_spoil: bool = pilot.mode == "hovercraft" and economy.installed("hover_discharge")
+		var eject: bool = slot == 0 and pilot.mode == "foot" and economy.tool_energy_cost() > 0 and economy.installed("spoil_ejector")
+		if not economy.can_mine() and not (empty_spoil or eject):
+			_notice("Cargo full. Open the exchange with Tab to sell ore.")
+			return
+		var blast := slot == 1
+		if blast and int(economy.items.get("dynamite",0)) <= 0:
+			_notice("Fabricate flux dynamite at the expedition desk.")
+			return
+		if not blast and pilot.mode == "foot" and economy.tool_energy < economy.tool_energy_cost():
+			_notice("Cutter recharging. Equip the survey pick in the workshop for an unpowered cut.")
+			strike_left = 0.45
+			return
+		var tool_id: String = economy.tool_id()
+		if not blast and pilot.mode == "foot" and tool_id in ["pick","alloy_pick"]:
+			if not at_contact:
+				pilot.begin_swing()
+				strike_left = economy.stat("cooldown")
+				var delay := preload("res://solar/pilot/fieldworks/tool_motion.gd").contact_time(tool_id)
+				var timer := get_tree().create_timer(delay,false,true)
+				pick_contact = timer
+				await timer.timeout
+				if pick_contact == timer:
+					pick_contact = null
+					if slot == 0 and pilot.mode == "foot" and economy.tool_id() == tool_id:
+						_primary(true)
+				return
+			pilot.strike_feedback()
+		elif not blast:
+			pilot.play_strike()
+		var point: Vector3 = hit.position - hit.normal * 0.30
+		var id: int = world.nearest_body(point)
+		if not world.can_land(id):
+			_notice(world.unlock_hint(id))
+			return
+		var mounted: bool = pilot.mode == "hovercraft"
+		var side: Vector3 = pilot.camera.global_basis.x
+		if blast:
+			if is_instance_valid(fuse_marker):
+				return
+			var charge: MeshInstance3D = preload("res://solar/pilot/fieldworks/flux_charge.tscn").instantiate()
+			var paint: StandardMaterial3D = charge.get_node("Indicator").material_override
+			world.bodies[id].add_child(charge)
+			charge.global_transform = pilot.charge_pose()
+			pilot.show_charge(true,false)
+			var final_rotation := Quaternion(Vector3.UP,Vector3(hit.normal).normalized())
+			var local_hit: Vector3 = hit.position - world.center_of(id)
+			var planted := local_hit + Vector3(hit.normal)*.13
+			var pulse := charge.create_tween()
+			pulse.tween_property(charge,"position",planted,.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			pulse.parallel().tween_property(charge,"quaternion",final_rotation,.08)
+			for flash in 3:
+				pulse.tween_property(paint,"emission_energy_multiplier",3.0,.08)
+				pulse.tween_property(paint,"emission_energy_multiplier",.2,.08)
+			fuse_marker = charge
+			_sound("place")
+			latched = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+			await get_tree().create_timer(.56).timeout
+			if not is_instance_valid(charge) or charge != fuse_marker:
+				return
+			hit.position = world.center_of(id) + local_hit
+			_cancel_fuse()
+			if world.is_fractured(id) or int(economy.items.get("dynamite",0)) <= 0:
+				return
+			pilot.add_shake(.65)
+		var report := {}
+		var removed: Dictionary = ExcavationHead.excavate(world, economy, id, hit.position, hit.normal, side, blast, mounted, report)
+		if removed.is_empty():
+			return
+		if blast:
+			economy.consume("dynamite")
+		var previous_level: int = economy.level
+		var first_jobs: Array = economy.rows("contracts")
+		var first_offer_before: bool = first_jobs[0].enabled
+		var accepted: Dictionary = economy.collect(removed, id)
+		var excess := Spoil.remainder(removed,accepted) if eject else {}
+		if not excess.is_empty():
+			spoil.deposit(world,id,pilot.global_position + side * .7,excess)
+		economy.record_excavation(id, world.progress(id))
+		if not at_contact:
+			strike_left = economy.stat("hover_cycle" if pilot.mode == "hovercraft" else "cooldown")
+		_sound("split" if blast else pilot.cutter_sound())
+		_impact(hit.position, hit.normal, blast, removed, id)
+		var pickup := PackedStringArray()
+		var floating: Array = []
+		for ore in accepted:
+			pickup.append("+%d %s" % [accepted[ore], Catalog.ORES[ore].name])
+			floating.append({"text":"+%d %s" % [accepted[ore], Catalog.ORES[ore].name], "color":_ore_color(ore, id).lightened(.25)})
+		ui.strike_feedback(floating)
+		var message := "Clearing spoil · cargo full" if pickup.is_empty() else "   ".join(pickup)
+		if not excess.is_empty():
+			var dropped := "%d loose ore dropped" % Spoil.units(excess)
+			message = dropped if pickup.is_empty() else message + "   ·   " + dropped
+		if not first_offer_before and economy.rows("contracts")[0].enabled:
+			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
+		if previous_level != economy.level:
+			message += "   ·   Reached level %d" % economy.level
+		if not core_seen[id] and report.get("core",false):
+			core_seen[id] = true
+			message = "%s core exposed. Breakup recorded in the orbital survey." % world.body_name(id)
+		_notice(message)
+	if slot > 0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		latched = true
+	_update_instruments()
+
+func _reclaim() -> void:
+	if pilot.mode != "foot":
+		return
+	var hit := _target()
+	if hit.is_empty():
+		return
+	var problem: String = outposts.reclaim_hint(hit.collider)
+	if not problem.is_empty():
+		_notice(problem)
+		return
+	var coupled: bool = hit.collider.get_meta("coupled",false)
+	var kind: String = outposts.reclaim(hit.collider)
+	if not kind.is_empty():
+		economy.items[kind] = int(economy.items.get(kind,0)) + 1
+		_sound("remove")
+		if coupled: economy.items["inlet"] = int(economy.items.get("inlet",0))+1
+		_notice("Reclaimed belt and intake kits." if coupled else "Reclaimed one %s kit." % kind)
+
+func _station_terminal() -> bool:
+	if not pilot.at_station():
+		return false
+	var hit: Dictionary = pilot.target_hit(5.0)
+	if hit.is_empty(): return false
+	match station.terminal_kind(hit.collider):
+		"deploy": _home()
+		"research": _desk("research")
+		"build": _command("build","")
+		_: return false
+	return true
+
+func _interact() -> void:
+	if ui.screen != "play" or pilot.mode == "shuttle" or _station_terminal():
+		return
+	var mask := 1 | Spoil.LAYER if pilot.mode == "foot" else 1
+	var hit: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,mask)
+	if not hit.is_empty() and spoil.amount(hit.collider) > 0:
+		_notice(spoil.collect(hit.collider,economy))
+		_update_instruments()
+		return
+	if hit.is_empty():
+		_notice("Point the scanner at a nearby rock face.")
+	elif pilot.mode == "foot" and hit.collider is StaticBody3D and industry.open(self,hit.collider):
+		return
+	elif outposts.operate(hit.collider):
+		_sound("door")
+	elif not hit.collider.has_meta("solar_body"):
+		var receipt: String = extractors.interact(hit.collider)
+		if not receipt.is_empty():
+			_notice(receipt)
+	else:
+		var sample: String = world.scan(hit.position - hit.normal * 0.65)
+		if Catalog.ORES.has(sample):
+			var ore: Dictionary = Catalog.ORES[sample]
+			_notice("%s   ·   Exchange value %d cr per unit" % [ore.name, ore.price])
+			_sound("ping")
+
+func _update_instruments() -> void:
+	pilot.show_charge(slot == 1, not is_instance_valid(fuse_marker) and int(economy.items.get("dynamite",0)) > 0)
+	var id: int = pilot.body_id
+	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
+	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
+	var cue := "Mine with left click   ·   Tab opens skills"
+	var building: bool = pilot.mode == "foot" and slot >= 2
+	var plan := _plan(_target()) if building else {}
+	if pilot.mode == "shuttle":
+		tool = "Shuttle   ·   %.1f m/s" % pilot.velocity.length()
+		cue = "M to plot a route or return to the station"
+	elif pilot.mode == "hovercraft":
+		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
+		cue = "Space rise   ·   Ctrl descend   ·   X brake   ·   Click to cut   ·   V stow"
+	elif slot >= 2 and slot != 6:
+		cue = "Aim at an open socket or clear footing" if plan.is_empty() else str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
+	elif slot == 6:
+		var route: int = extractors.route_for(turns)
+		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[route]
+		if route == extractors.PIT:
+			cue = "Open pit bore · %.0f m wide, ramps down behind the rig   ·   R change path   ·   Click to place" % (extractors.pit_width()*2.0)
+		if plan.has("joined_socket"): cue = "%s · %s · Click to place" % [extractors.ROUTES[route],plan.snap_hint]
+	elif pilot.at_station():
+		cue = "Tab for station services   ·   B for construction kits"
+	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
+		cue = "Mine 8 ore, then claim First sample in Contracts"
+	if pilot.at_station():
+		var hit: Dictionary = pilot.target_hit(5.0)
+		if not hit.is_empty():
+			match station.terminal_kind(hit.collider):
+				"deploy": cue = "E to open the deployment console"
+				"research": cue = "E to open the skill tree"
+				"build": cue = "E to start building in a workshop bay"
+	elif survey_on:
+		loc += "   ·   %.1f%% cleared" % (world.progress(id)*100.0)
+	var stock := "Level %d   ·   %d cr   ·   Cargo %d/%d" % [economy.level,economy.credits,economy.cargo_used(),economy.hold_capacity()]
+	if pilot.mode == "foot" and slot == 0 and economy.tool_energy_cost() > 0.0:
+		tool += "   ·   Cell %d%%" % roundi(100.0 * economy.tool_energy / economy.stat("tool_capacity"))
+	elif pilot.mode == "hovercraft" and economy.vehicle_load() > 0:
+		tool += "   ·   Pod %d" % economy.vehicle_load()
+	if pilot.mode == "foot" and not pilot.at_station():
+		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
+	ui.metrics(loc, tool, stock, cue)
+	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
+	_update_aim(plan)
+	outposts.show_preview(plan)
+
+func _ore_color(ore: String, body: int) -> Color:
+	var index := Body.MATERIALS.find(ore)
+	if index <= 0:
+		return System.STONE_TINTS[clampi(body,0,System.STONE_TINTS.size()-1)]
+	return Body.ORE_COLORS[index]
+
+var _veil_mode := "foot"
+func _veil_on_mode(next: String) -> void:
+	# Landing, launching and docking jump the camera; the hovercraft toggle does not.
+	if (next == "shuttle") != (_veil_mode == "shuttle"):
+		_cut_in(.4)
+	_veil_mode = next
+
+## Fades in from black over the given time. Used when the view jumps to a new place.
+func _cut_in(duration: float) -> void:
+	if not is_instance_valid(fader) or not is_inside_tree():
+		return
+	fader.modulate.a = 1.0
+	var t := create_tween()
+	t.tween_interval(.05)
+	t.tween_property(fader,"modulate:a",0.0,duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+## Tells the reticle what the next click does, so the player never clicks blind.
+func _update_aim(plan: Dictionary = {}) -> void:
+	if pilot.mode == "shuttle":
+		ui.aim("none")
+		return
+	if pilot.at_station():
+		var near: Dictionary = pilot.target_hit(5.0)
+		var kind: String = "" if near.is_empty() else station.terminal_kind(near.collider)
+		var names := {"deploy":"Deployment console", "research":"Skill tree", "build":"Workshop bay"}
+		if names.has(kind):
+			ui.aim("use", names[kind])
+		elif slot >= 2 and slot != 6:
+			ui.aim("build" if not plan.is_empty() else "none")
+		else:
+			ui.aim("none")
+		return
+	if pilot.mode == "foot" and spoil.has_piles():
+		var near: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,1 | Spoil.LAYER)
+		if not near.is_empty() and spoil.amount(near.collider) > 0:
+			ui.aim("use","Right-click · collect %d loose ore" % spoil.amount(near.collider))
+			return
+	if slot >= 2:
+		ui.aim("build" if not plan.is_empty() else "none")
+		return
+	var hit := _target()
+	if hit.is_empty():
+		ui.aim("none")
+		return
+	if not hit.collider.has_meta("solar_body"):
+		var kit := str(hit.collider.get_meta("kit",""))
+		if kit in Plans.MACHINES:
+			ui.aim("use","Right click · "+Plans.label(kit))
+		else:
+			ui.aim("use" if hit.collider.has_meta("solar_bore") or kit == "door" else "none")
+		return
+	if slot == 6:
+		ui.aim("build")
+		return
+	var sample: String = world.scan(Vector3(hit.position) - Vector3(hit.normal)*0.65)
+	if Catalog.ORES.has(sample) and sample != "stone":
+		ui.aim("ore", "%s  ·  %d cr" % [Catalog.ORES[sample].name, Catalog.ORES[sample].price])
+	else:
+		ui.aim("vehicle" if pilot.mode == "hovercraft" else "rock")
+
+func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body := 0) -> void:
+	if blast:
+		var flash := OmniLight3D.new()
+		flash.light_color = Color("#ffbd79")
+		flash.light_energy = 4.0
+		flash.omni_range = 7.0
+		add_child(flash)
+		flash.global_position = point + normal*.35
+		var decay := flash.create_tween()
+		decay.tween_property(flash,"light_energy",0.0,.14)
+		decay.tween_callback(flash.queue_free)
+	# Chips take the colour of what was actually cut, with ore picked out first.
+	var tint := Color("#ffc172") if blast else _ore_color("stone", body)
+	var best := 0
+	for ore in removed:
+		if ore != "stone" and int(removed[ore]) > best:
+			best = int(removed[ore])
+			tint = _ore_color(ore, body)
+	_dust(point, normal, _ore_color("stone", body), 1.6 if blast else 1.0)
+	var particles := CPUParticles3D.new()
+	particles.one_shot = true
+	particles.amount = 44 if blast else 14
+	particles.lifetime = 0.68
+	particles.explosiveness = 0.98
+	particles.direction = normal
+	particles.spread = 61.0
+	particles.gravity = -normal * 9.0
+	particles.initial_velocity_min = 1.5
+	particles.initial_velocity_max = 9.0 if blast else 4.0
+	particles.scale_amount_min = 0.32
+	particles.scale_amount_max = 1.0
+	var chip := PrismMesh.new()
+	chip.size = Vector3(0.13,0.12,0.10)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	if best > 0:
+		# Ore chips catch the light so a good strike reads at a glance.
+		mat.emission_enabled = true
+		mat.emission = tint
+		mat.emission_energy_multiplier = .6
+	chip.material = mat
+	particles.mesh = chip
+	add_child(particles)
+	particles.global_position = point
+	particles.emitting = true
+	particles.finished.connect(particles.queue_free)
+
+func _dust(point: Vector3, normal: Vector3, tint: Color, size_scale: float) -> void:
+	# A slow puff of rock flour that hangs in low gravity after the chips fly.
+	var puff := CPUParticles3D.new()
+	puff.one_shot = true
+	puff.amount = 10
+	puff.lifetime = 1.3
+	puff.explosiveness = .9
+	puff.direction = normal
+	puff.spread = 75.0
+	puff.gravity = Vector3.ZERO
+	puff.initial_velocity_min = .3
+	puff.initial_velocity_max = 1.3
+	puff.damping_min = .8
+	puff.damping_max = 1.6
+	puff.scale_amount_min = .5*size_scale
+	puff.scale_amount_max = 1.1*size_scale
+	var fade := Curve.new()
+	fade.add_point(Vector2(0,.4))
+	fade.add_point(Vector2(.25,1))
+	fade.add_point(Vector2(1,1.6))
+	puff.scale_amount_curve = fade
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(tint.lightened(.2),.55))
+	ramp.set_color(1,Color(tint,0))
+	puff.color_ramp = ramp
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.45,.45)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _soft_dot()
+	quad.material = mat
+	puff.mesh = quad
+	add_child(puff)
+	puff.global_position = point + normal*.15
+	puff.emitting = true
+	puff.finished.connect(puff.queue_free)
+
+var _dot_texture: GradientTexture2D
+func _soft_dot() -> GradientTexture2D:
+	if _dot_texture == null:
+		var g := Gradient.new()
+		g.set_color(0,Color.WHITE)
+		g.set_color(1,Color(1,1,1,0))
+		_dot_texture = GradientTexture2D.new()
+		_dot_texture.gradient = g
+		_dot_texture.fill = GradientTexture2D.FILL_RADIAL
+		_dot_texture.fill_from = Vector2(.5,.5)
+		_dot_texture.fill_to = Vector2(.5,0)
+		_dot_texture.width = 32
+		_dot_texture.height = 32
+	return _dot_texture
+
+func _mode_changed(value: String) -> void:
+	economy.vehicle_access = value == "hovercraft"
+	if value == "hovercraft":
+		slot = 0
+		latched = false
+	if started and value != "shuttle" and not pilot.at_station() and not world.is_fractured(pilot.body_id):
+		economy.visit(pilot.body_id)
+	refresh_left = 0
+
+func _notice(line: String) -> void:
+	if is_instance_valid(ui):
+		ui.message(line)
+
+func _sound(id: String) -> void:
+	var audio := get_node_or_null("/root/Sfx")
+	if audio:
+		audio.play(id, -6.0)
+
+func _remember_routes() -> void:
+	known_routes.clear()
+	for i in world.body_count():
+		known_routes.append(world.can_land(i))
+
+func _check_routes() -> void:
+	for i in known_routes.size():
+		if not known_routes[i] and world.can_land(i):
+			known_routes[i] = true
+			_sound("goal")
+			_notice("New route unlocked · " + world.body_name(i))
+			if ui.screen == "chart": _draw_chart()
+			elif ui.screen == "station": ui.station_home()
+
+func _fractured_count() -> int:
+	var count := 0
+	for id in world.body_count():
+		if world.is_fractured(id):
+			count += 1
+	return count
+
+func snapshot() -> Dictionary:
+	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
+		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
+		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
+
+func _load_state(data: Dictionary) -> void:
+	pick_contact = null
+	_cancel_fuse()
+	world.restore(data.world)
+	if int(data.get("version",1)) == 1:
+		var visited: Dictionary = data.economy.get("landings",{})
+		for key in visited:
+			if visited[key] and str(key).is_valid_int(): world.inherit_landing(int(key))
+		if data.pilot.get("mode","foot") != "shuttle":
+			world.inherit_landing(int(data.pilot.get("body",0)))
+		for i in mini(3, world.body_count()):
+			if data.world.has(str(i)): world.inherit_landing(i)
+	outposts.restore(data.get("structures", []))
+	economy.restore(data.economy)
+	extractors.restore(data.get("extractors",[]))
+	outposts.network.restore(data.get("freight",{}))
+	spoil.restore(world,data.get("spoil",[]))
+	pilot.set_stats(economy)
+	pilot.restore(data.pilot)
+	economy.vehicle_access = pilot.mode == "hovercraft"
+	_remember_routes()
+	shift = FirstShift.new()
+	if data.has("shift"):
+		shift.restore(data.shift)
+	else:
+		shift.adopt_existing_save()
+	var cores: Array = data.get("cores", [])
+	core_seen.fill(false)
+	for i in mini(world.body_count(),cores.size()):
+		core_seen[i] = bool(cores[i])
+	survey_on = bool(data.get("survey",true))
+	if data.has("slot_kind"):
+		slot = maxi(0,SLOTS.find(data.slot_kind))
+	else:
+		# The former pipe slot followed the belt. Older later slots shift down by one.
+		var old_slot := int(data.get("slot",0))
+		slot = clampi(old_slot - int(old_slot > SLOTS.find("belt")), 0, SLOTS.size()-1)
+	if pilot.mode == "hovercraft": slot = 0
+
+func _conveyor_trial() -> void:
+	var data: Dictionary = preload("res://solar/industry/conveyor_trial.gd").expedition()
+	var id := ""
+	if use_saves:
+		id = library.create("Vesper conveyor trial", data)
+		if id.is_empty() or not library.select(id):
+			_notice("Could not open the conveyor trial. Check available save storage.")
+			return
+	_load_state(data)
+	expedition_id = id
+	play_seconds = 0.0
+	autosave_left = 12.0
+	has_save = use_saves
+	fresh_system = false
+	station_introduction = false
+	turns = 0
+	strike_left = 0.0
+	latched = false
+	_play()
+	_notice("Follow a rock from the bore to the stockpile. Right-click the stockpile to collect it.")
+
+func _new_expedition() -> void:
+	var previous := snapshot()
+	spoil.restore(world,[])
+	var veteran: bool = shift.status == "complete" or shift.hidden
+	if not fresh_system:
+		var next_seed := randi_range(1,2000000000)
+		world.regenerate(next_seed if next_seed != world.expedition_seed else next_seed + 1)
+	fresh_system = false
+	outposts.restore([])
+	economy = Progression.new()
+	shift = FirstShift.new()
+	shift.hidden = veteran
+	extractors.restore([])
+	outposts.network.restore({})
+	extractors.setup(world,economy)
+	economy.set_world_count(world.body_count())
+	ui.eco = economy
+	pilot.set_stats(economy)
+	pilot.configure(world)
+	pilot.dock_station()
+	core_seen.fill(false)
+	slot = 0
+	survey_on = true
+	turns = 0
+	strike_left = 0
+	latched = false
+	_remember_routes()
+	var id := library.create("",snapshot()) if use_saves else ""
+	if use_saves and id.is_empty():
+		_load_state(previous)
+		_notice("Could not create the expedition. Check available storage.")
+		return
+	expedition_id = id
+	play_seconds = 0.0
+	autosave_left = 12.0
+	if use_saves: library.select(id)
+	has_save = use_saves
+	_home()
+
+func _show_library() -> void:
+	pilot.set_active(false)
+	extractors.set_active(false)
+	SaveBrowser.show(ui,library,library_archived,library_selected,expedition_id)
+
+func _switch_state(id: String, point := "") -> bool:
+	var previous := library.read_state(id) if not point.is_empty() else {}
+	var loaded := library.read_state(id,point)
+	if loaded.is_empty():
+		return false
+	if not previous.is_empty() and previous.data != loaded.data:
+		if not library.save(id,previous.data,previous.preview.seconds,true,"Before checkpoint restore"):
+			return false
+	if not library.select(id): return false
+	_load_state(loaded.data)
+	expedition_id = id
+	play_seconds = loaded.preview.seconds
+	autosave_left = 12.0
+	has_save = true
+	turns = 0
+	latched = false
+	strike_left = 0.0
+	return true
+
+func _open_expedition(id: String, point := "") -> void:
+	if not _switch_state(id,point):
+		_notice("This save could not be opened. Other expeditions are available.")
+		return
+	_resume()
+
+func _save() -> bool:
+	if not use_saves or not started:
+		return true
+	if expedition_id.is_empty():
+		expedition_id = library.create("",snapshot())
+		if not expedition_id.is_empty(): library.select(expedition_id)
+	if expedition_id.is_empty() or not library.save(expedition_id,snapshot(),play_seconds):
+		_notice("Could not save this expedition. Check available storage.")
+		return false
+	has_save = true
+	return true
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and manages_window_quit:
+		if _save(): get_tree().quit()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and started:
+		_save()
+
+func _exit_tree() -> void:
+	if manages_window_quit:
+		get_tree().auto_accept_quit = previous_quit_policy
+
+func _shift_place() -> String:
+	if pilot.at_station():
+		return "station" if ui.screen == "station" else "deck"
+	return "shuttle" if pilot.mode == "shuttle" else "surface"
+
+## Advance the First Shift from what the pilot has actually done, then show the next instruction.
+func _update_shift() -> void:
+	if shift == null or ui == null:
+		return
+	var was: String = shift.status
+	var finished: Array = shift.observe(economy, pilot.at_station(), pilot.mode, pilot.body_id)
+	if shift.status == "complete" and was != "complete":
+		_sound("goal")
+		_notice("First shift complete! Your next goal is on the guide card.")
+		_save()
+	elif not finished.is_empty() and not shift.hidden:
+		_sound("goal")
+		_notice("✓  " + "   ✓  ".join(finished))
+	ui.set_guide(shift.guide(economy, _shift_place(), world.progress(0)))
+
+func _toggle_guide() -> void:
+	shift.show(shift.hidden)
+	_update_shift()
+	if ui.screen == "help":
+		ui.help()
+	_notice("Guide hidden. F1 opens the handbook to bring it back." if shift.hidden else "Guide shown.")

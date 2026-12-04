@@ -1,0 +1,1059 @@
+extends Control
+## Interface for station departures, field instruments, research and the live orbital chart.
+signal command(action: String, argument: String)
+const SkillMap = preload("res://solar/ui/skill_map.gd")
+const HudFx = preload("res://solar/ui/hud_fx.gd")
+const Catalog = preload("res://solar/economy/catalog.gd")
+const Ink = preload("res://solar/ui/field_ink.gd")
+const SurveyPaper = preload("res://solar/ui/survey_paper.gd")
+const SurveyGlyph = preload("res://solar/ui/survey_glyph.gd")
+const FieldButton = preload("res://solar/ui/field_button.gd")
+const Facts = preload("res://solar/ui/item_facts.gd")
+const INK := Ink.INK
+const CARD := Ink.PLATE
+const TEXT := Ink.PAPER
+const MUTED := Ink.QUIET
+const MINT := Ink.ICE
+const AMBER := Ink.COPPER
+const BORDER := Ink.LINE
+const TABS := {"research":"Skill tree", "craft":"Workshop", "market":"Market", "contracts":"Contracts"}
+var eco
+var world
+var screen := ""
+var tab := "research"
+var title_face: SystemFont
+var body_face: SystemFont
+var readout_face: SystemFont
+var page_motion: Tween
+var hud_loc: Label
+var hud_tool: Label
+var hud_stats: Label
+var hud_use: Label
+var hud_cargo: ProgressBar
+var hud_fx
+var _cargo_shown := 0.0
+var toast_label: Label
+var toast_left := 0.0
+var list_scroll: ScrollContainer
+var orbit_tags: Array[Button] = []
+var tree_map
+var inspector: VBoxContainer
+var branch_buttons := {}
+var tree_scale: Label
+var later_button: Button
+var chosen_group := "Mining Tools"
+var contract_series := "Survey"
+var chosen_skill := ""
+var show_later := false
+var tree_view := {}
+var market_mode := "sell"
+var work_mode := "Equipment"
+var recipe_to_show := ""
+var chart_sidebar: PanelContainer
+## The row whose facts the workshop or market inspector shows, per tab.
+var inspected := {"craft": "", "market": ""}
+var fact_box: VBoxContainer
+var catalog_fact_scroll: ScrollContainer
+var row_panels := {}
+var guide := {}
+var guide_card: PanelContainer
+var guide_label: Label
+var guide_title: Label
+var guide_text: Label
+
+func configure(state, system) -> void:
+	eco = state
+	world = system
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_face = SystemFont.new()
+	title_face.font_names = PackedStringArray(["Barlow Semi Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial"])
+	title_face.font_weight = 700
+	body_face = SystemFont.new()
+	body_face.font_names = PackedStringArray(["Inter", "Bahnschrift", "Segoe UI", "Arial"])
+	var ui_theme := Theme.new()
+	ui_theme.default_font = body_face
+	ui_theme.default_font_size = 16
+	theme = ui_theme
+	readout_face = SystemFont.new()
+	readout_face.font_names = PackedStringArray(["IBM Plex Mono","Consolas","DejaVu Sans Mono","monospace"])
+	var edit_style := _style(Ink.INK,BORDER)
+	var edit_focus := _style(Ink.INK,MINT)
+	ui_theme.set_stylebox("normal","LineEdit",edit_style)
+	ui_theme.set_stylebox("focus","LineEdit",edit_focus)
+	ui_theme.set_color("font_color","LineEdit",TEXT)
+	ui_theme.set_color("font_placeholder_color","LineEdit",MUTED)
+	for scrollbar in ["VScrollBar","HScrollBar"]:
+		ui_theme.set_stylebox("scroll",scrollbar,_style(INK,INK,3,3))
+		ui_theme.set_stylebox("grabber",scrollbar,_style(BORDER,BORDER,3,3))
+		ui_theme.set_stylebox("grabber_highlight",scrollbar,_style(MINT,MINT,3,3))
+
+func _clear(page: String) -> void:
+	if is_instance_valid(tree_map):
+		tree_view = tree_map.get_view_state()
+		chosen_group = tree_map.group
+		chosen_skill = tree_map.selected
+		show_later = tree_map.preview_all
+	tree_map = null
+	hud_fx = null
+	hud_cargo = null
+	list_scroll = null
+	toast_label = null
+	guide_card = null
+	chart_sidebar = null
+	fact_box = null
+	catalog_fact_scroll = null
+	row_panels.clear()
+	orbit_tags.clear()
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	var changed := page != screen
+	screen = page
+	if page_motion:
+		page_motion.kill()
+	modulate.a = 1.0
+	if changed and page != "play" and is_inside_tree():
+		modulate.a = 0.35
+		page_motion = create_tween()
+		page_motion.tween_property(self,"modulate:a",1.0,.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+func _style(color: Color, outline: Color, horizontal := 13, vertical := 8) -> StyleBoxFlat:
+	var result := StyleBoxFlat.new()
+	result.bg_color = color
+	result.border_color = outline
+	result.set_border_width_all(1)
+	result.set_corner_radius_all(2)
+	result.content_margin_left = horizontal
+	result.content_margin_right = horizontal
+	result.content_margin_top = vertical
+	result.content_margin_bottom = vertical
+	return result
+
+func _txt(container: Control, caption: String, pt := 16, color := TEXT, bold := false, wrap := false) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_override("font",title_face if bold else body_face)
+	label.add_theme_font_size_override("font_size",pt)
+	label.add_theme_color_override("font_color",color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if wrap:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	container.add_child(label)
+	return label
+
+func _button_style(b: Button, primary := false, compact := false) -> void:
+	b.set_meta("primary", primary)
+	b.set_meta("compact", compact)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font",body_face)
+	b.add_theme_font_size_override("font_size",15 if compact else 17)
+	var x := 12 if compact else 17
+	var y := 5 if compact else 9
+	var normal := _style(AMBER if primary else CARD,AMBER if primary else BORDER,x,y)
+	var hover := _style(Ink.SUN if primary else MINT,MINT,x,y)
+	var pressed := _style(MINT,MINT,x,y)
+	if b is FieldButton and b.menu_entry:
+		for state in [normal,hover,pressed]:
+			state.content_margin_right = 43
+	b.add_theme_stylebox_override("normal",normal)
+	b.add_theme_stylebox_override("hover",hover)
+	b.add_theme_stylebox_override("pressed",pressed)
+	b.add_theme_stylebox_override("disabled",_style(Ink.PANEL,BORDER,x,y))
+	var focus := _style(Color.TRANSPARENT,MINT)
+	focus.set_border_width_all(2)
+	b.add_theme_stylebox_override("focus",focus)
+	b.add_theme_color_override("font_color",INK if primary else TEXT)
+	b.add_theme_color_override("font_hover_color",INK)
+	b.add_theme_color_override("font_pressed_color",INK)
+	b.add_theme_color_override("font_disabled_color",MUTED)
+
+func _readout(parent: Control, caption: String, pt := 13, tint := MINT) -> Label:
+	var label := _txt(parent,caption,pt,tint)
+	label.add_theme_font_override("font",readout_face)
+	return label
+
+func _glyph(parent: Control, kind: String, side: int, tint := MINT, bearing := -0.35) -> Control:
+	var icon := SurveyGlyph.new()
+	icon.kind = kind
+	icon.tint = tint
+	icon.bearing = bearing
+	icon.custom_minimum_size = Vector2.ONE*side
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	parent.add_child(icon)
+	return icon
+
+func _entry(parent: Control, caption: String, action: String, argument := "", primary := false) -> Button:
+	var button: Button = _cmd(parent,caption,action,argument,primary)
+	button.set("menu_entry",true)
+	_button_style(button,primary)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 43
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.tooltip_text = caption
+	return button
+
+func _act(parent: Control, caption: String, callback: Callable, primary := false, compact := false) -> Button:
+	var b := FieldButton.new()
+	b.text = caption
+	_button_style(b,primary,compact)
+	b.pressed.connect(callback)
+	parent.add_child(b)
+	return b
+
+func _cmd(parent: Control, caption: String, action: String, argument := "", primary := false, compact := false) -> Button:
+	return _act(parent,caption,func(): command.emit(action,argument),primary,compact)
+
+func _row(parent: Control, gap := 8) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",gap)
+	parent.add_child(row)
+	return row
+
+func _stack(parent: Control, gap := 8) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation",gap)
+	parent.add_child(v)
+	return v
+
+func _flex(parent: Control) -> Control:
+	var pad := Control.new()
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(pad)
+	return pad
+
+func _rule(parent: Control) -> void:
+	var line := ColorRect.new()
+	line.color = BORDER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.custom_minimum_size.y = 1
+	parent.add_child(line)
+
+func _anchor(node: Control, anchors: Vector4, margins: Vector4) -> void:
+	node.anchor_left=anchors.x
+	node.anchor_top=anchors.y
+	node.anchor_right=anchors.z
+	node.anchor_bottom=anchors.w
+	node.offset_left=margins.x
+	node.offset_top=margins.y
+	node.offset_right=margins.z
+	node.offset_bottom=margins.w
+
+func _slide_in(frame: Control) -> void:
+	var left := frame.offset_left
+	var right := frame.offset_right
+	frame.offset_left -= 12
+	frame.offset_right -= 12
+	var opening := frame.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	opening.tween_property(frame,"offset_left",left,.23)
+	opening.tween_property(frame,"offset_right",right,.23)
+
+func _panel(parent: Control, opaque := true, padding := 16) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var surface := _style(Ink.PANEL if opaque else Color(INK,.91),BORDER,padding,padding)
+	surface.border_width_top = 2
+	panel.add_theme_stylebox_override("panel",surface)
+	parent.add_child(panel)
+	return panel
+
+func _page_parent() -> VBoxContainer:
+	var backdrop := SurveyPaper.new()
+	add_child(backdrop)
+	var frame := _stack(self,12)
+	_anchor(frame,Vector4(0,0,1,1),Vector4(36,28,-36,-28))
+	return frame
+
+func _gradient() -> void:
+	var shade := TextureRect.new()
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(INK,.98))
+	ramp.set_color(1,Color(INK,.02))
+	ramp.add_point(.32,Color(INK,.95))
+	ramp.add_point(.58,Color(INK,.48))
+	ramp.add_point(.76,Color(INK,.06))
+	var tex := GradientTexture2D.new()
+	tex.gradient = ramp
+	tex.fill_to = Vector2(1,0)
+	shade.texture = tex
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var marks := SurveyPaper.new()
+	marks.camera_view = true
+	add_child(marks)
+
+static func supports_quit() -> bool:
+	return OS.get_name() in ["Windows","macOS","Linux","FreeBSD","NetBSD","OpenBSD","BSD"]
+
+func title(has_save: bool, expedition_name := "") -> void:
+	_clear("title")
+	_gradient()
+	var v := _stack(self,9)
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(58,-260,469,266))
+	_slide_in(v)
+	var mast := _row(v,9)
+	_glyph(mast,"insignia",38)
+	_readout(mast,"S O L A R   F R O N T I E R",14,MINT)
+	var mark := _txt(v,"PLANET\nKILLER",82,TEXT,true)
+	mark.add_theme_constant_override("line_spacing",-17)
+	_rule(v)
+	if has_save:
+		_entry(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
+		var journeys := _row(v,6)
+		_cmd(journeys,"New expedition","restart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(journeys,"Load expedition","library").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_entry(v,"New expedition","restart","",true)
+		_cmd(v,"Load expedition","library")
+	var trial := _cmd(v,"New conveyor trial","conveyor_trial","",false,true)
+	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
+	if has_save:
+		_cmd(v,"Create manual save point","checkpoint","",false,true)
+	var other := _row(v,6)
+	_act(other,"Audio settings",show_audio_settings,false,true)
+	_cmd(other,"Original quarry","legacy","",false,true)
+	if supports_quit():
+		_cmd(other,"Exit game","quit","",false,true)
+	var chart := _panel(self,false,12)
+	_anchor(chart,Vector4(1,1,1,1),Vector4(-306,-178,-38,-38))
+	chart.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var layout := _row(chart,10)
+	_glyph(layout,"globe",48,MINT,-.48)
+	var state := _stack(layout,4)
+	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_readout(state,"%d WORLDS IN SYSTEM" % world.body_count(),12)
+	_cmd(state,"Star chart","chart","",false,true)
+	_toasts()
+
+func station_home() -> void:
+	_clear("station")
+	_gradient()
+	var v := _stack(self,10)
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(48,-242,482,240))
+	_slide_in(v)
+	var head := _row(v,8)
+	_glyph(head,"insignia",30)
+	_readout(head,"H O M E   P O R T",13,MINT)
+	_txt(v,"Orbital station",46,TEXT,true)
+	var target := 0
+	for i in world.body_count():
+		if world.can_land(i) and not world.is_fractured(i):
+			target = i
+	var destination: String = world.body_name(target)
+	var active: bool = world.can_land(target) and not world.is_fractured(target)
+	if active:
+		var path := _panel(v,false,12)
+		var manifest := _row(path,10)
+		_glyph(manifest,"globe",48)
+		var data := _stack(manifest,1)
+		data.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_readout(data,"SURFACE DEPLOYMENT",12)
+		_txt(data,world.geology(target),16,TEXT,false,true)
+		_entry(v,"Deploy to %s" % destination,"deploy",str(target),true)
+		for next in world.body_count():
+			if not world.can_land(next) and not world.is_fractured(next):
+				_txt(v,world.unlock_hint(next),15,MUTED,false,true)
+				break
+	else:
+		_txt(v,"Survey complete. Explore the debris fields from your shuttle.",18,MUTED,false,true)
+	_rule(v)
+	var deck_actions := _row(v,6)
+	for pair in [["Build on station","build"],["Walk the deck","close"]]:
+		_cmd(deck_actions,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tabs := _row(v,6)
+	_cmd(tabs,"Skill tree","tab","research").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(tabs,"Workshop","tab","craft").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(tabs,"Star chart","chart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ports := _row(v,6)
+	_cmd(ports,"Board shuttle","launch","",false,true)
+	_cmd(ports,"Expeditions","library","",false,true)
+	_cmd(ports,"Main menu","title","",false,true)
+	_guide_card()
+	_toasts()
+
+func play() -> void:
+	_clear("play")
+	var left := _panel(self,false,9)
+	_anchor(left,Vector4(0,0,0,0),Vector4(18,17,309,18))
+	var instrument := _row(left,7)
+	_glyph(instrument,"insignia",34)
+	var lv := _stack(instrument,1)
+	hud_loc = _txt(lv,"",18,MINT,true)
+	hud_tool = _txt(lv,"",14,TEXT)
+	var right := _panel(self,false,10)
+	_anchor(right,Vector4(1,0,1,0),Vector4(-18,17,-18,18))
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var rv := _stack(right,5)
+	hud_stats = _readout(rv,"",14,TEXT)
+	hud_cargo = ProgressBar.new()
+	hud_cargo.show_percentage = false
+	hud_cargo.custom_minimum_size = Vector2(220,5)
+	hud_cargo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var trough := StyleBoxFlat.new()
+	trough.bg_color = Color(BORDER,.7)
+	trough.set_corner_radius_all(2)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = MINT
+	fill.set_corner_radius_all(2)
+	hud_cargo.add_theme_stylebox_override("background",trough)
+	hud_cargo.add_theme_stylebox_override("fill",fill)
+	rv.add_child(hud_cargo)
+	hud_fx = HudFx.new()
+	hud_fx.font = body_face
+	add_child(hud_fx)
+	var bottom := _panel(self,false,10)
+	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-98,528,-18))
+	var prompts := _stack(bottom,5)
+	hud_use = _txt(prompts,"",15,TEXT,false,true)
+	var keys := _row(prompts,5)
+	for pair in [["TAB","Menu"],["B","Build"],["M","Chart"],["F1","Controls"]]:
+		var keycap := PanelContainer.new()
+		keycap.add_theme_stylebox_override("panel",_style(Ink.PLATE,BORDER,4,0))
+		keys.add_child(keycap)
+		_readout(keycap,pair[0],12,MINT)
+		_txt(keys,pair[1]+"  ",13,MUTED)
+	_guide_card()
+	_toasts()
+
+func metrics(loc: String, tool: String, stats: String, use: String) -> void:
+	if screen == "play":
+		hud_loc.text = loc
+		hud_tool.text = tool
+		hud_stats.text = stats
+		hud_use.text = use
+
+## Cargo fill (0..1) for the status bar and jet fuel (0..1) for the reticle gauge.
+func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
+	if screen != "play" or not is_instance_valid(hud_cargo):
+		return
+	hud_cargo.max_value = 1.0
+	hud_cargo.value = cargo
+	var fill: StyleBoxFlat = hud_cargo.get_theme_stylebox("fill")
+	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else MINT)
+	hud_fx.fuel = fuel
+	hud_fx.show_fuel = on_foot
+
+## What the reticle is over: see HudFx.aim. The label names the ore or the action.
+func aim(kind: String, label := "") -> void:
+	if screen == "play" and is_instance_valid(hud_fx):
+		hud_fx.aim = kind
+		hud_fx.aim_label = label
+
+func strike_feedback(pickups: Array) -> void:
+	if screen != "play" or not is_instance_valid(hud_fx):
+		return
+	hud_fx.pulse(1.0)
+	for p: Dictionary in pickups:
+		hud_fx.pickup(p.text, p.color)
+	if not pickups.is_empty() and is_instance_valid(hud_cargo):
+		hud_cargo.pivot_offset = hud_cargo.size*0.5
+		var t := hud_cargo.create_tween()
+		hud_cargo.scale = Vector2(1.0,2.2)
+		t.tween_property(hud_cargo,"scale",Vector2.ONE,.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _toasts() -> void:
+	toast_label = _txt(self,"",17,AMBER,true,true)
+	_anchor(toast_label,Vector4(0.5,1,0.5,1),Vector4(-380,-143,380,-98))
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_constant_override("outline_size",5)
+	toast_label.add_theme_color_override("font_outline_color",INK)
+
+func message(line: String) -> void:
+	if is_instance_valid(toast_label):
+		toast_label.text = line
+		toast_left = 4.5
+		# A small lift-and-settle draws the eye without blocking the view.
+		toast_label.pivot_offset = toast_label.size*0.5
+		toast_label.scale = Vector2.ONE*1.08
+		toast_label.create_tween().tween_property(toast_label,"scale",Vector2.ONE,.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _process(delta: float) -> void:
+	if toast_left > 0:
+		toast_left -= delta
+		if is_instance_valid(toast_label):
+			toast_label.modulate.a = clampf(toast_left/0.6,0.0,1.0)
+		if toast_left <= 0 and is_instance_valid(toast_label):
+			toast_label.text = ""
+
+func show_audio_settings() -> void:
+	var mixer := get_node_or_null("/root/Sfx")
+	if mixer == null:
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Audio settings"
+	dialog.exclusive = true
+	dialog.ok_button_text = "Done"
+	add_child(dialog)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation",10)
+	dialog.add_child(box)
+	for category: String in ["Master", "Tools", "Machinery", "Vehicles", "World", "Interface"]:
+		var line := _row(box)
+		var name_label := _txt(line, category, 16)
+		name_label.custom_minimum_size.x = 95
+		var slider := HSlider.new()
+		slider.custom_minimum_size.x = 164
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.min_value = 0
+		slider.max_value = 100
+		slider.step = 1
+		slider.value = roundf(float(mixer.call("volume_for", category)) * 100.0)
+		line.add_child(slider)
+		var percent := _txt(line, "%d%%" % int(slider.value), 16, MINT)
+		percent.custom_minimum_size.x = 50
+		slider.value_changed.connect(func(value: float) -> void:
+			mixer.call("change_volume", category, value * .01)
+			percent.text = "%d%%" % int(value))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(420, 310))
+
+func help() -> void:
+	_clear("help")
+	var v := _page_parent()
+	var header := _row(v)
+	_txt(header,"Pilot handbook",34,TEXT,true)
+	_flex(header)
+	_act(header,"Audio settings",show_audio_settings,false,true)
+	_cmd(header,"Back","close")
+	for category in [
+		["On foot","Tap Space to jump. Hold Space to jet where you aim. WASD steers and X brakes. Research Hover assist to hold position with X.\nLeft click mines. Right click scans, opens doors or collects machinery."],
+		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
+		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
+		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape returns from field play to the main menu."]
+	]:
+		_rule(v)
+		_txt(v,category[0],20,MINT,true)
+		_txt(v,category[1],17,TEXT,false,true)
+	if not guide.is_empty():
+		_rule(v)
+		var shift_head := _row(v)
+		_txt(shift_head,"First shift",20,MINT,true)
+		_flex(shift_head)
+		_cmd(shift_head,"Hide guide" if not guide.hidden else "Show guide","guide","",guide.hidden,true)
+		var lines := PackedStringArray()
+		for step in guide.steps:
+			lines.append(("✓  " if step[1] else "○  ") + str(step[0]))
+		_txt(v,"   ".join(lines),16,TEXT,false,true)
+		_txt(v,str(guide.get("text","")),15,MUTED,false,true)
+		_txt(v,"H hides or shows the guide at any time.",14,MUTED)
+	_toasts()
+
+func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_fracture := false, confirming := false, overview := false, at_station := false) -> void:
+	_clear("chart")
+	_gradient()
+	chart_sidebar = _panel(self,false,13)
+	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
+	var all := _stack(chart_sidebar,8)
+	_txt(all,"Star chart",34,TEXT,true)
+	var orbital: bool = world.get("layout_version") == 2
+	var overview_hint := "Eight worlds orbit Ilyra, the crownworld. Select a world to inspect it." if orbital else "Select a world to inspect its surface."
+	_txt(all,overview_hint if overview else "Drag the globe to rotate. Scroll to zoom.",15,MUTED,false,true)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	all.add_child(scroll)
+	var v := _stack(scroll,6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(v,"System overview","overview","",overview,true)
+	for i in world.body_count():
+		var status := "%.1f%% excavated" % (world.progress(i)*100.0)
+		if world.is_fractured(i):
+			status = "Debris field"
+		elif not world.can_land(i):
+			status = "Locked"
+		var pick := _cmd(v,"%s    ·    %s" % [world.body_name(i),status],"select",str(i),i==selected and not overview,true)
+		pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if overview:
+		for i in world.body_count():
+			var b := _cmd(self,world.body_name(i),"select",str(i),false,true)
+			orbit_tags.append(b)
+	else:
+		_rule(v)
+		if orbital:
+			const Orbits = preload("res://solar/world/orbits.gd")
+			if selected == Orbits.CROWN:
+				_txt(v,"Ilyra · Central crownworld",18,AMBER,true,true)
+			else:
+				_txt(v,"Orbit · %d min per revolution" % roundi(Orbits.PERIODS[selected]/60.0),15,MUTED,false,true)
+		_txt(v,world.geology(selected),16,TEXT,true,true)
+		if not world.can_land(selected) and not world.is_fractured(selected):
+			_txt(v,world.unlock_hint(selected),16,AMBER,false,true)
+		elif flying and not at_title and world.is_fractured(selected):
+			_cmd(v,"Fly to debris field","transfer",str(selected),true)
+		elif not at_title and not world.is_fractured(selected):
+			if at_station or flying:
+				_cmd(v,"Deploy to %s" % world.body_name(selected) if at_station else "Fly to %s" % world.body_name(selected),"deploy" if at_station else "transfer",str(selected),true)
+			else:
+				_txt(v,"Board your shuttle with F to travel.",15,MUTED,false,true)
+		if not core_status.is_empty() and world.can_land(selected):
+			_txt(v,core_status,14,MUTED,false,true)
+		if can_fracture:
+			_cmd(v,"Confirm permanent breakup" if confirming else "Fracture exposed core","fracture",str(selected))
+	if flying and not at_title:
+		_cmd(all,"Fly home to the station","station","",false,true)
+	_cmd(all,"Back to title" if at_title else ("Back to station" if at_station else "Return to flight" if flying else "Close chart"),"close","",false,true)
+	if not at_title:
+		_guide_card()
+	_toasts()
+
+func plot_labels(cam: Camera3D) -> void:
+	var left := chart_sidebar.get_global_rect().end.x + 4.0
+	var area := Rect2(Vector2(left,2),size-Vector2(left+2,4))
+	var occupied: Array[Rect2] = []
+	for i in orbit_tags.size():
+		var center: Vector3 = world.center_of(i)
+		var tag := orbit_tags[i]
+		if cam.is_position_behind(center):
+			tag.hide()
+			continue
+		var point := cam.unproject_position(center)
+		var limb := cam.unproject_position(center + cam.global_basis.x * world.radius_of(i))
+		var radius := maxf(4.0,point.distance_to(limb))
+		var offsets := [Vector2(-tag.size.x*.5,radius+2),Vector2(-tag.size.x*.5,-radius-tag.size.y-2),
+				Vector2(radius+3,-tag.size.y*.5),Vector2(-radius-tag.size.x-3,-tag.size.y*.5)]
+		tag.hide()
+		for offset: Vector2 in offsets:
+			var box := Rect2(point+offset,tag.size)
+			if not area.encloses(box) or occupied.any(func(other: Rect2): return other.intersects(box.grow(2))):
+				continue
+			tag.position = box.position
+			tag.show()
+			occupied.append(box)
+			break
+
+func desk(topic: String, keep_scroll := false) -> void:
+	var previous := list_scroll.scroll_vertical if keep_scroll and is_instance_valid(list_scroll) and tab==topic else 0
+	_clear("desk")
+	tab = topic if TABS.has(topic) else "research"
+	var page := _page_parent()
+	if _guiding():
+		# Leave room for the guide card under the list.
+		page.offset_bottom = -170
+	var header := _row(page,10)
+	_glyph(header,{"research":"insignia","craft":"components","market":"crystal","contracts":"contract"}[tab],40,AMBER)
+	_txt(header,TABS[tab],38,TEXT,true)
+	_flex(header)
+	_readout(header,"LV %02d   /   %d cr" % [eco.level,eco.credits],16,MINT)
+	_cmd(header,"Controls","help","",false,true)
+	_cmd(header,"Back","close","",false,true)
+	var nav := _row(page,5)
+	for id in TABS:
+		_cmd(nav,TABS[id],"tab",id,id==tab,true)
+	_rule(page)
+	if tab == "research":
+		_research(page)
+	else:
+		_catalog_page(page,previous)
+	_guide_card()
+	_toasts()
+
+func _research(page: VBoxContainer) -> void:
+	var content := _row(page,9)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rail := _panel(content,true,8)
+	rail.custom_minimum_size.x = 151
+	var rail_stack := _stack(rail,6)
+	_readout(rail_stack,"DISCIPLINES",12,MINT)
+	var access := ScrollContainer.new()
+	access.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	access.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_stack.add_child(access)
+	var departments := _stack(access,3)
+	departments.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	branch_buttons.clear()
+	for i in SkillMap.GROUPS.size():
+		var branch: String = SkillMap.GROUPS[i]
+		var button := _act(departments,SkillMap.SHORT_NAMES[i],_choose_group.bind(branch),branch==chosen_group,true)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.tooltip_text = branch
+		branch_buttons[branch] = button
+	var drawing := _stack(content,6)
+	drawing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bar := _row(drawing,5)
+	later_button = _act(bar,"",func(): tree_map.show_all(not tree_map.preview_all),false,true)
+	_flex(bar)
+	_act(bar,"−",func(): tree_map.zoom_at(tree_map.size*0.5,1.0/1.2),false,true).tooltip_text="Zoom out"
+	tree_scale = _readout(bar,"100%",13)
+	_act(bar,"+",func(): tree_map.zoom_at(tree_map.size*0.5,1.2),false,true).tooltip_text="Zoom in"
+	_act(bar,"Fit",func(): tree_map.fit_map(),false,true)
+	tree_map=SkillMap.new()
+	tree_map.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tree_map.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	drawing.add_child(tree_map)
+	var side := _panel(content,true,15)
+	side.custom_minimum_size.x=clampf(size.x*0.25,239,330)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	side.add_child(scroll)
+	inspector = _stack(scroll,10)
+	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_map.configure(eco,body_face,title_face,chosen_group,chosen_skill,show_later)
+	tree_map.restore_view(tree_view)
+	tree_map.chosen.connect(_describe_skill)
+	tree_map.view_changed.connect(_scale_text)
+	_describe_skill(tree_map.selected)
+	_scale_text()
+	_txt(page,"Drag to pan   ·   Scroll to zoom   ·   Select a skill to inspect its upgrades",15,MUTED)
+
+func _choose_group(branch: String) -> void:
+	tree_map.select_group(branch)
+
+func _scale_text() -> void:
+	if is_instance_valid(tree_map) and is_instance_valid(tree_scale):
+		tree_scale.text = "%d%%" % roundi(tree_map.scale_factor*100)
+
+func _describe_skill(id: String) -> void:
+	chosen_group = tree_map.group
+	chosen_skill = id
+	show_later = tree_map.preview_all
+	for branch in branch_buttons:
+		_button_style(branch_buttons[branch],branch==chosen_group,true)
+	later_button.text = "Hide later skills" if show_later else "Preview later skills"
+	later_button.disabled = not show_later and tree_map.hidden_count == 0
+	for c in inspector.get_children():
+		inspector.remove_child(c)
+		c.queue_free()
+	if id.is_empty():
+		return
+	var item: Dictionary = Catalog.RESEARCH[id]
+	var row: Dictionary = tree_map.rows[id]
+	_readout(inspector,SkillMap.group_for(id).to_upper(),13,MINT)
+	_txt(inspector,item.name,26,TEXT,true,true)
+	_txt(inspector,item.desc,17,TEXT,false,true)
+	_rule(inspector)
+	var price := _row(inspector,8)
+	_txt(price,"Research cost",15,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_txt(price,"%d credits" % item.cost,22,AMBER,true)
+	var owns: bool = row.action == "Installed"
+	# The purchase stays near the top so it is visible without scrolling at 960×540.
+	var purchase := _cmd(inspector,"Installed" if owns else "Research for %d cr" % item.cost,"perform",id,row.enabled)
+	purchase.disabled = not row.enabled
+	var shortfall: int = maxi(int(item.cost)-eco.credits,0)
+	if not owns:
+		if shortfall > 0:
+			_txt(inspector,"Earn %d more credits." % shortfall,15,MUTED,false,true)
+		if eco.level < item.level:
+			_txt(inspector,"Reach level %d (current level %d)." % [item.level,eco.level],15,AMBER,false,true)
+		if item.get("equipment","") == "hovercraft" and not eco.has_vehicle("hovercraft"):
+			_txt(inspector,"A hovercraft is required.",15,AMBER,false,true)
+			_act(inspector,"View hovercraft blueprint",_show_vehicle_recipe,false,true)
+		var parents: Array = item.get("requires",[])
+		if not parents.is_empty():
+			_readout(inspector,"PREREQUISITES",12,MUTED)
+		for parent in parents:
+			var installed: bool = tree_map.rows[parent].action=="Installed"
+			var dep := _act(inspector,("✓ " if installed else "↗ ")+str(Catalog.RESEARCH[parent].name),tree_map.see_skill.bind(parent),false,true)
+			dep.tooltip_text="Locate this prerequisite in the tree"
+	_fact_sheet(inspector,Facts.describe(eco,"research",id),false)
+
+func _show_vehicle_recipe() -> void:
+	show_recipe("hovercraft")
+
+func show_recipe(id: String) -> void:
+	if not Catalog.RECIPES.has(id): return
+	work_mode = _recipe_group(id)
+	recipe_to_show = id
+	command.emit("tab","craft")
+
+func _catalog_page(page: VBoxContainer, previous: int) -> void:
+	var intro := {"craft":"Select a row to inspect its use and costs. Fabricate spends the listed materials.","market":"Select a row to inspect its value. Use the buy or sell button to trade.","contracts":"Complete a commission, then claim its credit and XP reward."}
+	_txt(page,intro[tab],15,MUTED,false,true)
+	var toolbar := _row(page)
+	if tab == "contracts":
+		for series in ["Survey","Specialist"]:
+			_act(toolbar,series+" contracts",_contract_filter.bind(series),contract_series==series,true)
+	if tab == "market":
+		for id in ["sell","buy"]:
+			_act(toolbar,"Sell cargo" if id=="sell" else "Buy supplies",_market_filter.bind(id),market_mode==id,true)
+	elif tab == "craft":
+		for id in ["Equipment","Components","Construction","Industry","Charges"]:
+			_act(toolbar,id,_work_filter.bind(id),work_mode==id,true)
+	if tab != "contracts":
+		_txt(page,eco.inventory_text(),15,MINT,false,true)
+		if tab == "craft" and work_mode == "Equipment" and eco.tool_id() != "pick":
+			var starter := _cmd(toolbar,"Equip survey pick","equip","pick",false,true)
+			starter.tooltip_text = "Switch to the unpowered starter tool"
+			starter.focus_entered.connect(func(): _inspect("pick"))
+			starter.mouse_entered.connect(func(): _inspect("pick"))
+	list_scroll=ScrollContainer.new()
+	list_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	list_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	if inspected.has(tab):
+		# Workshop and market rows explain themselves in an inspector beside the list.
+		var content := _row(page,10)
+		content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content.add_child(list_scroll)
+		var side := _panel(content,true,13)
+		side.custom_minimum_size.x = clampf(size.x*0.3,262,372)
+		catalog_fact_scroll = ScrollContainer.new()
+		catalog_fact_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		side.add_child(catalog_fact_scroll)
+		list_scroll.follow_focus = true
+		# Keep the readings clear of the scrollbar.
+		var gutter := MarginContainer.new()
+		gutter.add_theme_constant_override("margin_right",12)
+		gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		catalog_fact_scroll.add_child(gutter)
+		fact_box = _stack(gutter,7)
+		fact_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		page.add_child(list_scroll)
+	var list:=_stack(list_scroll,6)
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var requested: Control
+	for entry in eco.rows(tab):
+		if tab == "contracts" and (Catalog.CONTRACTS[entry.id].get("series","") == "specialist") != (contract_series == "Specialist"):
+			continue
+		if tab=="market" and not str(entry.id).begins_with(market_mode+"_"):
+			continue
+		if tab=="craft" and _recipe_group(entry.id) != work_mode:
+			continue
+		var panel:=_panel(list,true,8)
+		if tab == "craft" and entry.id == recipe_to_show:
+			requested = panel
+			inspected.craft = entry.id
+		if inspected.has(tab):
+			row_panels[entry.id] = panel
+			panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			panel.gui_input.connect(_row_clicked.bind(entry.id))
+			if not entry.enabled:
+				panel.focus_mode = Control.FOCUS_ALL
+				panel.focus_entered.connect(_inspect.bind(entry.id))
+			panel.tooltip_text = "Select to read what %s does" % entry.title
+		_row_look(panel,entry.id)
+		var line:=_row(panel,10)
+		var symbol := "contract" if tab == "contracts" else "crystal"
+		if tab == "craft":
+			symbol = {"Components":"components","Construction":"construction","Industry":"machinery","Charges":"charges"}.get(work_mode,"drill")
+			if work_mode == "Equipment":
+				if entry.id == "extractor": symbol = "machinery"
+				elif "hover" in entry.id: symbol = "vehicle"
+				elif "pick" in entry.id: symbol = "mining"
+				elif not Catalog.TOOLS.has(entry.id): symbol = "cargo"
+		_glyph(line,symbol,40,AMBER if entry.enabled else MUTED)
+		var details:=_stack(line,2)
+		details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		_txt(details,entry.title,18,TEXT,true)
+		_txt(details,entry.detail,15,MUTED,false,true)
+		if tab == "craft" and Catalog.TOOLS.has(entry.id) and eco.owns_tool(entry.id):
+			var equipped: bool = eco.tool_id() == entry.id
+			var change := _cmd(line, "Equipped" if equipped else "Equip", "equip", entry.id, false, true)
+			change.disabled = equipped
+			change.focus_entered.connect(_inspect.bind(entry.id))
+			continue
+		var b:=_cmd(line,entry.action,"perform",entry.id,entry.enabled,true)
+		if inspected.has(tab):
+			b.focus_entered.connect(_inspect.bind(entry.id))
+		b.disabled=not entry.enabled
+		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		b.custom_minimum_size.x=120
+	if is_instance_valid(requested):
+		list_scroll.call_deferred("ensure_control_visible",requested)
+		recipe_to_show = ""
+	else:
+		list_scroll.set_deferred("scroll_vertical",previous)
+	if inspected.has(tab):
+		var shown := _default_inspection()
+		_inspect(shown)
+		if previous == 0 and not is_instance_valid(requested) and row_panels.has(shown):
+			_reveal(row_panels[shown])
+
+## Keep the current choice when it is still listed; otherwise prefer the guide's row,
+## then the first row that can be used now.
+func _default_inspection() -> String:
+	var keep: String = inspected.get(tab,"")
+	if row_panels.has(keep) or (keep == "pick" and tab == "craft" and work_mode == "Equipment"):
+		return keep
+	for id in guide.get("rows",[]) if _guiding() else []:
+		if row_panels.has(id):
+			return id
+	var first := ""
+	for entry in eco.rows(tab):
+		if row_panels.has(entry.id):
+			if entry.enabled:
+				return entry.id
+			if first.is_empty():
+				first = entry.id
+	return first
+
+## Scroll the list to a row once its container has laid it out.
+func _reveal(panel: Control) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(panel) and is_instance_valid(list_scroll) and panel.is_inside_tree():
+		list_scroll.ensure_control_visible(panel)
+
+func _row_clicked(event: InputEvent, id: String) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_inspect(id)
+
+func _row_look(panel: PanelContainer, id: String) -> void:
+	if _guiding() and id in guide.get("rows",[]):
+		var marked := _style(CARD,AMBER,11,11)
+		marked.set_border_width_all(2)
+		panel.add_theme_stylebox_override("panel",marked)
+	elif inspected.get(tab,"") == id and inspected.has(tab):
+		var chosen := _style(CARD,MINT,8,8)
+		chosen.border_width_left = 3
+		chosen.border_width_top = 2
+		panel.add_theme_stylebox_override("panel",chosen)
+	else:
+		var surface := _style(Ink.PANEL,BORDER,8,8)
+		surface.border_width_top = 2
+		panel.add_theme_stylebox_override("panel",surface)
+
+## Show what a workshop recipe or market lot does in the inspector beside the list.
+func _inspect(id: String) -> void:
+	if not inspected.has(tab) or not is_instance_valid(fact_box):
+		return
+	if inspected.get(tab, "") != id and is_instance_valid(catalog_fact_scroll):
+		catalog_fact_scroll.scroll_vertical = 0
+	inspected[tab] = id
+	for row_id in row_panels:
+		if is_instance_valid(row_panels[row_id]):
+			_row_look(row_panels[row_id],row_id)
+	for c in fact_box.get_children():
+		fact_box.remove_child(c)
+		c.queue_free()
+	var facts: Dictionary = Facts.describe(eco,tab,id) if id != "" else {}
+	if facts.is_empty():
+		_txt(fact_box,"Select a row to see what it does.",15,MUTED,false,true)
+		return
+	_fact_sheet(fact_box,facts,true)
+
+## The shared item facts layout: what changes, numbers, use, example, cost and unlocks.
+func _fact_sheet(parent: Control, facts: Dictionary, header: bool) -> void:
+	if facts.is_empty():
+		return
+	if header:
+		_readout(parent,str(facts.kind).to_upper(),12,MINT)
+		_txt(parent,facts.title,22,TEXT,true,true)
+		if str(facts.what) != "":
+			_txt(parent,facts.what,15,TEXT,false,true)
+	var stats: Array = facts.stats
+	if not stats.is_empty():
+		_section(parent,str(facts.get("compare_label","Now → next")))
+		for stat in stats:
+			var line := _row(parent,6)
+			var name_label := _txt(line,stat.label,14,MUTED,false,true)
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var reading: String = stat.now if stat.same else "%s → %s" % [stat.now, stat.next]
+			var tint := MINT if stat.same else (AMBER if stat.better else TEXT)
+			var value := _readout(line,reading,14,tint)
+			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if str(facts.use) != "":
+		_section(parent,"How to use it")
+		_txt(parent,facts.use,15,TEXT,false,true)
+	if str(facts.example) != "":
+		_section(parent,"Example")
+		var card := PanelContainer.new()
+		var look := _style(INK,AMBER,10,7)
+		look.set_border_width_all(0)
+		look.border_width_left = 3
+		card.add_theme_stylebox_override("panel",look)
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(card)
+		_txt(card,facts.example,15,TEXT,false,true)
+	var costs: Array = facts.costs
+	if not costs.is_empty():
+		_section(parent,"Cost · in cargo / needed")
+		for cost in costs:
+			var line := _row(parent,6)
+			_txt(line,("✓ " if cost.ok else "· ")+str(cost.label),14,TEXT if cost.ok else MUTED,false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_readout(line,"%d / %d" % [cost.have,cost.need],14,MINT if cost.ok else AMBER)
+	for title_and_key in [["Needs","requires"],["Unlocks","unlocks"]]:
+		var lines: Array = facts.get(title_and_key[1],[])
+		if lines.is_empty():
+			continue
+		_section(parent,title_and_key[0])
+		for line in lines:
+			_txt(parent,line,14,MINT if title_and_key[1] == "unlocks" else TEXT,false,true)
+	for note in facts.notes:
+		_txt(parent,note,14,MUTED,false,true)
+
+func _section(parent: Control, caption: String) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 2
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(gap)
+	_readout(parent,caption.to_upper(),12,Ink.QUIET)
+
+func _contract_filter(id: String) -> void:
+	contract_series = id
+	desk("contracts")
+
+func _market_filter(id: String) -> void:
+	market_mode=id
+	desk("market")
+
+func _work_filter(id: String) -> void:
+	work_mode=id
+	desk("craft")
+
+func _recipe_group(id: String) -> String:
+	if Catalog.RECIPES.has(id) and Catalog.RECIPES[id].has("group"):
+		return str(Catalog.RECIPES[id].group)
+	if id in ["floor","wall","door","window"]:
+		return "Construction"
+	if id=="dynamite":
+		return "Charges"
+	return "Equipment"
+
+func _guiding() -> bool:
+	return not guide.is_empty() and not guide.hidden
+
+## One instruction at a time, in a card that stays out of the crosshair.
+func _guide_card() -> void:
+	guide_card = PanelContainer.new()
+	var look := _style(Color(0.025,0.061,0.08,0.92),AMBER,14,10)
+	look.set_border_width_all(0)
+	look.border_width_left = 3
+	guide_card.add_theme_stylebox_override("panel",look)
+	guide_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(guide_card)
+	if screen == "play":
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-426,-102,-18,-18))
+	else:
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-140,-36,-28))
+	guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var v := _stack(guide_card,2)
+	guide_label = _txt(v,"",13,AMBER,true)
+	guide_title = _txt(v,"",20,TEXT,true,true)
+	guide_text = _txt(v,"",15,TEXT,false,true)
+	_refresh_guide()
+	_mark_buttons(self)
+
+func set_guide(next: Dictionary) -> void:
+	var restyle: bool = next.get("buttons",[]) != guide.get("buttons",[]) or next.get("hidden") != guide.get("hidden")
+	var rows_changed: bool = next.get("rows",[]) != guide.get("rows",[])
+	guide = next
+	_refresh_guide()
+	if restyle:
+		_mark_buttons(self)
+	if (rows_changed or restyle) and screen == "desk" and tab != "research":
+		desk(tab,true)
+
+func _refresh_guide() -> void:
+	if not is_instance_valid(guide_card):
+		return
+	guide_card.visible = _guiding()
+	if not guide_card.visible:
+		return
+	guide_label.text = str(guide.get("label","")) + "      H hide  ·  F1 handbook"
+	guide_title.text = str(guide.get("title",""))
+	guide_text.text = str(guide.get("text",""))
+
+func _mark_buttons(node: Node) -> void:
+	for child in node.get_children():
+		if child is Button and child.has_meta("primary"):
+			_button_style(child,child.get_meta("primary"),child.get_meta("compact"))
+			if _guiding() and child.text in guide.get("buttons",[]):
+				var ring := _style(Ink.SUN if child.get_meta("primary") else Ink.PLATE,AMBER,12,6 if child.get_meta("compact") else 9)
+				ring.set_border_width_all(2)
+				child.add_theme_stylebox_override("normal",ring)
+		_mark_buttons(child)

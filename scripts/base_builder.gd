@@ -22,6 +22,7 @@ var _ghost_bad_mat: StandardMaterial3D
 var _ghost_valid := false
 var _ghost_pos := Vector3.ZERO
 var _ghost_yaw := 0.0
+var _ghost_up := Vector3.UP
 
 
 func _ready() -> void:
@@ -98,7 +99,7 @@ func try_place() -> bool:
 	Game.spend(piece["cost"])
 	Game.take_materials(piece.get("materials", {}))
 	Game.stats["built"] += 1
-	place(piece["id"], _ghost_pos, _ghost_yaw)
+	place(piece["id"], _ghost_pos, _ghost_yaw, _ghost_up)
 	Sfx.play("place")
 	return true
 
@@ -139,7 +140,7 @@ func try_toggle_door() -> bool:
 
 
 ## Puts a piece in the world (no cost). Also used when loading a save.
-func place(id: String, pos: Vector3, yaw: float) -> Node3D:
+func place(id: String, pos: Vector3, yaw: float, up := Vector3.ZERO) -> Node3D:
 	var def: Dictionary = Buildables.PIECES[Buildables.index_of(id)]
 	if id == "beacon":
 		# Only one beacon: the old one moves.
@@ -149,8 +150,10 @@ func place(id: String, pos: Vector3, yaw: float) -> Node3D:
 	var node := _make_piece(def)
 	add_child(node)
 	node.global_position = pos
-	node.rotation.y = yaw
-	pieces.append({"id": id, "pos": pos, "yaw": yaw, "node": node})
+	if up.is_zero_approx():
+		up = player.world.up_at(pos) if player and player.world else Vector3.UP
+	node.global_basis = PlanetFrame.align(Basis.IDENTITY, up) * Basis(Vector3.UP, yaw)
+	pieces.append({"id": id, "pos": pos, "yaw": yaw, "up": up, "node": node})
 	if id == "beacon":
 		Game.beacon_position = pos
 		Game.show_toast("Beacon placed. Press T anywhere to come back here")
@@ -194,7 +197,8 @@ func teleport_to_beacon() -> void:
 	if Game.beacon_position == Vector3.INF:
 		Game.show_toast("No Mine Beacon yet. Place one in build mode (B)")
 		return
-	player.global_position = Game.beacon_position + Vector3(1.0, 1.0, 0.0)
+	var frame := PlanetFrame.align(Basis.IDENTITY, player.world.up_at(Game.beacon_position))
+	player.global_position = Game.beacon_position + frame * Vector3(1.0, 1.0, 0.0)
 	player.velocity = Vector3.ZERO
 	Game.show_toast("Teleported to your beacon")
 
@@ -202,7 +206,8 @@ func teleport_to_beacon() -> void:
 func to_save() -> Array:
 	var out := []
 	for p in pieces:
-		out.append({"id": p["id"], "pos": [p["pos"].x, p["pos"].y, p["pos"].z], "yaw": p["yaw"]})
+		var up: Vector3 = p["up"]
+		out.append({"id": p["id"], "pos": [p["pos"].x, p["pos"].y, p["pos"].z], "yaw": p["yaw"], "up": [up.x, up.y, up.z]})
 	return out
 
 
@@ -215,7 +220,8 @@ func from_save(list: Array) -> void:
 		if Buildables.index_of(id) < 0:
 			continue
 		var a: Array = p["pos"]
-		place(id, Vector3(a[0], a[1], a[2]), float(p.get("yaw", 0.0)))
+		var u: Array = p.get("up", [0.0, 1.0, 0.0])
+		place(id, Vector3(a[0], a[1], a[2]), float(p.get("yaw", 0.0)), Vector3(u[0], u[1], u[2]).normalized())
 
 
 # --- Ghost preview ------------------------------------------------------------------
@@ -230,26 +236,39 @@ func _update_ghost() -> void:
 	var piece := selected_piece()
 	var pos: Vector3 = hit["position"]
 	var normal: Vector3 = hit["normal"]
-	var yaw := snappedf(player.rotation.y, PI / 2) + rotation_steps * PI / 2
+	var up := player.world.up_at(pos)
+	var frame := PlanetFrame.align(Basis.IDENTITY, up)
+	var yaw := snappedf(PlanetFrame.heading(player.global_basis, up), PI / 2) + rotation_steps * PI / 2
 	var g := Buildables.GRID
 	var target := _record_of(_piece_of(hit["collider"]))
 	var snap := {}
 	if not target.is_empty():
-		snap = snap_to_piece(piece, target, pos, normal, player.camera.global_position, rotation_steps)
+		var target_up: Vector3 = target["up"]
+		var target_frame := PlanetFrame.align(Basis.IDENTITY, target_up)
+		var origin: Vector3 = target["pos"]
+		var local_target := {"id": target["id"], "pos": Vector3.ZERO, "yaw": target["yaw"]}
+		snap = snap_to_piece(piece, local_target, target_frame.inverse() * (pos - origin),
+				target_frame.inverse() * normal, target_frame.inverse() * (player.camera.global_position - origin), rotation_steps)
+		if not snap.is_empty():
+			snap["pos"] = origin + target_frame * Vector3(snap["pos"])
+			up = target_up
+			frame = target_frame
 	if not snap.is_empty():
 		pos = snap["pos"]
 		yaw = snap["yaw"]
-	elif piece["id"] == "ladder" and absf(normal.y) < 0.7:
+	elif piece["id"] == "ladder" and absf(normal.dot(up)) < 0.7:
 		# Ladders hang on the wall you're looking at, facing you.
-		var flat := Vector3(normal.x, 0, normal.z).normalized()
-		yaw = atan2(flat.x, flat.z)
-		pos = pos + flat * 0.12 - Vector3(0, 1.5, 0)
+		var flat := normal.slide(up).normalized()
+		var local := frame.inverse() * flat
+		yaw = atan2(local.x, local.z)
+		pos = pos + flat * 0.12 - up * 1.5
 	else:
 		pos = Vector3(snappedf(pos.x, g), snappedf(pos.y, 0.25), snappedf(pos.z, g))
 	_ghost_pos = pos
 	_ghost_yaw = yaw
+	_ghost_up = up
 	_ghost.global_position = pos
-	_ghost.rotation.y = yaw
+	_ghost.global_basis = frame * Basis(Vector3.UP, yaw)
 	_ghost_valid = can_afford(piece) and not _overlaps_player(piece, pos, yaw) and not is_taken(piece["id"], pos, yaw)
 	_set_ghost_material(_ghost_ok_mat if _ghost_valid else _ghost_bad_mat)
 
@@ -373,7 +392,7 @@ func _record_of(node: Node3D) -> Dictionary:
 func _overlaps_player(piece: Dictionary, pos: Vector3, yaw: float) -> bool:
 	if piece["id"] == "ladder":
 		return false
-	var local := (player.global_position - pos).rotated(Vector3.UP, -yaw)
+	var local := (PlanetFrame.align(Basis.IDENTITY, _ghost_up) * Basis(Vector3.UP, yaw)).inverse() * (player.global_position - pos)
 	var half: Vector3 = piece["size"] * 0.5
 	return absf(local.x) < half.x + 0.35 and absf(local.z) < half.z + 0.35 \
 		and local.y > -0.9 and local.y < piece["size"].y + 0.9

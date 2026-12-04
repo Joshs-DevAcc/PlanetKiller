@@ -1,5 +1,91 @@
 # Planet Killer art direction
 
+## Fieldworks
+
+Fieldworks treats the station as a geological survey vessel. Copper controls mark actions; pale numerals and ruled panels carry instrument readings. The workshop and research graph use the same marks as the field HUD. In first person, each tool has its own working head and settles differently after a cut. The world pass adds raking light, visible rock beds and a copper-trimmed orbital survey dish.
+
+![Fieldworks title and orbital station](visual-fieldworks/title.png)
+
+![Fieldworks research screen](visual-fieldworks/skill-map.png)
+
+![The Fieldworks station and survey dish](visual-fieldworks/station-exterior.png)
+
+![Canopy from the geological survey](visual-fieldworks/canopy.png)
+
+The image below combines the Fieldworks tool and motion with the original HUD and environment. You can play this particular combination in the Visual Lab.
+
+![Fieldworks resonator with the original HUD on Vesper](visual-fieldworks/resonator-mix.png)
+
+[Play and compare visual editions](visual-lab/PLAYTEST.md)
+
+## Crownworld and hand tools
+
+The camera follows the point of each pick as it lifts toward the pilot, drives into the aiming mark and comes free. The shoulder of the head and the glove stay visible behind the point. An auger turns slowly in its bearings at rest. Under load, the exposed flights accelerate and feed forward while the housing stays in the pilot’s grip.
+
+On the Skimrunner, the lift pods tilt and compress in a turn. Dust wash follows the rangefinder and fades over shafts. Shuttle wing tabs deflect in opposite directions while the engine plume grows and decays at the nozzle. Suit jets spool down when thrust is released.
+
+The folded ridges have real openings on both sides. A pilot can walk through the crystal chamber or excavate its roof. Low sun picks out cuts across the bedding. Cool ambient light keeps cave edges legible, and Forward+ adds a short bounce from nearby surfaces. Ilyra’s ice highlands, reef groves and volcanic barrens have distinct ground colors and vegetation or rock silhouettes.
+
+[Watch both pickaxes and the powered auger on Vesper](fieldworks-industry/tool-strokes.mp4)
+
+[See Vesper’s crystal gallery](fieldworks-industry/vesper-gallery.png) · [Ilyra’s biomes from orbit](fieldworks-industry/ilyra-biomes.png) · [The live star chart](fieldworks-industry/crownworld-chart.png)
+
+## Factory floor
+
+The pick’s tapered end reaches the reticle as the rock breaks. The grip stays below the cutting head through recovery. Powered drills feed along the spindle axis. The held and planted flux charge share a red casing and dark clamps. Its amber indicator pulses during the short fuse, then the flash lights the chips and dust.
+
+[Watch the pick, auger, charge and downward Skimrunner cut in game](fieldworks-industry/mining-playtest.mp4)
+
+The copper outriggers and moving chuck identify the bore even when the hopper is empty. Chevron treads and an open-sided bend show where ore is headed. Each visible stone follows its actual shipment position. The receipt and stockpile fill follow deliveries. Installation lights distinguish movement, standby and a blocked line. The green placement outline joins the two sockets before the player spends a kit.
+
+The amber boom follows the cutting head above each open-pit bench. A vertical cable lowers the teeth onto the rock and short bursts of chips mark actual ore removal. The belt ghost marks coupled ends with amber rings. A bore preview shows the housing and the perimeter of a planned open pit.
+
+[Two-ended belt preview on Vesper](fieldworks-industry/bridge-preview.png)
+
+[Watch the Vesper pit open, including a pass at normal cutter speed](fieldworks-industry/open-pit-sweep.mp4)
+
+![The working bore, conveyor bend and stockpile on Vesper](fieldworks-industry/conveyor-trial.png)
+
+[Watch ore travel from the bore to storage](fieldworks-industry/ore-in-transit.gif)
+
+## Solar Frontier
+
+The station frames Vesper through the forward observation window. The amber center aisle leads from the berth to the deployment console. Workshop bays on either side take player-built rooms. Labels on the physical terminals match their menu actions. On the station screen, the first large button names the actual destination.
+
+![Standing on the station deck](solar/station-deck.png)
+
+Vesper has red sediment towers, Rime has bright ice fields, Cinder has tilted rings, Verdance has folded green ridges, and Aurelia has gold dunes. The outer route adds Ferrum’s stepped nickel escarpments, Canopy’s forest floor, Obsidia’s volcanic ridges and Ilyra’s fluted aether reefs. Canopy and Verdance share clumps of grass and branching crowns. Each clump follows a terrain sample, so mining away its roots clears it from both the ground view and the orbital survey.
+
+![Tree canopy above the mineral ridges on Canopy](solar/canopy-surface.png)
+
+The Skimrunner's four ducted lift fans leave open space beneath the hull. Its shadow shows the gap to the ground. Progression preserves the vehicle silhouette while changing clearance, handling and cutter reach.
+
+Industrial lines use amber arrows to show flow. A cyan lamp marks a connected line at rest, mint marks a transfer, and orange marks full or disconnected equipment. Right-click a fitting to read the same status in words. The construction preview carries a direction marker for stairs and machinery.
+
+![Skimrunner hovering on Vesper](solar/surface-hovercraft.png)
+
+The skill screen puts prerequisites and effects beside the selected node. Connected paths reveal the next upgrades after a purchase. The zoom controls and **Fit** button stay in place when the player pans between branches. The flight HUD shows a local prompt and a short navigation strip.
+
+![Jetpack research in the expanded skill map](solar/jetpack-research.png)
+
+The expedition browser shows the last location, playtime and technology count on each card. **Manage** opens the actions and manual save points for that expedition.
+
+![Three active expeditions in the save browser](solar/expedition-library.png)
+
+### Feel and feedback
+
+Every click should answer "what will this do?" before it happens and "what did I get?" right after.
+
+- The reticle changes with the target: white ticks over plain rock, amber with a ring and the ore name and price over a deposit, mint over a terminal, hopper, door or valid build spot, and faded when nothing is in reach.
+- A strike slams the tool forward and lets it settle back with a small overshoot. Holding the button raises the tool between strikes. The camera kicks a little on each hit and harder for a charge.
+- Chips take the colour of what was cut. Ore chips glint, and a slow puff of rock dust hangs after each strike. Pickups float up from the reticle as "+3 Iron" in the ore's colour, and the cargo bar under the status card pulses and fills. It turns amber near capacity and red when full.
+- On foot the view bobs gently, rolls slightly when strafing and dips when landing from a jump. A thin arc left of the reticle shows jet fuel while it is in use or refilling.
+- The Skimrunner floats on its fans, leans into acceleration and banks into turns, and kicks up grit while it moves. The shuttle banks into turns and strafes.
+- Landing, launching, docking and deploying fade in from black. Menus ease in, buttons lift slightly under the cursor and notices settle in and fade out.
+- Light: soft bloom on emissive lamps, ore and exhaust; ambient occlusion in cuts and crevices (Forward+ only); slightly firmer sun and softer shadow edges.
+
+## Original quarry
+
 The player should be able to point at a wall and say where they want to hit it. At a distance, the shape of the cut and the color of the rock carry that information. Up close, a coal bed, an iron fissure and a pocket of gems each have their own shape. Keep the most reflective material inside real ore-bearing areas so the picture gives trustworthy mining advice.
 
 [Illustrated art target](quarry-art-target.png) · [Playable surface](art-pass/shot_base.png) · [Excavation in the game](art-pass/shot_quarry.png) · [Deep rock](art-pass/shot_deep.png)
@@ -10,6 +96,8 @@ The player should be able to point at a wall and say where they want to hit it. 
 - Flattened, wind-pruned crowns and grass break up the horizon. The grass attaches to intact upward-facing grass triangles and rebuilds along with the chunk. Cutting a patch away removes its blades. A weathered sky and a pale banded planet give the surface a landmark.
 - A wrapped pick, drills with visible cutters and a lowered idle blaster leave room to see the work. Mining brings up the excavation footprint. Impacts throw material-colored chips and completed cuts release dust.
 - The assay counter, weighbridge and caged work lamps share dark metal and ochre paint. Green marks the sell zone. Each cave creature has its own profile. F1 expands the controls.
+- Quartz forms pale needles, amethyst has violet points, and heliodor has amber bands. These patterns appear where the sampled rock contains the mineral. Surface grass follows the outward normal across both hemispheres. [Terrain shader samples, from quartz on the left to heliodor on the right](crystal-swatches.png)
+- The small survey stays at the lower right while the player works. The orbit view uses the live terrain silhouette. A cutaway exposes the shaft behind a crater, with recorded cuts in teal, natural openings in dark blue, and the protected core in gold. [In-game survey](planet-survey.png) · [Compact survey](planet-hud.png)
 
 ## A cut to try next
 
