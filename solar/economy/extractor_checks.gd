@@ -167,11 +167,32 @@ static func _open_pit(tree: SceneTree, check: Callable) -> void:
 	check.call(nearest_rig > 1.6, "the pit leaves the rig's outriggers on solid ground")
 	check.call(not rigs.deploy(world.surface_point(0, rigs._pit_center(site).normalized()), 0, Bores.PIT) and state.items.extractor == 1,
 		"a second rig cannot stand inside an open pit")
+	# A crate standing in the pit holds back the samples around it until it moves.
+	var guarded := -1
+	for i in range(200, cells.size()):
+		if world.bodies[0].solid_at(cells[i]):
+			guarded = i
+			break
+	var crate := StaticBody3D.new()
+	var crate_shape := CollisionShape3D.new()
+	crate_shape.shape = BoxShape3D.new()
+	crate_shape.shape.size = Vector3.ONE * 0.5
+	crate.add_child(crate_shape)
+	view.add_child(crate)
+	crate.global_position = center + cells[guarded]
+	for n in 3:
+		await tree.physics_frame
 	var start: int = world.bodies[0].remaining
 	rigs.set_active(true)
 	var mined := 0
 	var resumed := false
+	var held := false
 	for n in 700:
+		if is_instance_valid(crate) and rigs._sites[0].step > guarded + 400:
+			held = world.bodies[0].solid_at(cells[guarded]) and rigs._sites[0].deferred >= 0
+			crate.queue_free()
+			for f in 3:
+				await tree.physics_frame
 		rigs._physics_process(4.0)
 		var info: Dictionary = rigs.serialize()[0]
 		mined += _sum(info.hopper)
@@ -186,9 +207,10 @@ static func _open_pit(tree: SceneTree, check: Callable) -> void:
 			rigs.restore(saved)
 			site = rigs._sites[0]
 			resumed = rigs.serialize() == saved and rigs._pit_cells(site) == cells
-		if not info.stop.is_empty():
+		if not info.stop.is_empty() and info.stop != Bores.PIT_BLOCKED:
 			break
 	var final: Dictionary = rigs.serialize()[0]
+	check.call(held, "a structure in the pit keeps the samples around it in place")
 	check.call(resumed, "a reloaded pit resumes at its saved step with the same plan")
 	check.call(final.stop == "Open pit complete" and start - world.bodies[0].remaining == mined,
 		"the pit runs to completion and every removed sample reaches the hopper (%s, %d units)" % [final.stop, mined])
@@ -196,7 +218,7 @@ static func _open_pit(tree: SceneTree, check: Callable) -> void:
 	var standing := 0
 	for cell in cells:
 		if world.bodies[0].solid_at(cell): standing += 1
-	check.call(standing == 0, "nothing planned is left standing in a finished pit")
+	check.call(standing == 0, "nothing planned is left standing in a finished pit, including where a structure stood")
 	view.queue_free()
 	await tree.process_frame
 

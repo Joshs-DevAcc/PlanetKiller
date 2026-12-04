@@ -20,6 +20,7 @@ const RAMP_HEADROOM := 2.6
 const PIT_SETBACK := 2.4
 const PIT_SAMPLES := 7
 const PIT_SCAN := 220
+const PIT_BLOCKED := "Pit blocked by a structure"
 const STROKE := 1.08
 const CORE_CLEARANCE := 4.0
 
@@ -92,7 +93,7 @@ func pit_width() -> float:
 func max_rigs() -> int:
 	return MAX_RIGS + (6 if _economy.installed("freight_network") else 0) + (12 if _economy.installed("sortation") else 0)
 
-func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0, route := 0, step := 0, width := 8.0) -> void:
+func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer: float, stopped: String, skips: int, power := 8.0, route := 0, step := 0, width := 8.0, deferred := -1) -> void:
 	var rig := StaticBody3D.new()
 	rig.name = "AutomaticBore"
 	rig.set_meta("solar_bore", true)
@@ -114,7 +115,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
 		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1, "route":clampi(route,0,PIT),
-		"step":maxi(0,step), "width":clampf(width,3.0,18.0)}
+		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred)}
 	if site.route == PIT:
 		_add_cutter(site)
 	_sites.append(site)
@@ -200,6 +201,8 @@ func _physics_process(delta: float) -> void:
 		_freight_timer = fmod(_freight_timer,1.0)
 		for site in _sites:
 			_check_footing(site)
+			# A blocked pit checks again each second for its obstruction to move.
+			if site.stop == PIT_BLOCKED: site.stop = ""
 		if outposts:
 			outposts.validate_supports()
 	if outposts:
@@ -350,7 +353,8 @@ func _cut_blocked(site: Dictionary, point: Vector3) -> bool:
 	var probe := PhysicsShapeQueryParameters3D.new()
 	probe.shape = _nose
 	probe.transform = Transform3D(Basis.IDENTITY, point)
-	probe.collision_mask = 1
+	# Layer 2 is the pilot: the cutter never digs out from under the player.
+	probe.collision_mask = 1 | 2
 	probe.exclude = [site.rig.get_rid()]
 	for hit in get_world_3d().direct_space_state.intersect_shape(probe, 8):
 		if hit.collider.get_meta("solar_body", -1) != site.body: return true
@@ -370,27 +374,28 @@ func _pit_stroke(site: Dictionary) -> bool:
 	var room := _capacity() - _count(site.hopper)
 	var points := PackedVector3Array()
 	var scanned := 0
-	var resume := -1
 	while site.step < cells.size() and points.size() < mini(PIT_SAMPLES, room) and scanned < PIT_SCAN:
 		var cell: Vector3 = cells[site.step]
 		site.step += 1
 		scanned += 1
 		if not terrain.solid_at(cell): continue
 		if _cut_blocked(site, center + cell):
-			if resume < 0: resume = site.step - 1
+			# Remember the earliest skipped sample and come back for it.
+			if site.deferred < 0 or site.step - 1 < site.deferred: site.deferred = site.step - 1
 			continue
 		points.append(center + cell)
 	if site.step >= cells.size() and points.is_empty():
-		if resume >= 0:
-			# Something stands in the pit. Come back for those samples later.
-			site.step = resume
-			site.stop = "Pit blocked by a structure"
+		if site.deferred >= 0:
+			# Something still stands in the pit. Retry from the first skipped
+			# sample once it moves.
+			site.step = site.deferred
+			site.deferred = -1
+			site.stop = PIT_BLOCKED
 		else:
 			site.stop = "Open pit complete"
 		_status(site)
 		return false
 	if points.is_empty(): return false
-	if resume >= 0 and site.step >= cells.size(): site.step = resume
 	var obtained: Dictionary = _world.mine_stroke(body, points, 0.76, {})
 	var focus := Vector3.ZERO
 	for p in points: focus += p
@@ -496,7 +501,7 @@ func serialize() -> Array:
 	for site in _sites:
 		data.append({"pos":site.pos, "body":site.body, "depth":site.depth, "hopper":site.hopper.duplicate(),
 			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power,"route":site.route,
-			"step":site.step, "width":site.width})
+			"step":site.step, "width":site.width, "deferred":site.deferred})
 	return data
 
 func restore(data: Array) -> void:
@@ -521,4 +526,4 @@ func restore(data: Array) -> void:
 		_add_site(pos, body, maxf(0.65, float(entry.get("depth",0.65))), hopper,
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
 			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8), int(entry.get("route",0)),
-			int(entry.get("step",0)), float(entry.get("width",pit_width())))
+			int(entry.get("step",0)), float(entry.get("width",pit_width())), int(entry.get("deferred",-1)))
