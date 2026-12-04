@@ -4,9 +4,10 @@ const Progression = preload("res://solar/economy/progression.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 
 static func run(check: Callable) -> void:
+	preload("res://solar/economy/technology_checks.gd").run(check)
 	var state := Progression.new()
 	check.call(state.has_vehicle("shuttle") and not state.has_vehicle("hovercraft") and state.tool_id() == "pick", "solar expedition starts with a shuttle and survey pick")
-	check.call(state.rows("research").size() == Catalog.RESEARCH.size() and state.rows("contracts").size() == 11, "research and survey terminals list every entry")
+	check.call(state.rows("research").size() == Catalog.RESEARCH.size() and state.rows("contracts").size() == Catalog.CONTRACTS.size(), "research and survey terminals list every entry")
 	var start := state.serialize()
 	check.call(state.perform("craft", "bore_drill") == "Unavailable" and state.perform("market", "buy_hovercraft") == "Unavailable" and state.perform("craft", "unknown") == "Unavailable" and state.serialize() == start, "unaffordable, locked and stale actions preserve balances")
 	check.call(state.consume("dynamite") and not state.consume("dynamite"), "a charge cannot be consumed twice")
@@ -23,18 +24,18 @@ static func run(check: Callable) -> void:
 	check.call(state.perform("craft", "alloy_pick") != "Unavailable" and state.tool_id() == "alloy_pick" and state.stat("radius") > 1.55, "a starter-surface vein can supply a permanent alloy pickaxe")
 	check.call(state.perform("craft", "alloy_pick") == "Unavailable", "permanent equipment cannot be fabricated twice")
 
-	state.collect({"stone": 100, "quartz": 3}, 0)
-	check.call(state.cargo_used() == 60 and state.cargo.get("quartz", 0) == 3 and not state.can_mine(), "an oversized cut keeps the valuable gems and respects cargo capacity")
+	state.collect({"stone": 200, "quartz": 3}, 0)
+	check.call(state.cargo_used() == 120 and state.cargo.get("quartz", 0) == 3 and not state.can_mine(), "an oversized cut keeps the valuable gems and respects the larger starting backpack")
 	var free_atlas := state.atlas_complete()
 	check.call(not free_atlas and state.perform("contracts", "atlas") == "Unavailable", "the atlas requires samples from all five planets")
 	balance = state.credits
 	state.perform("market", "sell_quartz")
-	check.call(state.credits == balance + 45 and state.cargo_used() == 57, "selling one gem lot pays its assay price and keeps other ores")
+	check.call(state.credits == balance + 45 and state.cargo_used() == 117, "selling one gem lot pays its assay price and keeps other ores")
 	state.perform("market", "sell_all")
 	check.call(state.can_mine() and state.cargo_used() == 0 and state.tool_id() == "alloy_pick", "selling the entire hold immediately frees more mining capacity")
 	check.call(state.perform("research", "harmonics") == "Unavailable" and state.perform("research", "edge") != "Unavailable", "research enforces prerequisites and unlocks the first branch from mined credits")
 
-	# Every recipe is funded using only materials the five worlds can yield.
+	# Original hardware still works for returning pilots who only visited the inner system.
 	var fabricated := true
 	for id in ["floor", "wall", "door", "window", "dynamite", "hovercraft", "extractor", "bore_drill", "prism_drill"]:
 		var recipe: Dictionary = Catalog.RECIPES[id]
@@ -53,7 +54,7 @@ static func run(check: Callable) -> void:
 		fabricated = state.perform("craft", id) != "Unavailable" and fabricated
 		if recipe.get("equipment", false) == false:
 			fabricated = int(state.items.get(id, 0)) == before + int(recipe.count) and fabricated
-	check.call(fabricated and state.tool_id() == "prism_drill" and state.has_vehicle("hovercraft"), "all crafting recipes are attainable through public mining, leveling and fabrication")
+	check.call(fabricated and state.tool_id() == "prism_drill" and state.has_vehicle("hovercraft"), "the original crafting recipes remain attainable through public mining, leveling and fabrication")
 	check.call(state.perform("contracts", "atlas") != "Unavailable" and state.atlas_complete(), "visiting, sampling and finding a deep prism completes the system atlas")
 	check.call(state.perform("contracts", "builder") != "Unavailable", "multiple fabrication batches earn the local maker contract")
 	check.call(state.perform("contracts", "remnant") == "Unavailable", "late reclamation rewards remain locked before excavating a planet")
@@ -66,7 +67,7 @@ static func run(check: Callable) -> void:
 
 	var initial_speed := state.stat("ship_speed")
 	var installed := true
-	for id in Catalog.RESEARCH:
+	for id in Catalog.STARTER_RESEARCH:
 		if id != "edge":
 			# Late research is funded by return trips to the deep Cinder deposits.
 			for shipment in 8:
@@ -75,7 +76,7 @@ static func run(check: Callable) -> void:
 				state.collect({"prism": 12, "gold": 15, "stone": 15}, 2)
 				state.perform("market", "sell_all")
 			installed = state.perform("research", id) != "Unavailable" and installed
-	check.call(installed and state.stat("ship_speed") > initial_speed and state.stat("cargo_capacity") == 225 and state.stat("cooldown") < 0.3 and state.stat("bore_capacity") == 52 and state.stat("bore_interval") < 1.7, "all research nodes can be installed in order and affect gameplay")
+	check.call(installed and state.stat("ship_speed") > initial_speed and state.stat("cargo_capacity") == 285 and state.stat("cooldown") < 0.3 and state.stat("bore_capacity") == 52 and state.stat("bore_interval") < 1.7, "all original research nodes can be installed in order and affect gameplay")
 	state.collect({"prism": 12}, 2)
 	state.perform("market", "sell_all")
 	var purchased := true

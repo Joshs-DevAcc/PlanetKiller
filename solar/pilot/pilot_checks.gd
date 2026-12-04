@@ -122,6 +122,9 @@ static func _check_excavated_landing(tree: SceneTree, pilot, check: Callable) ->
 	var landed: bool = pilot.land_at(planet)
 	check.call(shaft_hit.y < 0.0 and landed and pilot.global_position.y > center.y + radius*0.55,
 		"assisted landing diverts from a through-center shaft to an intact nearby ledge")
+	# The far end of the landing-test shaft depends on the seeded planet radius.
+	# Open a measured cavern so both physics engines start without a floor echo.
+	world.mine(planet, center - Vector3.UP * 3.0, 8.0)
 	await _check_core_controls(tree, pilot, center, check)
 	pilot.launch_shuttle()
 	var in_orbit: Transform3D = pilot.global_transform

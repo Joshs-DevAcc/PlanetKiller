@@ -76,6 +76,15 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(ui.tree_map.group=="Hovercraft" and ui.tree_map.centers.has("hover_skirt"),"the hovercraft has a directly selectable dedicated skill graph")
 	ui.tree_map.show_all(true)
 	check.call(ui.tree_map.centers.size()>=5,"preview reveals the later hovercraft skills before purchase")
+	ui.desk("contracts")
+	var specialist := _button(ui,"Specialist contracts")
+	if specialist:
+		specialist.pressed.emit()
+	check.call(specialist != null and _label_contains(ui,"Commission the freight line") and _button(ui,"Prior commission") != null,"specialist commissions have a dedicated page with clear chain prerequisites")
+	var survey := _button(ui,"Survey contracts")
+	if survey:
+		survey.pressed.emit()
+	check.call(survey != null and _label_contains(ui,"First core sample") and not _label_contains(ui,"Comparative cutting lab"),"original survey and atlas contracts remain independently accessible")
 	ui.desk("market")
 	check.call(_button(ui,"Buy supplies")!=null and _button(ui,"Sell cargo")!=null,"the market separates selling cargo from purchasing stock")
 	ui.play()

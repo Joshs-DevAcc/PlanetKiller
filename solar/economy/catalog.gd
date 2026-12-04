@@ -1,6 +1,9 @@
 extends RefCounted
 
 # Raw assay lots. Prices are credits per unit at any ship terminal.
+const Technology = preload("res://solar/economy/technology.gd")
+const Blueprints = preload("res://solar/industry/blueprints.gd")
+
 const ORES := {
 	"stone": {"name": "Basalt", "price": 2},
 	"iron": {"name": "Iron", "price": 5},
@@ -10,26 +13,35 @@ const ORES := {
 	"crystal": {"name": "Rime crystal", "price": 31},
 	"gold": {"name": "Gold", "price": 35},
 	"prism": {"name": "Solar prism", "price": 70},
+	"nickel": {"name": "Deep nickel", "price": 27},
+	"amber": {"name": "Alien amber", "price": 43},
+	"iridium": {"name": "Iridium", "price": 65},
+	"aether": {"name": "Aether crystal", "price": 96},
 }
 
 const BASE_STATS := {
-	"radius": 1.55, "reach": 5.0, "cooldown": 0.44, "cargo_capacity": 60.0,
+	"radius": 1.55, "reach": 5.0, "cooldown": 0.44, "cargo_capacity": 120.0,
+	"tool_capacity": 75.0, "tool_recharge": 7.0, "tool_efficiency": 1.0,
+	"jet_efficiency": 1.0, "jet_speed": 6.2, "jet_turn": 0.0, "jet_brake": 0.0,
+	"jet_stability": 0.0, "jet_vector": 0.0, "jet_hover": 0.0, "walk_speed": 5.4,
+	"sprint_bonus": 0.0, "jump_bonus": 0.0, "ship_brake": 0.0,
+	"bore_efficiency": 1.0, "bore_output": 1.0, "freight_rate": 1.0, "storage_capacity": 96.0,
 	"jet_force": 17.0, "jet_capacity": 6.5, "jet_recharge": 0.85,
 	"hover_speed": 4.1, "hover_height": 1.45, "hover_accel": 8.0,
 	"hover_radius": 1.05, "hover_reach": 4.4, "hover_cycle": 0.82, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
 	"bore_interval": 3.6, "bore_capacity": 16.0,
 }
 
-const TOOL_ORDER := ["pick", "alloy_pick", "bore_drill", "prism_drill"]
-const TOOLS := {
+const TOOL_ORDER := ["pick", "alloy_pick", "auger_drill", "bore_drill", "prism_drill", "industrial_drill", "laser_drill", "plasma_drill", "resonance_drill"]
+const STARTER_TOOLS := {
 	"pick": {"name": "Survey pick", "bonus": {}},
 	"alloy_pick": {"name": "Alloy pickaxe", "bonus": {"radius": 0.25, "reach": 0.4}},
-	"bore_drill": {"name": "Bore drill", "bonus": {"radius": 0.60, "cooldown": -0.10}},
-	"prism_drill": {"name": "Prism drill", "bonus": {"radius": 0.95, "cooldown": -0.14, "reach": 0.8}},
+	"bore_drill": {"name": "Bore drill", "energy": 3.65, "bonus": {"radius": 0.60, "cooldown": -0.10}},
+	"prism_drill": {"name": "Prism drill", "energy": 4.7, "bonus": {"radius": 0.95, "cooldown": -0.14, "reach": 0.8}},
 }
 
 # Recipes consume ore directly from cargo. Permanent equipment equips on fabrication.
-const RECIPES := {
+const STARTER_RECIPES := {
 	"floor": {"name": "Deck panels", "desc": "Two flat foundation panels", "cost": {"stone": 3}, "count": 2},
 	"wall": {"name": "Bulkheads", "desc": "Two solid wall panels", "cost": {"stone": 4, "iron": 1}, "count": 2},
 	"door": {"name": "Airlock door", "desc": "A hinged entrance for an outpost", "cost": {"stone": 2, "copper": 1}, "count": 1},
@@ -39,7 +51,7 @@ const RECIPES := {
 	"hovercraft": {"name": "Skimrunner hovercraft", "desc": "A surface skimmer with independent lift and a light cutter. V deploys it.", "cost": {"stone": 20, "iron": 12, "copper": 8, "quartz": 4}, "level": 3, "equipment": true},
 	"extractor": {"name": "Automatic bore", "desc": "Slot 7 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
 	"bore_drill": {"name": "Bore drill", "desc": "Faster excavation with a broad cutter", "cost": {"iron": 7, "copper": 4, "quartz": 2}, "level": 2, "requires": "alloy_pick", "equipment": true},
-	"prism_drill": {"name": "Prism drill", "desc": "The largest, fastest cutting head", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
+	"prism_drill": {"name": "Prism drill", "desc": "A broad, fast cutter powered by its prism core", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
 }
 
 # Shop equipment and consumables. Ore prices and purchases intentionally use different markets.
@@ -54,7 +66,7 @@ const STOCK := {
 }
 
 # Each entry improves a stat used during actual play. Prerequisites may cross disciplines.
-const RESEARCH := {
+const STARTER_RESEARCH := {
 	"edge": {"name": "Carbide edge", "branch": "Excavation", "desc": "+0.22 m cut radius", "level": 1, "cost": 32, "bonus": {"radius": 0.22}},
 	"handle": {"name": "Telescopic grip", "branch": "Excavation", "desc": "+1.2 m tool reach", "level": 2, "cost": 105, "requires": ["edge"], "bonus": {"reach": 1.2}},
 	"bearings": {"name": "Sealed bearings", "branch": "Excavation", "desc": "Cuts cycle 0.05 s faster", "level": 2, "cost": 180, "requires": ["edge"], "bonus": {"cooldown": -0.05}},
@@ -91,6 +103,22 @@ const RESEARCH := {
 	"syndicate": {"name": "Prospectors' syndicate", "branch": "Trade", "desc": "+15% ore sale value", "level": 7, "cost": 4200, "requires": ["exchange", "freight"], "bonus": {"sale_bonus": 0.15}},
 }
 
+static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES])
+static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH])
+static var TOOLS := _combined([STARTER_TOOLS, Technology.TOOLS])
+static var ASSAY_PRIORITY := _assay_priority()
+
+static func _assay_priority() -> Array:
+	var ores := ORES.keys()
+	ores.sort_custom(func(a: String, b: String) -> bool: return int(ORES[a].price) > int(ORES[b].price))
+	return ores
+
+static func _combined(tables: Array) -> Dictionary:
+	var result := {}
+	for table in tables:
+		result.merge(table)
+	return result
+
 const CONTRACTS := {
 	"first_cut": {"name": "First core sample", "desc": "Recover 8 units of any ore", "metric": "mined", "target": 8, "pay": 35, "xp": 12},
 	"builder": {"name": "Local fabrication", "desc": "Fabricate 3 batches at the bench", "metric": "crafts", "target": 3, "pay": 70, "xp": 22},
@@ -103,4 +131,10 @@ const CONTRACTS := {
 	"pit": {"name": "Planetary cutaway", "desc": "Excavate 10% of any body", "metric": "excavation", "target": 1000, "pay": 800, "xp": 150},
 	"hemisphere": {"name": "Half a world", "desc": "Excavate 50% of any body", "metric": "excavation", "target": 5000, "pay": 2000, "xp": 300},
 	"remnant": {"name": "Remnant survey", "desc": "Excavate 95% of any body", "metric": "excavation", "target": 9500, "pay": 5000, "xp": 600},
+	"field_trial": {"name": "Field trial", "desc": "Excavate 240 units with any powered handheld mining tool", "series": "specialist", "metric": "powered_cut", "target": 240, "pay": 180, "xp": 55, "kits": {"extractor": 1}},
+	"freight_commission": {"name": "Commission the freight line", "desc": "Deliver 64 bore-mined units through a collection unit into connected central storage", "series": "specialist", "previous": "field_trial", "metric": "freight_units", "target": 64, "pay": 450, "xp": 90, "kits": {"pipe": 4, "filter": 1}},
+	"cutting_lab": {"name": "Comparative cutting lab", "desc": "Make a successful cut with the powered auger, industrial tunnel drill and collimated laser", "series": "specialist", "previous": "freight_commission", "metric": "cut_profiles", "target": 3, "pay": 900, "xp": 150, "bonus": {"tool_recharge": 2.0}, "perk": "+2 tool energy per second"},
+	"phase_courier": {"name": "Prove the return route", "desc": "Take a phase pad from one planetary base to another and make the return trip between the same planets", "series": "specialist", "previous": "cutting_lab", "metric": "round_trip", "target": 1, "pay": 1400, "xp": 230, "kits": {"teleporter": 1}},
+	"outer_assays": {"name": "Outer system assays", "desc": "Recover deep nickel, alien amber, iridium and aether crystal", "series": "specialist", "previous": "phase_courier", "metric": "outer_samples", "target": 4, "pay": 1800, "xp": 360, "kits": {"waveguide": 1, "amber_chamber": 1}},
+	"reclamation_fellow": {"name": "Reclamation fellowship", "desc": "Excavate four different minerals with the planetary resonator", "series": "specialist", "previous": "outer_assays", "metric": "resonant_samples", "target": 4, "pay": 3200, "xp": 500, "bonus": {"storage_capacity": 300.0, "recovery": 0.12}, "perk": "+300 central storage and 12% more handheld concentrate"},
 }

@@ -3,12 +3,12 @@ extends Control
 signal chosen(id: String)
 signal view_changed
 const Catalog = preload("res://solar/economy/catalog.gd")
-const GROUPS := ["Field tools", "Industry", "Flight", "Hovercraft"]
+const GROUPS := ["Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology"]
+const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced"]
 const DEPARTMENTS := {
-	"Excavation": "Field tools", "Demolition": "Field tools",
-	"Automation": "Industry", "Logistics": "Industry", "Trade": "Industry",
-	"Flight": "Flight", "Vehicles": "Flight", "Shuttle": "Flight", "Jetpack": "Flight",
-	"Hovercraft": "Hovercraft"
+	"Excavation": "Mining Tools", "Demolition": "Weapons and Destruction",
+	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Cargo and Inventory",
+	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel"
 }
 const BLUE := Color("#11232c")
 const EDGE := Color("#547179")
@@ -21,7 +21,7 @@ const STEP := Vector2(223,91)
 var eco
 var font: Font
 var strong: Font
-var group := "Field tools"
+var group := "Mining Tools"
 var selected := ""
 var preview_all := false
 var centers := {}
@@ -38,7 +38,8 @@ var _moved := false
 var _press_pos := Vector2.ZERO
 
 static func group_for(id: String) -> String:
-	return DEPARTMENTS.get(Catalog.RESEARCH.get(id, {}).get("branch", ""), "Flight")
+	var branch: String = Catalog.RESEARCH.get(id, {}).get("branch", "")
+	return str(DEPARTMENTS.get(branch, branch))
 
 func configure(state, normal: Font, bold: Font, branch: String, selection: String, preview: bool) -> void:
 	eco = state
@@ -320,10 +321,10 @@ func _node(id: String) -> void:
 
 func _icon(at: Vector2, branch: String, color: Color) -> void:
 	match branch:
-		"Field tools":
+		"Mining Tools", "Weapons and Destruction":
 			draw_line(at+Vector2(-5,7),at+Vector2(4,-6),color,2.5,true)
 			draw_polyline(PackedVector2Array([at+Vector2(-5,-6),at+Vector2(4,-6),at+Vector2(8,0)]),color,2.5,true)
-		"Industry":
+		"Industrial Equipment", "Automation and Logistics", "Base Construction", "Cargo and Inventory":
 			for i in 3:
 				draw_line(at+Vector2(-6+i*6,7),at+Vector2(-6+i*6,-1-i*3),color,3,true)
 		"Hovercraft":

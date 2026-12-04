@@ -234,13 +234,33 @@ func mineral_at(p: Vector3) -> String:
 
 
 func mine(p: Vector3, brush: float) -> Dictionary:
-	if brush <= 0.0 or p.length() > radius + brush + 4.0:
-		return {}
+	return mine_stroke(PackedVector3Array([p]), brush, {})
+
+
+func mine_stroke(points: PackedVector3Array, brush: float, report: Dictionary) -> Dictionary:
+	var rewards := {}
+	var dirty := {}
+	if brush <= 0.0:
+		return rewards
+	for p in points:
+		if p.length() > radius + brush + 4.0:
+			continue
+		var before := remaining
+		_mine_pocket(p, brush, rewards, dirty)
+		if before > remaining and p.length() <= brush + 4.0:
+			report.core = true
+	# Overlapping cutter heads share collision, mesh and surface-dressing updates.
+	for chunk: Vector3i in dirty:
+		_mesh_chunk(chunk)
+	if not dirty.is_empty():
+		_refresh_formations()
+	return rewards
+
+
+func _mine_pocket(p: Vector3, brush: float, rewards: Dictionary, dirty: Dictionary) -> void:
 	var margin := Vector3.ONE * (brush + SPACING * 2.1)
 	var lo := Vector3i(((p - margin - origin) / SPACING).floor()).clampi(1, size - 2)
 	var hi := Vector3i(((p + margin - origin) / SPACING).ceil()).clampi(1, size - 2)
-	var rewards := {}
-	var dirty := {}
 	for z in range(lo.z, hi.z + 1):
 		for y in range(lo.y, hi.y + 1):
 			for x in range(lo.x, hi.x + 1):
@@ -267,11 +287,7 @@ func mine(p: Vector3, brush: float) -> Dictionary:
 					for cy in range(c0.y, c1.y + 1):
 						for cx in range(c0.x, c1.x + 1):
 							dirty[Vector3i(cx,cy,cz)] = true
-	for c: Vector3i in dirty:
-		_mesh_chunk(c)
-	if not dirty.is_empty():
-		_refresh_formations()
-	return rewards
+
 
 
 func serialize() -> String:

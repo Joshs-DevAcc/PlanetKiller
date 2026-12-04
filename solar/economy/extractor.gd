@@ -80,6 +80,11 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	collider.shape = hull
 	collider.position.y = 0.80
 	rig.add_child(collider)
+	# Four outriggers anchor beyond the cutter radius so the bore cannot excavate its own feet.
+	for side in [-1.0,1.0]:
+		for end in [-1.0,1.0]:
+			_box(rig,Vector3(1.48,.09,.14),Vector3(side*1.16,.13,end*.70),_metal)
+			_box(rig,Vector3(.36,.14,.36),Vector3(side*1.86,.03,end*.70),_dark)
 	# The twin rails, traveling chuck and offset assay bin make the drive legible at a distance.
 	for x in [-0.50, 0.50]:
 		_box(rig, Vector3(0.20, 0.17, 1.17), Vector3(x,0.08,0), _dark)
@@ -98,7 +103,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 		fin.rotation.y = float(i)*0.82
 	var lamp := _box(rig, Vector3(0.44,0.085,0.05), Vector3(0,1.68,-0.14), _running)
 	var site := {"rig":rig, "rotor":rotor, "lamp":lamp, "body":body, "pos":pos, "depth":depth,
-		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power}
+		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1}
 	_sites.append(site)
 	_status(site)
 
@@ -160,12 +165,28 @@ func _status(site: Dictionary) -> void:
 	if indicator.material != tint:
 		indicator.material = tint
 
+func _check_footing(site: Dictionary) -> void:
+	var terrain = _world.bodies[site.body]
+	var mass: int = terrain.remaining
+	if site.base_mass == mass: return
+	site.base_mass = mass
+	var frame: Transform3D = site.rig.global_transform
+	var center: Vector3 = _world.center_of(site.body)
+	for side in [-1.0,1.0]:
+		for end in [-1.0,1.0]:
+			var foot := frame * Vector3(side*1.86,0,end*.70) - center
+			for depth in [.65,1.45]:
+				if terrain.solid_at(foot-frame.basis.y*float(depth)): return
+	site.stop = "Foundation excavated"
+
 func _physics_process(delta: float) -> void:
 	if not _active or _world == null:
 		return
 	_freight_timer += delta
 	if _freight_timer >= 1.0:
 		_freight_timer = fmod(_freight_timer,1.0)
+		for site in _sites:
+			_check_footing(site)
 		if outposts:
 			outposts.validate_supports()
 			outposts.network.dispatch(outposts.pieces,_sites)

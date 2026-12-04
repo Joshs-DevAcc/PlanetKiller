@@ -98,6 +98,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		rigs._physics_process(4.0)
 		var blocked: Dictionary = rigs.serialize()[0]
 		check.call(blocked.stop == "Bore path obstructed" and world.bodies[1].remaining == before, "a built obstruction stops the rig without modifying its target rock")
+		world.mine(1,landing,4.5)
+		rigs._physics_process(1.0)
+		check.call(rigs.serialize()[0].stop=="Foundation excavated","removing all four outriggers stops a bore and leaves its hopper recoverable")
 		rigs.retire_body(1)
 		check.call(rigs.serialize().is_empty() and rigs.interact(obstacle).is_empty(), "fracturing a planet retires its rigs and other objects cannot transfer ore")
 	view.queue_free()

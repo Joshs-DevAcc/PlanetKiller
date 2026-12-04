@@ -65,6 +65,17 @@ static func run(world, check: Callable) -> void:
 	check.call(world.surface_point(0,outward).is_equal_approx(fresh_surface) and world.progress(0)==0.0,"a fresh archived seed reproduces its original surface")
 	check.call(world.center_of(3).is_equal_approx(seeded_center), "restoring the seed restores the positions of the outer worlds")
 	var test_body = world.bodies[0]
+	var points := PackedVector3Array([fresh_surface, fresh_surface-outward*1.5, fresh_surface-outward*3.0])
+	var combined: Dictionary = world.mine_stroke(0, points, 2.1, {})
+	var combined_shape: String = test_body.serialize()
+	test_body.reset_volume()
+	var sequential := {}
+	for point in points:
+		var pocket: Dictionary = world.mine(0,point,2.1)
+		for ore in pocket:
+			sequential[ore] = int(sequential.get(ore,0)) + int(pocket[ore])
+	check.call(not combined.is_empty() and combined == sequential and combined_shape == test_body.serialize(),"overlapping industrial drill pockets preserve terrain bytes and credit each solid sample exactly once")
+	test_body.reset_volume()
 	var prior: int = test_body.remaining
 	test_body.remaining = ceili(test_body.initial_solid * 0.5) + 1
 	check.call(not world.can_land(1), "the second route stays closed one sample below half cleared")

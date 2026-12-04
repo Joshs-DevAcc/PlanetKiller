@@ -177,7 +177,9 @@ func command(game, action: String, arg: String) -> bool:
 				game.shift.note_action("craft",arg,result)
 			elif action == "pad_jump" and kind == "teleporter" and game.economy.installed("phase_transit"):
 				var arrival: Dictionary = game.outposts.arrival(part,int(arg))
+				var source_body := int(part.get_meta("home_body",-1))
 				if not arrival.is_empty() and game.pilot.arrive_at_pad(arrival.body,arrival.pose):
+					game.economy.record_jump(source_body,int(arrival.body))
 					game._play()
 					game._cut_in(.4)
 					game._save()

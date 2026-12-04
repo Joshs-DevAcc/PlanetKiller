@@ -159,6 +159,16 @@ func mine(i: int, world_pos: Vector3, brush: float) -> Dictionary:
 	return bodies[i].mine(world_pos - center_of(i), brush)
 
 
+func mine_stroke(i: int, points: PackedVector3Array, brush: float, report: Dictionary) -> Dictionary:
+	if i < 0 or i >= bodies.size() or is_fractured(i):
+		return {}
+	var local := PackedVector3Array()
+	var center := center_of(i)
+	for p in points:
+		local.append(p - center)
+	return bodies[i].mine_stroke(local, brush, report)
+
+
 func scan(pos: Vector3) -> String:
 	var i := nearest_body(pos)
 	if is_fractured(i):

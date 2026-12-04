@@ -53,6 +53,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var held := inputs.duplicate(true)
 	network.dispatch(build.pieces,inputs)
 	check.call(inputs==held and depot.get_meta("status")=="Stockpile full","full storage backpressures the entire upstream network")
+	check.call(state.metric("freight_units")==5,"specialist freight progress counts only resources that reached the stockpile")
 	var saved := build.serialize()
 	build.restore(saved)
 	check.call(build.serialize()==saved,"filters, stockpiles, sockets and stable machine IDs round trip")

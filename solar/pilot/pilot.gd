@@ -41,6 +41,7 @@ var _jet_bonus := 0.0
 var _jet_spool := 0.0
 var _jet_heading := Vector3.FORWARD
 var _hover_trim := 0.0
+var _hover_manual := false
 var _drive_bonus := 0.0
 var _travel_time := 0.0
 var _travel_limit := 0.0
@@ -201,6 +202,7 @@ func _change_mode(next: String) -> void:
 	_primary_held = false
 	_hover_speed = 0.0
 	_hover_trim = 0.0
+	_hover_manual = false
 	_jet_spool = 0.0
 	_jump_started = 0.0
 	_jump_held = Input.is_physical_key_pressed(KEY_SPACE)
@@ -694,11 +696,16 @@ func _drive(delta: float, axes: Vector2, _gravity: Vector3, up: Vector3) -> void
 	var climb := minf(6.0, 2.8 + accel * .10)
 	var target_lift := 0.0
 	if not brake and vertical != 0.0:
+		_hover_manual = true
 		target_lift = vertical * _safe_speed(up * vertical, climb, accel * 1.6)
 		if is_finite(clearance):
 			_hover_trim = clampf(clearance + target_lift * delta - ride, .70 - ride, 16.0)
 	elif is_finite(clearance):
 		target_lift = clampf((ride + _hover_trim - clearance) * 5.5, -climb, maxf(climb, 7.5))
+		if _hover_manual:
+			# Once the pilot takes vertical control, a returning ground echo must
+			# not chase the floor down a bore after the pilot releases descent.
+			target_lift = maxf(0.0, target_lift)
 	if is_finite(clearance) and clearance < .78:
 		target_lift = maxf(target_lift, (.78 - clearance) * 6.0)
 	if target_lift > 0.05:

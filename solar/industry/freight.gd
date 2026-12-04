@@ -142,7 +142,7 @@ func dispatch(pieces: Array, sources: Array) -> void:
 		remaining[id] = maxi(1, int(rate*throughput))
 	for i in sources.size():
 		var site: Dictionary = sources[(turn+i)%sources.size()]
-		if site.hopper.is_empty(): continue
+		if site.hopper.is_empty() or site.get("stop","") == "Foundation excavated": continue
 		var nearby := _near(site.pos)
 		for intake in nearby:
 			var part: StaticBody3D = nodes[intake]
@@ -165,6 +165,7 @@ func dispatch(pieces: Array, sources: Array) -> void:
 						moved[id] = true
 					var stock: Dictionary = dest.get_meta("freight")
 					stock[ore] = int(stock.get(ore,0)) + amount
+					economy.record_export(amount)
 					site.hopper[ore] -= amount
 					if site.hopper[ore] == 0: site.hopper.erase(ore)
 	for id in nodes:
