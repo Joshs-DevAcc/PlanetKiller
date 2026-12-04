@@ -106,7 +106,7 @@ func guide(eco, place: String, vesper_cleared: float) -> Dictionary:
 		"claim":
 			result.buttons = ["Contracts"]
 			result.rows = ["first_cut"]
-			var pay: int = int(Catalog.CONTRACTS.first_cut.pay)
+			var pay: int = eco.contract_pay("first_cut")
 			result.text = "Press Tab, open Contracts and claim First core sample for %d cr." % pay
 			if flags.sold:
 				result.text = "You already sold your ore. The contract still counts it: press Tab, open Contracts and claim First core sample for %d cr." % pay
@@ -178,7 +178,7 @@ func next_goal(eco, vesper_cleared: float) -> String:
 		for ore in rec.cost:
 			parts.append("%s %d/%d" % [Catalog.ORES[ore].name, int(eco.cargo.get(ore, 0)), rec.cost[ore]])
 		var need := "Reach level %d (you are level %d) and carry " % [rec.level, eco.level] if eco.level < int(rec.level) else "Carry "
-		return "Next goal: the Skimrunner hovercraft. %s%s home to the Workshop, or buy it for %d cr. Go back down to mine Iron, Copper and Rose quartz." % [need, ", ".join(parts), Catalog.STOCK.hovercraft.price]
+		return "Next goal: the Skimrunner hovercraft. %s%s home to the Workshop, or buy it for %d cr. Go back down to mine Iron, Copper and Rose quartz." % [need, ", ".join(parts), eco.stock_price("hovercraft")]
 	return "Next goal: excavate 50%% of Vesper to open the route to Rime. Vesper is %.1f%% cleared." % (vesper_cleared * 100.0)
 
 func _cost(cost: Dictionary) -> String:

@@ -3,6 +3,10 @@ extends RefCounted
 # Raw assay lots. Prices are credits per unit at any ship terminal.
 const Technology = preload("res://solar/economy/technology.gd")
 const Blueprints = preload("res://solar/industry/blueprints.gd")
+const Expansion = preload("res://solar/economy/research_expansion.gd")
+
+## Ores at or above this price count as rare for Geology and Trade research.
+const RARE_PRICE := 30
 
 const ORES := {
 	"stone": {"name": "Basalt", "price": 2},
@@ -31,6 +35,7 @@ const BASE_STATS := {
 	"hover_speed": 4.1, "hover_height": 1.45, "hover_accel": 8.0,
 	"hover_radius": 1.05, "hover_reach": 4.4, "hover_cycle": 0.82, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
 	"bore_interval": 3.6, "bore_capacity": 16.0,
+	"xp_bonus": 0.0, "stock_discount": 0.0, "contract_bonus": 0.0, "rare_recovery": 0.0, "rare_sale": 0.0,
 }
 
 const TOOL_ORDER := ["pick", "alloy_pick", "auger_drill", "bore_drill", "prism_drill", "industrial_drill", "laser_drill", "plasma_drill", "resonance_drill"]
@@ -105,7 +110,7 @@ const STARTER_RESEARCH := {
 }
 
 static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES])
-static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH])
+static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH, Expansion.RESEARCH])
 static var TOOLS := _combined([STARTER_TOOLS, Technology.TOOLS])
 static var ASSAY_PRIORITY := _assay_priority()
 

@@ -20,6 +20,7 @@ var vehicle_access := false
 var tool_energy := 75.0
 var _selected_tool := ""
 var _assay_remainder := {}
+var _xp_remainder := 0.0
 var _powered_units := 0
 var _freight_units := 0
 var _cut_profiles := {}
@@ -86,8 +87,8 @@ func recharge(delta: float) -> void:
 func assay_cut(raw: Dictionary) -> Dictionary:
 	# Upgraded separation recovers additional concentrate units from a fixed volume of rock.
 	var result := raw.duplicate()
-	var recovery := stat("recovery")
 	for ore in raw:
+		var recovery := stat("recovery") + (stat("rare_recovery") if _rare(ore) else 0.0)
 		var extra := int(raw[ore]) * recovery + float(_assay_remainder.get(ore, 0.0))
 		result[ore] += floori(extra + 0.000001)
 		_assay_remainder[ore] = clampf(extra - floori(extra + 0.000001), 0.0, 0.999999)
@@ -152,7 +153,10 @@ func collect(yields: Dictionary, body: int) -> Dictionary:
 		free -= amount
 	if not accepted.is_empty() and body >= 0 and body < _world_count:
 		_samples[str(body)] = true
-	_gain_xp(award)
+	# Carry fractional bonus XP so small batches earn the same as one large one.
+	var earned := award * (1.0 + stat("xp_bonus")) + _xp_remainder
+	_gain_xp(floori(earned + 0.000001))
+	_xp_remainder = clampf(earned - floori(earned + 0.000001), 0.0, 0.999999)
 	return accepted
 
 func visit(body: int) -> void:
@@ -275,8 +279,23 @@ func _research_row(id: String) -> Dictionary:
 		return _row(id, entry.name, detail, "Level %d" % entry.level, false)
 	return _row(id, entry.name, detail, "Research", missing.is_empty() and credits >= int(entry.cost))
 
+func _rare(ore: String) -> bool:
+	return Catalog.ORES.has(ore) and int(Catalog.ORES[ore].price) >= Catalog.RARE_PRICE
+
+## Sale price multiplier for one ore: the trade bonus plus the rare-ore premium.
+func sale_multiplier(id: String) -> float:
+	return 1.0 + stat("sale_bonus") + (stat("rare_sale") if _rare(id) else 0.0)
+
+## Station stock price after Trade discounts. Discounts never exceed 40%.
+func stock_price(id: String) -> int:
+	return maxi(1, roundi(int(Catalog.STOCK[id].price) * (1.0 - clampf(stat("stock_discount"), 0.0, 0.4))))
+
+## Commission pay after Trade and Base bonuses.
+func contract_pay(id: String) -> int:
+	return roundi(int(Catalog.CONTRACTS[id].pay) * (1.0 + maxf(0.0, stat("contract_bonus"))))
+
 func _sale_value(id: String) -> int:
-	return roundi(amount_of(id) * int(Catalog.ORES[id].price) * (1.0 + stat("sale_bonus")))
+	return roundi(amount_of(id) * int(Catalog.ORES[id].price) * sale_multiplier(id))
 
 func _market_rows() -> Array:
 	var results: Array = []
@@ -291,14 +310,17 @@ func _market_rows() -> Array:
 		results.append(_row("sell_" + id, ore.name, detail, "Sell lot", value > 0))
 	for id in Catalog.STOCK:
 		var article: Dictionary = Catalog.STOCK[id]
-		var detail := "%d cr" % article.price
+		var price := stock_price(id)
+		var detail := "%d cr" % price
+		if price != int(article.price):
+			detail += " (list %d cr)" % article.price
 		var owned: bool = id == "hovercraft" and has_vehicle(id)
 		if level < int(article.get("level",1)) and not owned:
 			results.append(_row("buy_" + id, article.name, detail, "Level %d" % article.level, false))
 			continue
 		if id != "hovercraft":
 			detail += " · %d on hand" % int(items.get(id, 0))
-		results.append(_row("buy_" + id, article.name, detail, "Owned" if owned else "Buy", not owned and credits >= int(article.price)))
+		results.append(_row("buy_" + id, article.name, detail, "Owned" if owned else "Buy", not owned and credits >= price))
 	return results
 
 func record_powered_cut(tool: String, raw: Dictionary) -> void:
@@ -396,7 +418,7 @@ func _contract_row(id: String) -> Dictionary:
 	var progress := "%d/%d" % [done, target]
 	if quest.metric == "excavation":
 		progress = "%.2f%% / %d%%" % [done / 100.0, roundi(int(quest.target) / 100.0)]
-	var detail := "%s · %s · %d cr + %d XP" % [quest.desc, progress, quest.pay, quest.xp]
+	var detail := "%s · %s · %d cr + %d XP" % [quest.desc, progress, contract_pay(id), quest.xp]
 	for kit in quest.get("kits",{}):
 		detail += " · %d × %s" % [quest.kits[kit],Catalog.RECIPES[kit].name]
 	if quest.has("perk"):
@@ -459,7 +481,7 @@ func perform(tab: String, id: String) -> String:
 				return "Sold cargo for %d cr" % earned
 			var purchase := id.trim_prefix("buy_")
 			var article: Dictionary = Catalog.STOCK[purchase]
-			credits -= int(article.price)
+			credits -= stock_price(purchase)
 			if purchase == "hovercraft":
 				_equipment[purchase] = true
 			else:
@@ -467,15 +489,16 @@ func perform(tab: String, id: String) -> String:
 			return "Purchased %s" % article.name
 		"contracts":
 			var quest: Dictionary = Catalog.CONTRACTS[id]
+			var pay := contract_pay(id)
 			_claimed[id] = true
 			for kit in quest.get("kits",{}):
 				items[kit] = int(items.get(kit,0)) + int(quest.kits[kit])
 			_stats.clear()
-			credits += int(quest.pay)
+			credits += pay
 			_gain_xp(int(quest.xp))
 			if id == "atlas":
-				return "System atlas complete! Awarded %d cr." % quest.pay
-			return "%s filed · +%d cr" % [quest.name, quest.pay]
+				return "System atlas complete! Awarded %d cr." % pay
+			return "%s filed · +%d cr" % [quest.name, pay]
 	return "Unavailable"
 
 func serialize() -> Dictionary:

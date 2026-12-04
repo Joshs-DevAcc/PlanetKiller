@@ -3,11 +3,11 @@ extends Control
 signal chosen(id: String)
 signal view_changed
 const Catalog = preload("res://solar/economy/catalog.gd")
-const GROUPS := ["Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology"]
-const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced"]
+const GROUPS := ["Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology", "Trade and Commerce", "Geology and Prospecting", "Power Systems"]
+const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced", "Trade", "Geology", "Power"]
 const DEPARTMENTS := {
 	"Excavation": "Mining Tools", "Demolition": "Weapons and Destruction",
-	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Cargo and Inventory",
+	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Trade and Commerce",
 	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel"
 }
 const Ink = preload("res://solar/ui/field_ink.gd")
@@ -337,6 +337,17 @@ func _icon(at: Vector2, branch: String, color: Color) -> void:
 		"Industrial Equipment", "Automation and Logistics", "Base Construction", "Cargo and Inventory":
 			for i in 3:
 				draw_line(at+Vector2(-6+i*6,7),at+Vector2(-6+i*6,-1-i*3),color,3,true)
+		"Trade and Commerce":
+			draw_arc(at,8,0,TAU,24,color,2,true)
+			draw_line(at+Vector2(0,-5),at+Vector2(0,5),color,2,true)
+			draw_line(at+Vector2(-3,-2),at+Vector2(3,-2),color,2,true)
+			draw_line(at+Vector2(-3,2),at+Vector2(3,2),color,2,true)
+		"Geology and Prospecting":
+			var gem := PackedVector2Array([at+Vector2(-8,-2),at+Vector2(-4,-7),at+Vector2(4,-7),at+Vector2(8,-2),at+Vector2(0,8),at+Vector2(-8,-2)])
+			draw_polyline(gem,color,2,true)
+			draw_line(at+Vector2(-8,-2),at+Vector2(8,-2),color,1.5,true)
+		"Power Systems":
+			draw_polyline(PackedVector2Array([at+Vector2(2,-9),at+Vector2(-5,1),at+Vector2(1,1),at+Vector2(-2,9),at+Vector2(5,-2),at+Vector2(-1,-2),at+Vector2(2,-9)]),color,2,true)
 		"Hovercraft":
 			draw_polyline(PackedVector2Array([at+Vector2(-9,0),at+Vector2(-5,-5),at+Vector2(5,-5),at+Vector2(9,0),at+Vector2(-9,0)]),color,2,true)
 			draw_line(at+Vector2(-5,5),at+Vector2(5,5),color,2)
