@@ -6,12 +6,13 @@ static var _treads := {}
 static var _enamel: StandardMaterial3D
 static var _brass: StandardMaterial3D
 
-static func tread(speed: float) -> ShaderMaterial:
-	var key := clampi(roundi(speed * 100.0),0,1200)
+static func tread(distance: float) -> ShaderMaterial:
+	# At rest, surfaces share phase samples spaced two centimetres apart.
+	var key := posmod(roundi(fposmod(distance,0.8)*50.0),40)
 	if not _treads.has(key):
 		var mat := ShaderMaterial.new()
 		mat.shader = TREAD_SHADER
-		mat.set_shader_parameter("speed",float(key) * 0.014)
+		mat.set_shader_parameter("belt_distance",float(key) * 0.02)
 		_treads[key] = mat
 	return _treads[key]
 

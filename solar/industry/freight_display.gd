@@ -6,9 +6,15 @@ const DRAW_RANGE_SQUARED := 120.0 * 120.0
 var network
 var _batches := {}
 var _loads := {}
+var _last_distance := -1.0
 
 func _process(_delta: float) -> void:
 	if network == null: return
+	var plant := get_parent()
+	if plant.has_meta("tread_drive") and not is_equal_approx(_last_distance,network.belt_distance):
+		_last_distance = network.belt_distance
+		var drive: ShaderMaterial = plant.get_meta("tread_drive")
+		drive.set_shader_parameter("belt_distance",_last_distance)
 	for entries: Array in _loads.values(): entries.clear()
 	var cam := get_viewport().get_camera_3d()
 	var camera_pos := cam.global_position if cam else Vector3.ZERO

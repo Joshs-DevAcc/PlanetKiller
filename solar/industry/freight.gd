@@ -22,6 +22,7 @@ var economy
 var online: Material
 var standby: Material
 var busy: Material
+var belt_distance := 0.0
 var lots: Array[Dictionary] = []
 var _feed: Array[Dictionary] = []
 var reserved := {}
@@ -410,7 +411,7 @@ func _signals(sources: Array, speed: float) -> void:
 			part.set_meta("flow_speed",speed)
 			var lamp := part.get_meta("signal_lamp") as MeshInstance3D
 			lamp.material_override = paint
-			Fittings.set_flow(part,running,speed)
+			Fittings.set_flow(part,running)
 
 func step(delta: float, pieces: Array, sources: Array) -> void:
 	if dirty: rebuild(pieces)
@@ -424,6 +425,8 @@ func step(delta: float, pieces: Array, sources: Array) -> void:
 	var interval := PITCH/drive
 	_clock = minf(_clock,interval)
 	var elapsed := maxf(delta,0.0)
+	# Shared physical belt phase for the renderer; stops when simulation stops.
+	belt_distance = fposmod(belt_distance + elapsed * BASE_SPEED * speed,224.0)
 	# Split long frames at release boundaries. New lots spend only their real
 	# remaining frame time in transit. The simulation advances only during play.
 	while elapsed > .000001:

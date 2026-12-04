@@ -3,13 +3,20 @@ const Plans = preload("res://solar/industry/blueprints.gd")
 const Machinery = preload("res://solar/industry/field_machinery.gd")
 const Sample = preload("res://solar/industry/mineral_sample.gd")
 
-static func set_flow(part: StaticBody3D, active: bool, speed_ratio := 1.0) -> void:
-	if part.has_meta("moving_deck"):
-		var deck: MeshInstance3D = part.get_meta("moving_deck")
-		var surface: int = deck.get_meta("tread_surface")
-		var material := Machinery.tread(speed_ratio if active else 0.0)
-		if deck.get_surface_override_material(surface) != material:
-			deck.set_surface_override_material(surface,material)
+static func set_flow(part: StaticBody3D, active: bool) -> void:
+	if not part.has_meta("moving_deck"): return
+	var deck: MeshInstance3D = part.get_meta("moving_deck")
+	var surface: int = deck.get_meta("tread_surface")
+	var plant = part.get_parent()
+	var drive: ShaderMaterial
+	if plant.has_meta("tread_drive"): drive = plant.get_meta("tread_drive")
+	if active:
+		if not drive:
+			drive = Machinery.tread(0.0).duplicate()
+			plant.set_meta("tread_drive",drive)
+		deck.set_surface_override_material(surface,drive)
+	elif drive and deck.get_surface_override_material(surface) == drive:
+		deck.set_surface_override_material(surface,Machinery.tread(plant.network.belt_distance))
 
 static func set_bin_fill(part: StaticBody3D, total: int, capacity: int) -> void:
 	if part.has_meta("fill_gauge"):

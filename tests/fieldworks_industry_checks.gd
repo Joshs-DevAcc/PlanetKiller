@@ -77,6 +77,13 @@ static func run(game, tree: SceneTree, check: Callable) -> bool:
 			var world_pose := batch.global_transform * batch.multimesh.get_instance_transform(0)
 			shown = world_pose.origin.distance_to(shipment[0].pos) < .001
 		check.call(shown,"the visible load uses the saved mineral and the renderer places it at the simulated centre")
+		game.outposts.network.step(.5,game.outposts.pieces,[])
+		display._process(.5)
+		var phase: float = game.outposts.network.belt_distance
+		var drive: ShaderMaterial = game.outposts.get_meta("tread_drive")
+		display._process(2.0)
+		check.call(phase > 0.0 and is_equal_approx(float(drive.get_shader_parameter("belt_distance")),phase),
+			"tread animation follows actual travel and stays still when the expedition simulation pauses")
 		for i in 100: game.outposts.network.step(.1,game.outposts.pieces,[])
 		display._process(0.0)
 		var cleared: bool = game.outposts.network.lots.is_empty()

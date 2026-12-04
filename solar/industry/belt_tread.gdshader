@@ -1,14 +1,14 @@
 shader_type spatial;
 render_mode cull_back;
 
-uniform float speed = 0.0;
+uniform float belt_distance = 0.0;
 uniform vec4 rubber : source_color = vec4(0.17,0.21,0.22,1.0);
 uniform vec4 rib : source_color = vec4(0.31,0.36,0.36,1.0);
 uniform vec4 stencil : source_color = vec4(0.94,0.75,0.46,1.0);
 
 void fragment() {
 	// UV.y is distance along the belt in metres, including through an elbow.
-	float travel = UV.y - TIME * speed;
+	float travel = UV.y - belt_distance;
 	float pitch = abs(fract(travel / 0.20 + 0.5) - 0.5);
 	float aa = max(fwidth(travel) / 0.20, 0.012);
 	float seam = 1.0 - smoothstep(0.02,0.07 + aa,pitch);
