@@ -1,5 +1,44 @@
 extends RefCounted
 const Plans = preload("res://solar/industry/blueprints.gd")
+const Machinery = preload("res://solar/industry/field_machinery.gd")
+const Sample = preload("res://solar/industry/mineral_sample.gd")
+
+static func set_flow(part: StaticBody3D, active: bool, speed_ratio := 1.0) -> void:
+	if part.has_meta("moving_deck"):
+		var deck: MeshInstance3D = part.get_meta("moving_deck")
+		var surface: int = deck.get_meta("tread_surface")
+		var material := Machinery.tread(speed_ratio if active else 0.0)
+		if deck.get_surface_override_material(surface) != material:
+			deck.set_surface_override_material(surface,material)
+
+static func set_bin_fill(part: StaticBody3D, total: int, capacity: int) -> void:
+	if part.has_meta("fill_gauge"):
+		var gauge: MeshInstance3D = part.get_meta("fill_gauge")
+		gauge.visible = total > 0
+		gauge.position.y = 0.76 + 0.53 * clampf(float(total) / maxi(1,capacity), 0.0, 1.0)
+		if total <= 0: return
+		var stock: Dictionary = part.get_meta("freight",{})
+		var supplies: Dictionary = part.get_meta("deposited",{})
+		# Up to five specimens on the moving tray, sampled proportionally from
+		# the actual contents. Emptying a bin also hides its presentation.
+		var layout := [Vector2(0,0),Vector2(-.32,-.25),Vector2(.31,.23),Vector2(-.33,.28),Vector2(.32,-.28)]
+		var count := mini(total,layout.size())
+		var index := 0
+		var seen := 0
+		for ore: String in Sample.Body.MATERIALS:
+			seen += int(stock.get(ore,0)) + int(supplies.get(ore,0))
+			while index < count and (index + 0.5) * total / count < seen:
+				var chip: MeshInstance3D
+				if gauge.get_child_count() <= index:
+					chip = MeshInstance3D.new()
+					gauge.add_child(chip)
+				else: chip = gauge.get_child(index)
+				chip.mesh = Sample.mesh_for(ore)
+				chip.position = Vector3(layout[index].x,.14,layout[index].y)
+				chip.rotation.y = 2.4 * index
+				chip.show()
+				index += 1
+		for i in range(index,gauge.get_child_count()): gauge.get_child(i).hide()
 
 static func dimensions(kind: String) -> Vector3:
 	if kind in Plans.PANELS: return Vector3(2.8,0.18 if kind != "roof" else 0.42,2.8)
@@ -7,25 +46,36 @@ static func dimensions(kind: String) -> Vector3:
 	if kind == "support": return Vector3(.38,2.45,.38)
 	if kind in Plans.WALLS: return Vector3(2.8,2.45,.22)
 	if kind == "teleporter": return Vector3(2.2,.23,2.2)
-	if kind == "depot": return Vector3(2.18,1.65,2.12)
-	if kind == "collector": return Vector3(1.5,1.04,1.5)
-	if kind in ["charger","workbench"]: return Vector3(1.6,1.18,1.15)
-	return Vector3(.99,.42,2.4)
+	if kind == "depot": return Vector3(2.8,1.52,2.8)
+	if kind == "collector": return Vector3(2.8,1.24,2.8)
+	if kind in ["merger","splitter","junction","outlet"]: return Vector3(2.8,.51,2.8)
+	if kind == "filter": return Vector3(1.18,1.06,2.8)
+	if kind == "inlet": return Vector3(1.18,.78,2.8)
+	if kind in ["charger","workbench"]: return Vector3(1.67,1.42,1.15)
+	return Vector3(1.13,.45,2.8)
 
-# A conveyor line may contain hundreds of copies. Bake the fixed details once
-# per kit and reuse its mesh and collision shapes. Only the indicator is mutable.
+# Bake static material surfaces and collision once per fitting geometry. Flowing
+# tread, lamp and stockpile level share meshes across the entire installation.
 static func install(builder, body: StaticBody3D, kind: String) -> void:
-	if not builder.fitting_models.has(kind):
+	var bend := signi(int(body.get_meta("bend",0))) if kind == "belt" else 0
+	var key := kind if bend == 0 else "%s/%d" % [kind,bend]
+	if not builder.fitting_models.has(key):
 		var template := StaticBody3D.new()
-		_furnish(builder,template,kind)
+		_furnish(builder,template,kind,bend)
 		var surfaces := {}
 		var collision := []
-		var indicator = template.get_meta("signal_lamp",null) if template.has_meta("signal_lamp") else null
+		var model := {"collision":collision}
+		var movable := {}
+		for special in ["signal_lamp","fill_gauge"]:
+			if template.has_meta(special):
+				var indicator: MeshInstance3D = template.get_meta(special)
+				movable[indicator] = true
+				model[special] = [indicator.mesh,indicator.transform]
 		for child in template.get_children():
 			if child is CollisionShape3D:
 				collision.append([child.shape,child.transform])
-			elif child is MeshInstance3D and child != indicator:
-				var mat: Material = child.mesh.material
+			elif child is MeshInstance3D and not movable.has(child):
+				var mat: Material = child.mesh.surface_get_material(0)
 				if not surfaces.has(mat):
 					var surface := SurfaceTool.new()
 					surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -33,32 +83,36 @@ static func install(builder, body: StaticBody3D, kind: String) -> void:
 					surfaces[mat] = surface
 				surfaces[mat].append_from(child.mesh,0,child.transform)
 		var combined := ArrayMesh.new()
-		for surface: SurfaceTool in surfaces.values(): surface.commit(combined)
-		var model := {"mesh":combined,"collision":collision}
-		if indicator:
-			model["lamp"] = indicator.mesh
-			model["pose"] = indicator.transform
-		builder.fitting_models[kind] = model
+		for mat: Material in surfaces:
+			if mat == Machinery.tread(0): model["tread_surface"] = combined.get_surface_count()
+			surfaces[mat].commit(combined)
+		model["mesh"] = combined
+		builder.fitting_models[key] = model
 		for child in template.get_children():
 			if child is MeshInstance3D: child.mesh = null
 		template.free()
-	var model: Dictionary = builder.fitting_models[kind]
+	var model: Dictionary = builder.fitting_models[key]
 	var skin := MeshInstance3D.new()
 	skin.mesh = model.mesh
 	body.add_child(skin)
+	if model.has("tread_surface"):
+		skin.set_meta("tread_surface",model.tread_surface)
+		body.set_meta("moving_deck",skin)
 	for data in model.collision:
 		var collider := CollisionShape3D.new()
 		collider.shape = data[0]
 		collider.transform = data[1]
 		body.add_child(collider)
-	if model.has("lamp"):
-		var lamp := MeshInstance3D.new()
-		lamp.mesh = model.lamp
-		lamp.transform = model.pose
-		body.add_child(lamp)
-		body.set_meta("signal_lamp",lamp)
+	for special in ["signal_lamp","fill_gauge"]:
+		if model.has(special):
+			var part := MeshInstance3D.new()
+			part.mesh = model[special][0]
+			part.transform = model[special][1]
+			body.add_child(part)
+			body.set_meta(special,part)
+	if body.has_meta("fill_gauge"): set_bin_fill(body,0,1)
 
-static func _furnish(builder, body: StaticBody3D, kind: String) -> void:
+static func _furnish(builder, body: StaticBody3D, kind: String, bend: int) -> void:
 	var steel: Material = builder.steel
 	var trim: Material = builder.trim
 	var accent: Material = builder.signal_paint
@@ -102,36 +156,4 @@ static func _furnish(builder, body: StaticBody3D, kind: String) -> void:
 			builder._box(body,Vector3(.1,.08,2.12),Vector3(s*.92,.24,0),builder.online,false)
 			builder._box(body,Vector3(.18,1.04,.2),Vector3(s*.96,.52,.93),trim)
 		return
-	if kind in ["workbench","charger","collector","depot"]:
-		builder._box(body,Vector3(size.x,.15,size.z),Vector3(0,.075,0),trim)
-		builder._box(body,Vector3(size.x*.82,size.y-.21,size.z*.86),Vector3(0,size.y*.5,0),steel)
-		builder._box(body,Vector3(size.x,.14,size.z),Vector3(0,size.y-.07,0),accent)
-		for i in 3:
-			builder._box(body,Vector3(size.x*.71,.045,.07),Vector3(0,.20+i*.15,size.z*.44),trim,false)
-		if kind == "charger":
-			for i in 3:
-				builder._box(body,Vector3(.5,.08,.62),Vector3(0,1.25+.14*i,0),builder.online,false)
-		if kind == "workbench":
-			builder._box(body,Vector3(1.3,.35,.12),Vector3(0,1.34,-.49),trim)
-	else:
-		builder._box(body,Vector3(.99,.18,2.41),Vector3(0,.09,0),trim)
-		for side in [-1,1]:
-			builder._box(body,Vector3(.10,.22,2.4),Vector3(side*.49,.24,0),accent)
-		if kind == "pipe":
-			builder._box(body,Vector3(.72,.46,2.4),Vector3(0,.36,0),steel)
-			for end in [-.95,0,.95]:
-				builder._box(body,Vector3(.82,.54,.13),Vector3(0,.36,end),accent,false)
-		else:
-			for i in 7:
-				builder._box(body,Vector3(.86,.10,.23),Vector3(0,.22,(i-3)*.35),steel,false)
-			if kind in ["splitter","merger","junction","outlet"]:
-				builder._box(body,Vector3(2.38,.18,.58),Vector3(0,.22,0),steel)
-			if kind in ["filter","inlet"]:
-				for side in [-1,1]:
-					builder._box(body,Vector3(.11,.53,.19),Vector3(side*.42,.46,.43),accent,false)
-				builder._box(body,Vector3(.95,.11,.19),Vector3(0,.73,.43),steel,false)
-		for s in [-1,1]:
-			var mark: MeshInstance3D = builder._box(body,Vector3(.08,.04,.48),Vector3(s*.14,size.y+.015,-.55),accent,false)
-			mark.rotation.y = s*.60
-	var lamp: MeshInstance3D = builder._box(body,Vector3(.32,.065,.20),Vector3(0,size.y+.055,.36),builder.standby,false)
-	body.set_meta("signal_lamp",lamp)
+	Machinery.furnish(builder,body,kind,bend)
