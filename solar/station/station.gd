@@ -4,6 +4,7 @@ extends Node3D
 const ORBIT := Vector3(-13, 49, 25)
 const SPAWN := Vector3(0, 0.98, 0.85)
 const DOCK := Vector3(0, 1.6, 22.0)
+const PANEL := preload("res://solar/station/panel_finish.gdshader")
 const WIDTH := 16.0
 const LENGTH := 15.0
 const DECK_Z := 0.8
@@ -27,6 +28,7 @@ func _ready() -> void:
 		_workshops()
 		_docking_bay()
 		_arrays()
+		_survey_antenna()
 		_commit_parts()
 
 func spawn_transform() -> Transform3D:
@@ -111,6 +113,16 @@ func _add_collision() -> void:
 		_collider(panel,Vector3(0,0.71,0),Vector3(1.58,1.42,0.64))
 
 func _finish(key: String, tint: Color, metal: float, roughness: float, emission := 0.0) -> void:
+	if emission == 0 and key != "glass":
+		var coated := ShaderMaterial.new()
+		coated.shader = PANEL
+		coated.set_shader_parameter("paint", tint)
+		coated.set_shader_parameter("metalness",metal)
+		coated.set_shader_parameter("base_roughness",roughness)
+		coated.set_shader_parameter("deck_plate",key == "deck" or key == "plate")
+		coated.set_shader_parameter("photovoltaic",key == "solar")
+		_finishes[key] = coated
+		return
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = roughness
@@ -122,17 +134,17 @@ func _finish(key: String, tint: Color, metal: float, roughness: float, emission 
 	_finishes[key] = mat
 
 func _materials() -> void:
-	_finish("hull", Color("#283b4a"), 0.53, 0.52)
-	_finish("seal", Color("#101e29"), 0.39, 0.66)
-	_finish("plate", Color("#586a70"), 0.42, 0.54)
-	_finish("deck", Color("#344954"), 0.32, 0.65)
-	_finish("white", Color("#b3beb5"), 0.44, 0.48)
-	_finish("bronze", Color("#b87c45"), 0.60, 0.43)
-	_finish("solar", Color("#234988"), 0.49, 0.32)
-	_finish("circuit", Color("#7897ae"), 0.49, 0.42)
-	_finish("cyan", Color("#89e9db"), 0.19, 0.29, 1.65)
-	_finish("amber", Color("#ffc273"), 0.15, 0.30, 1.34)
-	_finish("display", Color("#224f53"), 0.15, 0.37, 0.42)
+	_finish("hull", Color("#28434b"), 0.53, 0.52)
+	_finish("seal", Color("#14232a"), 0.39, 0.66)
+	_finish("plate", Color("#627b7d"), 0.42, 0.54)
+	_finish("deck", Color("#405761"), 0.32, 0.65)
+	_finish("white", Color("#dad3b7"), 0.44, 0.48)
+	_finish("bronze", Color("#c6753f"), 0.60, 0.43)
+	_finish("solar", Color("#28465c"), 0.49, 0.32)
+	_finish("circuit", Color("#9aabac"), 0.49, 0.42)
+	_finish("cyan", Color("#b8eafe"), 0.19, 0.29, 1.65)
+	_finish("amber", Color("#ffad60"), 0.15, 0.30, 1.34)
+	_finish("display", Color("#16454c"), 0.15, 0.37, 0.42)
 	_finish("glass", Color(0.39,0.76,0.83,0.055), 0.02, 0.46)
 	var glass: StandardMaterial3D = _finishes.glass
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -282,7 +294,21 @@ func _gallery() -> void:
 		_box(Vector3(side*4.42,4.66,-1.25),Vector3(0.06,0.035,2.95),"cyan")
 	_box(Vector3(0,4.72,-3.26),Vector3(12.0,0.21,0.24),"white")
 	_box(Vector3(0,4.82,-1.24),Vector3(8,0.035,4.0),"glass")
-	_light(Vector3(0,2.65,-0.15),Color("#e8d0a4"),2.4,7.9)
+	_light(Vector3(0,2.65,-0.15),Color("#ffe0b5"),2.1,7.9)
+	# A shallow service coaming exposes the copper bus and inspection strip
+	# from inside the bridge without covering the planet in the front window.
+	for side in [-1.0,1.0]:
+		var end_x: float = side*5.9
+		_box(Vector3(end_x,4.37,-1.25),Vector3(.34,.27,3.45),"seal")
+		_box(Vector3(end_x-side*.2,4.35,-1.25),Vector3(.085,.09,3.25),"bronze")
+		for bay in 6:
+			var z := -2.65+.55*bay
+			_box(Vector3(end_x,4.22,z),Vector3(.42,.09,.08),"white")
+		for mark in 6:
+			var z := -2.2+mark*1.55
+			_box(Vector3(side*1.56,.024,z),Vector3(.17,.012,.045),"white")
+		_box(Vector3(side*5.45,3.61,4.0),Vector3(1.25,.05,.35),"white")
+		_box(Vector3(side*5.45,3.57,4.0),Vector3(.89,.035,.19),"cyan")
 
 func _label(text: String, size: float, at: Vector3, tint: Color, ry := 0.0) -> void:
 	var label := Label3D.new()
@@ -353,6 +379,51 @@ func _docking_bay() -> void:
 				_beam(p,p+Vector3(0,0,3.63),0.13,0.11,"hull")
 	_box(Vector3(0,3.5,13.05),Vector3(2.3,0.43,0.10),"seal")
 	_label("SHUTTLE",0.22,Vector3(0,3.50,13.12),Color("#f9dba4"))
+
+func _survey_antenna() -> void:
+	# The parabolic ribs, enamel reflector and feed share a rigid frame above the
+	# exterior array. The dish is open behind the rim from an approaching shuttle.
+	var foot := Vector3(-9.20,0.15,2.4)
+	var pivot := foot+Vector3(0,2.30,0)
+	var boresight := Vector3(-.47,.69,-.55).normalized()
+	var right := boresight.cross(Vector3.UP).normalized()
+	var across := boresight.cross(right).normalized()
+	_box(foot-Vector3.UP*.36,Vector3(1.1,.75,1.15),"hull")
+	for side in [-1.0,1.0]:
+		_beam(foot+right*side*.46,pivot+right*side*.18,.16,.19,"bronze")
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var radius := 2.14
+	for i in 16:
+		var a := TAU*i/16.0
+		var b := TAU*(i+1)/16.0
+		var da := right*cos(a)+across*sin(a)
+		var db := right*cos(b)+across*sin(b)
+		var outer_a := pivot+da*radius+boresight*.64
+		var outer_b := pivot+db*radius+boresight*.64
+		var inner_a := pivot+da*radius*.48+boresight*.15
+		var inner_b := pivot+db*radius*.48+boresight*.15
+		for tri in [[pivot,inner_b,inner_a], [inner_a,inner_b,outer_b], [inner_a,outer_b,outer_a]]:
+			var normal: Vector3 = (tri[2]-tri[0]).cross(tri[1]-tri[0]).normalized()
+			for vertex: Vector3 in tri:
+				surface.set_normal(normal)
+				surface.add_vertex(vertex)
+		_beam(outer_a,outer_b,.085,.08,"seal")
+		if i%2 == 0:
+			_beam(pivot-boresight*.11,outer_a-boresight*.09,.09,.11,"bronze")
+		if i%4 == 0:
+			_beam(outer_a,pivot+boresight*1.83,.046,.052,"plate")
+	var dish := MeshInstance3D.new()
+	dish.mesh = surface.commit()
+	var enamel := StandardMaterial3D.new()
+	enamel.albedo_color = Color("#dbd4b9")
+	enamel.metallic = .29
+	enamel.roughness = .51
+	enamel.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dish.material_override = enamel
+	add_child(dish)
+	_beam(pivot+boresight*1.62,pivot+boresight*1.95,.28,.25,"hull")
+	_beam(pivot+boresight*1.97,pivot+boresight*2.03,.16,.15,"amber")
 
 func _arrays() -> void:
 	# Two photovoltaic wings flank the hull. The seams follow each panel's cell layout.

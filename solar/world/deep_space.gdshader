@@ -1,4 +1,5 @@
 shader_type sky;
+uniform vec3 sun_direction = vec3(-0.78,0.42,0.46);
 
 // A direction-space stellar field has no skybox seam, even at the poles.
 // Place stars on three perpendicular projection planes, then fade their edges.
@@ -34,17 +35,20 @@ void sky() {
 	float cloud = haze(d.xy*9.0+d.z*5.1)*0.45 + haze(d.yz*22.0+d.x*9.0)*0.28 + haze(d.xz*46.0+d.y*19.0)*0.16 + haze(d.xy*97.0+d.z*37.2)*0.11;
 	float dust = exp(-abs(zone+0.08*(cloud-0.5))*6.5);
 	float lane = exp(-abs(zone+0.035+0.185*(cloud-0.5))*36.0);
-	vec3 nebula = mix(vec3(0.017,0.030,0.067),vec3(0.125,0.059,0.079),cloud);
-	float gas = pow(cloud,2.15)*dust*(1.0-0.75*lane);
-	vec3 result = vec3(0.0024,0.0042,0.011)+nebula*gas;
+	// A split dust lane reads as one continuous galactic arm from either pole.
+	float filament = exp(-abs(zone*.87-.075 + .20*(cloud-.5))*19.0);
+	float cloud_core = smoothstep(.21,.73,cloud)*dust;
+	vec3 gas = mix(vec3(.024,.079,.11),vec3(.27,.12,.075),smoothstep(-.32,.52,d.x+cloud*.4));
+	vec3 result = vec3(.0016,.0048,.009) + gas*cloud_core*(1.0-.86*lane)*.54;
+	result += vec3(.036,.073,.084)*filament*cloud*cloud;
 	vec3 w = pow(abs(d),vec3(6));
 	w /= w.x+w.y+w.z;
 	result += stars(d.yz/abs(d.x+0.00001),106.0,16.1)*w.x;
 	result += stars(d.xz/abs(d.y+0.00001),100.0,72.2)*w.y;
 	result += stars(d.xy/abs(d.z+0.00001),102.0,24.9)*w.z;
-	vec3 sun = normalize(vec3(-0.66,0.65,0.36));
+	vec3 sun = normalize(sun_direction);
 	float chord = length(d-sun);
 	result += vec3(1.0,0.62,0.33)*(0.24*exp(-chord*15.0)+0.40*exp(-chord*49.0));
-	result += vec3(1.8,1.5,1.14)*(1.0-smoothstep(0.017,0.020,chord));
+	result += vec3(2.6,1.78,.98)*(1.0-smoothstep(0.017,0.020,chord));
 	COLOR = result;
 }

@@ -14,7 +14,7 @@ const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4, 14.4,8.2,12.8,4.3]
 const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772"), Color("#c4d2da"),Color("#90e9b5"),Color("#ff7356"),Color("#b5aaff")]
 const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f"), Color("#697881"),Color("#617e54"),Color("#6a4553"),Color("#8683b6")]
 const ROUTE_THRESHOLD := 0.5
-const SUN_DIR := Vector3(-0.66,0.65,0.36)
+const SUN_DIR := Vector3(-0.78,0.42,0.46)
 
 var bodies: Array[Body] = []
 var fractures: Array[bool] = []
@@ -259,12 +259,13 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = SKY_SHADER
+	sky_mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
 	sky.sky_material = sky_mat
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#c7c6e1")
-	env.ambient_light_energy = 0.44
+	env.ambient_light_color = Color("#c0d8ec")
+	env.ambient_light_energy = 0.49
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 3.9
@@ -277,7 +278,7 @@ func _environment() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.7
+	env.ssao_intensity = 1.2
 	env.ssao_light_affect = 0.15
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
@@ -285,8 +286,8 @@ func _environment() -> void:
 	env_node.environment = env
 	add_child(env_node)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#ffede5")
-	sun.light_energy = 1.2
+	sun.light_color = Color("#ffdfb5")
+	sun.light_energy = 1.52
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.4
 	sun.directional_shadow_blend_splits = true
@@ -316,6 +317,7 @@ func _decorate(i: int) -> void:
 	mat.shader = HALO
 	mat.set_shader_parameter("tint", TINTS[i])
 	mat.set_shader_parameter("body_radius", radius_of(i))
+	mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
 	atmosphere.material_override = mat
 	group.add_child(atmosphere)
 	if i == 2:
@@ -352,6 +354,7 @@ func _ring_mesh(r: float) -> ArrayMesh:
 func _rock_material(tint: Color, rare: bool) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
+	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.32 if rare else 0.83
 	mat.metallic = 0.23 if rare else 0.03
 	if rare:
@@ -384,16 +387,45 @@ func _spire(seed_value: int, scale_top: float) -> ArrayMesh:
 	return st.commit()
 
 
+func _stratified_stone(seed_value: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var outline := PackedVector3Array()
+	for i in 8:
+		var a := TAU*i/8.0+rng.randf_range(-.09,.09)
+		outline.append(Vector3(cos(a),0,sin(a)*.71)*rng.randf_range(.77,1.13))
+	var rings := PackedVector2Array([Vector2(.76,-.2),Vector2(1.03,.17),Vector2(.91,.39),Vector2(.97,.46),Vector2(.66,.71)])
+	for i in outline.size():
+		var j := (i+1)%outline.size()
+		for band in range(rings.size()-1):
+			var lower := rings[band]
+			var upper := rings[band+1]
+			var a := outline[i]*lower.x + Vector3.UP*(lower.y+outline[i].x*.08)
+			var b := outline[j]*lower.x + Vector3.UP*(lower.y+outline[j].x*.08)
+			var c := outline[j]*upper.x + Vector3.UP*(upper.y+outline[j].x*.08)
+			var d := outline[i]*upper.x + Vector3.UP*(upper.y+outline[i].x*.08)
+			st.set_color(Color("#b6afa3") if band==2 else Color("#eee4d1"))
+			for pt in [a,b,c,a,c,d]: st.add_vertex(pt)
+		st.set_color(Color.WHITE)
+		var top := rings[rings.size()-1]
+		for v in [outline[i],outline[j],Vector3.ZERO]:
+			st.add_vertex(v*top.x + Vector3.UP*(top.y+v.x*.08))
+	st.generate_normals()
+	return st.commit()
+
 func _outcrops(i: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7573 + i + expedition_seed
 	var terrain := bodies[i]
-	var base := _spire(741+i, 0.71)
+	var base := _stratified_stone(741+i)
 	var crystal := _spire(451+i,0.91)
 	var materials := []
 	for j in Body.ORE_COLORS.size():
 		var tint: Color = STONE_TINTS[i] if j == 0 else Body.ORE_COLORS[j]
-		materials.append(_rock_material(tint,j >= 3))
+		materials.append(_rock_material(tint,j >= 3 and j%2 == 1))
 	for j in 145:
 		var dir := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
 		var at := terrain.surface(dir)
@@ -406,13 +438,14 @@ func _outcrops(i: int) -> void:
 		group.set_meta("root", foot)
 		terrain.add_child(group)
 		terrain.formations.append(group)
-		var count := rng.randi_range(2,4) if mineral >= 3 else rng.randi_range(1,3)
+		var crystal_seam := mineral >= 3 and mineral%2 == 1
+		var count := rng.randi_range(2,4) if crystal_seam else rng.randi_range(1,3)
 		for k in count:
 			var lump := MeshInstance3D.new()
-			lump.mesh = crystal if mineral >= 3 else base
+			lump.mesh = crystal if crystal_seam else base
 			lump.material_override = materials[maxi(0,mineral)]
-			var width := rng.randf_range(0.12,0.29) if mineral >= 3 else rng.randf_range(0.22,0.69)
-			var height := width*rng.randf_range(2.0,3.7) if mineral >= 3 else width*rng.randf_range(0.42,0.95)
+			var width := rng.randf_range(0.12,0.29) if crystal_seam else rng.randf_range(0.22,0.69)
+			var height := width*rng.randf_range(2.0,3.7) if crystal_seam else width*rng.randf_range(0.42,0.95)
 			lump.scale = Vector3(width,height,width*rng.randf_range(0.7,1.0))
 			lump.rotation_degrees = Vector3(rng.randf_range(-17,17),rng.randf_range(0,360),rng.randf_range(-12,12))
 			lump.position = Vector3(rng.randf_range(-0.35,0.35),-0.10,rng.randf_range(-0.35,0.35))
