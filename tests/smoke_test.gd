@@ -626,6 +626,8 @@ func _run() -> void:
 	await preload("res://solar/industry/belt_snap_checks.gd").run(self,_check)
 	var ui_ok = await load("res://solar/ui/interface_checks.gd").run(self, _check)
 	_check(ui_ok == true, "station and skill interface checks completed")
+	var facts_ok = await load("res://solar/ui/facts_checks.gd").run(self, _check)
+	_check(facts_ok == true, "item inspector checks completed")
 	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
 	_check(solar_complete == true, "the complete solar campaign integration suite ran")
 	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)
