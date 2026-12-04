@@ -38,6 +38,9 @@ var _engine := 0.0
 var _hover_speed := 0.0
 var _hover_available := false
 var _jet_bonus := 0.0
+var _jet_spool := 0.0
+var _jet_heading := Vector3.FORWARD
+var _hover_trim := 0.0
 var _drive_bonus := 0.0
 var _travel_time := 0.0
 var _travel_limit := 0.0
@@ -168,9 +171,28 @@ func _heading(up: Vector3, towards: Vector3) -> Basis:
 	var right := flat.cross(up).normalized()
 	return Basis(right, up, -flat).orthonormalized()
 
+func _surface_up(delta: float) -> Vector3:
+	if _on_station:
+		return _station.call("up_axis")
+	var radial := global_position - Vector3(_system.call("center_of", body_id))
+	var previous := basis.y.normalized()
+	# A position crossing the exact core has opposite radial directions in adjacent
+	# ticks. Keep the inhabited frame there, then gradually transport it out again.
+	var radius := float(_system.call("radius_of", body_id))
+	var strength := smoothstep(0.14 * radius, 0.39 * radius, radial.length())
+	if strength <= 0.0:
+		return previous
+	var target := radial.normalized()
+	var angle := previous.angle_to(target)
+	if angle < 0.0001:
+		return previous
+	var axis := previous.cross(target)
+	if axis.length_squared() < 0.000001:
+		axis = basis.x
+	return previous.rotated(axis.normalized(), minf(angle, delta * 1.6 * strength)).normalized()
+
 func _orient_to_up(up: Vector3) -> void:
-	# Carry the old tangent frame over the pole without choosing a global north.
-	var transported := Quaternion(basis.y.normalized(),up) * (-basis.z)
+	var transported := Quaternion(basis.y.normalized(), up) * (-basis.z)
 	basis = _heading(up, transported)
 	up_direction = up
 
@@ -178,6 +200,11 @@ func _change_mode(next: String) -> void:
 	mode = next
 	_primary_held = false
 	_hover_speed = 0.0
+	_hover_trim = 0.0
+	_jet_spool = 0.0
+	_jump_started = 0.0
+	_jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+	_last_velocity = velocity
 	_engine = 0.0
 	floor_snap_length = .25 if mode == "foot" else 0.0
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED if mode == "foot" else CharacterBody3D.MOTION_MODE_FLOATING
@@ -237,6 +264,24 @@ func land_at(i: int) -> bool:
 	basis = _heading(up,other_center-new_center)
 	global_position = Vector3(surface) + up*(BOOTS+.22)
 	up_direction = up
+	velocity = Vector3.ZERO
+	_change_mode("foot")
+	return true
+
+func arrive_at_pad(id: int, pose: Transform3D) -> bool:
+	if mode != "foot" or _on_station or _system == null or id < 0 or id >= int(_system.call("body_count")):
+		return false
+	if not _system.call("can_land", id) or _system.call("is_fractured", id):
+		return false
+	if not pose.is_finite() or pose.basis.determinant() < 0.001:
+		return false
+	_cancel_transfer()
+	body_id = id
+	_on_station = false
+	_suit_ceiling_message = false
+	basis = pose.basis.orthonormalized()
+	up_direction = basis.y
+	global_position = pose.origin + basis.y * (BOOTS + 0.1)
 	velocity = Vector3.ZERO
 	_change_mode("foot")
 	return true
@@ -332,7 +377,7 @@ func engage_hovercraft() -> bool:
 		return false
 	_pitch = -.49
 	_change_mode("hovercraft")
-	notice.emit("Skimrunner online. WASD to skim, mouse to steer, V to dismount.")
+	notice.emit("Skimrunner online. Space rises, Ctrl descends, X brakes, V stows.")
 	return true
 
 func _toggle_flight() -> void:
@@ -479,7 +524,7 @@ func _physics_process(delta: float) -> void:
 			_flight(delta,axes,gravity)
 			_respect_landing_zones()
 		else:
-			var up := _outward()
+			var up := _surface_up(delta)
 			_orient_to_up(up)
 			if mode == "foot":
 				_walk(delta,axes,-up*14.0 if _on_station else gravity,up)
@@ -507,50 +552,103 @@ func _physics_process(delta: float) -> void:
 
 func _walk(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
 	var grounded := is_on_floor()
-	var speed := STAND_SPEED*(1.52 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0)
-	var wish := basis.x*axes.x + basis.z*axes.y
-	var tangent := velocity.slide(up)
-	if grounded:
-		tangent = tangent.move_toward(wish*speed,delta*32.0)
-	elif not wish.is_zero_approx():
-		# Air steering adds thrust and preserves lateral drift on release.
-		var room := maxf(0.0,speed*1.7-tangent.dot(wish.normalized()))
-		tangent += wish.normalized()*minf(delta*7.5,room)
-	var lift := velocity.dot(up)
 	var space := Input.is_physical_key_pressed(KEY_SPACE)
-	if grounded and space and not _jump_held:
-		lift = 4.6
-		_jump_started = 0.0
-	_jump_started = _jump_started+delta if space else 0.0
-	_engine = 0.0
-	if space and not _on_station and not grounded and _jump_started > .10 and fuel > .001:
-		var duration := _stat("jet_capacity",6.5)
-		var powered := minf(delta,fuel*.01*duration)
-		lift += powered*(_stat("jet_force",17.0)+_jet_bonus)
-		fuel = maxf(0.0,fuel-100.0*powered/duration)
-		_engine = 1.0
-	elif grounded and not space:
-		fuel = minf(100.0,fuel+100.0*delta*_stat("jet_recharge",.85)/_stat("jet_capacity",6.5))
+	var brake := Input.is_physical_key_pressed(KEY_X)
+	var tap := _jump_held and not space and _jump_started > 0.0 and _jump_started < 0.12
+	_jump_started = _jump_started + delta if space else 0.0
+	var firing := space and _jump_started >= 0.12
+	var holding := brake and _stat("jet_hover", 0.0) > 0.0 and not grounded
+	var powered := not _on_station and fuel > .001 and (holding or firing)
+	_jet_spool = move_toward(_jet_spool, 1.0 if powered else 0.0, delta * (3.2 if powered else 5.0))
+	if powered or (_jet_spool > 0.001 and not _on_station and fuel > 0.001):
+		floor_snap_length = 0.0
+		_fly_pack(delta, axes, gravity, brake, holding, powered)
+	else:
+		floor_snap_length = 0.25
+		var speed := _stat("walk_speed", STAND_SPEED)
+		if Input.is_physical_key_pressed(KEY_SHIFT):
+			speed = speed * 1.52 + _stat("sprint_bonus", 0.0)
+		var wish := basis.x * axes.x + basis.z * axes.y
+		var tangent := velocity.slide(up)
+		if grounded:
+			tangent = tangent.move_toward(wish * speed, delta * 32.0)
+		elif not wish.is_zero_approx():
+			var room := maxf(0.0, speed * 1.3 - tangent.dot(wish.normalized()))
+			tangent += wish.normalized() * minf(delta * 7.5, room)
+		if not grounded and (brake or _stat("jet_stability", 0.0) > 0.0):
+			var damping := 4.0 + _stat("jet_brake", 0.0) if brake else _stat("jet_stability", 0.0)
+			tangent = tangent.move_toward(Vector3.ZERO, damping * delta)
+		var lift := velocity.dot(up)
+		if grounded and (tap or (_on_station and space and not _jump_held)):
+			lift = 4.6 + _stat("jump_bonus", 0.0)
+		velocity = tangent + up * lift + gravity * delta
+		if grounded and not space:
+			fuel = minf(100.0, fuel + 100.0 * delta * _stat("jet_recharge", .85) / maxf(1.0, _stat("jet_capacity", 6.5)))
+	_engine = _jet_spool if fuel > .001 else 0.0
 	_jump_held = space
-	velocity = tangent+up*lift+gravity*delta
 	var falling := velocity.dot(up)
 	move_and_slide()
 	var landed := is_on_floor()
 	if landed and not _was_grounded and falling < -3.2:
-		# Soft knees: a short dip and a little shake sell the weight of the suit.
-		_land_dip = clampf(-falling*.018,.04,.22)
-		add_shake(clampf(-falling*.025,.05,.35))
+		_land_dip = clampf(-falling * .018, .04, .22)
+		add_shake(clampf(-falling * .025, .05, .35))
 	_was_grounded = landed
 
-func _confine_suit(up: Vector3) -> void:
+func _pack_direction(axes: Vector2) -> Vector3:
+	var sight := -camera.global_basis.z.normalized()
+	if axes.is_zero_approx():
+		return sight
+	# Articulated nozzles can translate sideways or backwards at full speed.
+	var vectoring := _stat("jet_vector", 0.0) > 0.0
+	var forward := -axes.y
+	if not vectoring and absf(forward) < .05:
+		forward = .65
+	return (sight * forward + basis.x * axes.x * (1.0 if vectoring else .65)).normalized()
+
+func _fly_pack(delta: float, axes: Vector2, gravity: Vector3, brake: bool, holding: bool, powered: bool) -> void:
+	var duration := maxf(1.0, _stat("jet_capacity", 6.5) * _stat("jet_efficiency", 1.0))
+	var requested := 100.0 * delta * _jet_spool * (0.6 if holding else 1.0) / duration
+	var fraction := minf(1.0, fuel / maxf(.00001, requested))
+	var power := fraction * _jet_spool
+	fuel = maxf(0.0, fuel - requested)
+	if powered:
+		var desired := _pack_direction(axes)
+		if _jet_spool < .1 or _jet_heading.dot(desired) < -.99:
+			_jet_heading = desired
+		else:
+			_jet_heading = _jet_heading.slerp(desired, 1.0 - exp(-delta * (7.0 + _stat("jet_turn", 0.0)))).normalized()
+	var cap := maxf(1.0, _stat("jet_speed", 6.2))
+	var force := maxf(3.0, (_stat("jet_force", 17.0) + _jet_bonus) * .60)
+	var target := Vector3.ZERO
+	if powered and not brake:
+		var speed := _safe_speed(_jet_heading, cap, force + 4.0)
+		target = _jet_heading * speed
+	var response := force + (_stat("jet_brake", 0.0) + 3.0 if brake else 0.0)
+	velocity += gravity * (1.0 - power) * delta
+	velocity = velocity.move_toward(target, delta * response * power)
+	if velocity.length() > cap:
+		velocity = velocity.move_toward(velocity.limit_length(cap), delta * response)
+
+func _safe_speed(direction: Vector3, top_speed: float, braking: float) -> float:
+	# Measure clearance from the leading edge, including the pilot's head in shafts.
+	var margin := _capsule.radius + absf(direction.dot(basis.y)) * (_capsule.height * .5 - _capsule.radius)
+	var reach := margin + 0.12 + top_speed * top_speed / (2.0 * braking)
+	var hit := _ray(global_position, global_position + direction * reach)
+	if hit.is_empty():
+		return top_speed
+	var free := maxf(0.0, global_position.distance_to(Vector3(hit.position)) - margin - .12)
+	return minf(top_speed, sqrt(2.0 * braking * free))
+
+func _confine_suit(_up: Vector3) -> void:
 	# Suit jets and the surface vehicle work inside a body's operating envelope.
 	# Keeping body_id fixed while on foot also prevents interplanetary EVA shortcuts.
 	var center: Vector3 = _system.call("center_of",body_id)
 	var envelope := float(_system.call("radius_of",body_id)) + 18.0
 	var distance := global_position.distance_to(center)
 	if distance > envelope:
-		global_position = center + up*envelope
-		velocity -= up*maxf(0.0,velocity.dot(up))
+		var radial := (global_position - center).normalized()
+		global_position = center + radial * envelope
+		velocity -= radial * maxf(0.0, velocity.dot(radial))
 		if not _suit_ceiling_message:
 			notice.emit("Surface operating limit. Use the shuttle for orbit.")
 			_suit_ceiling_message = true
@@ -574,31 +672,42 @@ func _respect_landing_zones() -> void:
 		notice.emit(_system.call("unlock_hint",nearest))
 		_last_denied = nearest
 
-func _drive(delta: float, axes: Vector2, gravity: Vector3, up: Vector3) -> void:
-	var speed := _stat("hover_speed",4.1) + _drive_bonus
-	var wish := basis.x*axes.x + basis.z*axes.y
-	var tangent := velocity.slide(up).move_toward(wish*speed,delta*_stat("hover_accel",8.0))
-	var target_height := _stat("hover_height",1.45)
-	var lift := velocity.dot(up)
-	# Bow, stern and side feelers bridge narrow excavations and detect a rising lip
-	# before the hull hits it. Suspension seeks terrain clearance, never world Y.
+func _drive(delta: float, axes: Vector2, _gravity: Vector3, up: Vector3) -> void:
+	var speed := _stat("hover_speed", 4.1) + _drive_bonus
+	var accel := _stat("hover_accel", 8.0)
+	var brake := Input.is_physical_key_pressed(KEY_X)
+	var vertical := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_physical_key_pressed(KEY_CTRL))
+	var wish := Vector3.ZERO if brake else (basis.x * axes.x + basis.z * axes.y)
+	var tangent := velocity.slide(up).move_toward(wish * speed, delta * accel * (2.0 if wish.is_zero_approx() else 1.0))
+	var ride := _stat("hover_height", 1.45)
 	var direction := tangent.normalized() if tangent.length_squared() > .05 else -basis.z
-	var probes := [Vector3.ZERO,direction*(1.0+tangent.length()*.12),-direction*.8,basis.x*.76,-basis.x*.76]
+	var probes := [Vector3.ZERO, direction * (1.0 + tangent.length() * .12), -direction * .8, basis.x * .76, -basis.x * .76]
 	var clearance := INF
 	for offset: Vector3 in probes:
-		var anchor := global_position+offset
-		var hit := _ray(anchor+up*2.7,anchor-up*(target_height+5.0))
+		var anchor := global_position + offset
+		var hit := _ray(anchor + up * 1.6, anchor - up * (ride + _hover_trim + 4.0))
 		if not hit.is_empty() and Vector3(hit.normal).dot(up) > .18:
-			clearance = minf(clearance,(global_position-Vector3(hit.position)).dot(up))
-	if clearance < INF:
-		var desired_lift := clampf((target_height-clearance)*6.5,-7.0,9.5)
-		lift = move_toward(lift,desired_lift,delta*43.0)
-	else:
-		lift = move_toward(lift,-7.0,delta*maxf(7.0,gravity.length()))
-	velocity = tangent + up*lift
+			var distance := (global_position - Vector3(hit.position)).dot(up)
+			# A deck above the craft is not its floor.
+			if distance > -0.4:
+				clearance = minf(clearance, distance)
+	var climb := minf(6.0, 2.8 + accel * .10)
+	var target_lift := 0.0
+	if not brake and vertical != 0.0:
+		target_lift = vertical * _safe_speed(up * vertical, climb, accel * 1.6)
+		if is_finite(clearance):
+			_hover_trim = clampf(clearance + target_lift * delta - ride, .70 - ride, 16.0)
+	elif is_finite(clearance):
+		target_lift = clampf((ride + _hover_trim - clearance) * 5.5, -climb, maxf(climb, 7.5))
+	if is_finite(clearance) and clearance < .78:
+		target_lift = maxf(target_lift, (.78 - clearance) * 6.0)
+	if target_lift > 0.05:
+		target_lift = minf(target_lift, _safe_speed(up, target_lift, accel * 2.0))
+	var lift := move_toward(velocity.dot(up), target_lift, delta * (34.0 if clearance < ride else accel * 1.8))
+	velocity = tangent + up * lift
 	move_and_slide()
 	_hover_speed = velocity.slide(up).length()
-	_engine = .22 + .78*clampf(_hover_speed/speed,0.0,1.0)
+	_engine = .18 + .72 * clampf(maxf(_hover_speed / speed, absf(lift) / climb), 0.0, 1.0)
 
 func _flight(delta: float, axes: Vector2, gravity: Vector3) -> void:
 	var vertical := float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
@@ -612,7 +721,7 @@ func _flight(delta: float, axes: Vector2, gravity: Vector3) -> void:
 		var along := velocity.dot(control.normalized())
 		velocity += control*minf(acceleration*delta,maxf(0.0,cap-along))
 	if Input.is_physical_key_pressed(KEY_X):
-		velocity = velocity.move_toward(Vector3.ZERO,delta*speed*1.25)
+		velocity = velocity.move_toward(Vector3.ZERO,delta*(speed*1.25 + _stat("ship_brake", 0.0)))
 	_engine = clampf(control.length()*(1.0 if boost else .76),0.0,1.0)
 	move_and_slide()
 
@@ -682,6 +791,17 @@ func target_hit(reach: float = 7.0) -> Dictionary:
 	if mode == "hovercraft" and not hit.is_empty() and global_position.distance_to(Vector3(hit.position)) > reach+1.1:
 		return {}
 	return hit
+
+func cutter_sound() -> String:
+	if mode == "hovercraft":
+		return "drill"
+	match _rig.equipment:
+		"auger_drill": return "auger"
+		"laser_drill": return "laser"
+		"plasma_drill": return "plasma"
+		"resonance_drill": return "resonance"
+		"bore_drill", "industrial_drill", "prism_drill": return "drill"
+	return "dig"
 
 func play_strike(heavy := false) -> void:
 	_rig.swing(heavy)

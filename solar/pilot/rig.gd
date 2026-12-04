@@ -7,6 +7,8 @@ var shuttle: Node3D
 var pick: Node3D
 var drill: Node3D
 var drill_bit: Node3D
+var _heads := {}
+var _active_head: Node3D
 var impellers: Array[Node3D] = []
 var exhaust: Array[MeshInstance3D] = []
 var suit_thrusters: Node3D
@@ -150,7 +152,41 @@ func _make_tools() -> void:
 	for i in range(5):
 		var radius := .064-i*.009
 		_strut(drill_bit,Vector3(0,0,-.231-i*.036),Vector3(0,0,-.251-i*.036),radius,radius*.73,graphite,7)
+	_heads["bore_drill"] = drill_bit
 	equip("pick")
+
+func _tool_head(id: String) -> Node3D:
+	if _heads.has(id):
+		return _heads[id]
+	var head := Node3D.new()
+	drill.add_child(head)
+	match id:
+		"auger_drill":
+			_strut(head, Vector3(0, 0, -.20), Vector3(0, 0, -.50), .023, .005, steel)
+			for j in 16:
+				var a := TAU * j / 8.0
+				var b := TAU * (j + 1) / 8.0
+				var r := lerpf(.068, .018, j / 16.0)
+				_strut(head, Vector3(cos(a)*r, sin(a)*r, -.22 - j*.015), Vector3(cos(b)*r, sin(b)*r, -.235 - j*.015), .014, .011, bronze, 5)
+		"industrial_drill":
+			_strut(head, Vector3(0, 0, -.18), Vector3(0, 0, -.33), .082, .098, graphite, 12)
+			for j in 3:
+				var rail := Vector3(cos(j*TAU/3.0), sin(j*TAU/3.0), 0) * .05
+				_strut(head, rail + Vector3(0, 0, -.30), rail + Vector3(0, 0, -.46), .049, .007, steel, 6)
+		"prism_drill":
+			_strut(head, Vector3(0, 0, -.21), Vector3(0, 0, -.35), .075, .046, steel, 8)
+			_strut(head, Vector3(0, 0, -.34), Vector3(0, 0, -.47), .046, .001, turquoise, 5)
+		_:
+			var plasma := id == "plasma_drill"
+			var coils := 4 if id == "resonance_drill" else (3 if plasma else 2)
+			_strut(head, Vector3(0, 0, -.20), Vector3(0, 0, -.44), .057, .032, graphite, 12)
+			for j in coils:
+				var z := -.26 - j*.047
+				var r := (.082 if plasma else .062) + j*.004
+				_strut(head, Vector3(0, 0, z), Vector3(0, 0, z-.020), r, r, bronze if plasma else steel, 12)
+			_strut(head, Vector3(0, 0, -.438), Vector3(0, 0, -.452), .034, .030, warm if plasma else turquoise, 12)
+	_heads[id] = head
+	return head
 
 func _make_hovercraft() -> void:
 	# A low split-nose skiff with four horizontal, powered ducted fans.
@@ -286,6 +322,12 @@ func equip(value: String) -> void:
 	equipment = value
 	drill.visible = "drill" in value
 	pick.visible = not drill.visible
+	if _active_head:
+		_active_head.visible = false
+	drill_bit.visible = false
+	if drill.visible:
+		_active_head = _tool_head(value)
+		_active_head.visible = true
 
 func swing(heavy := false) -> void:
 	swing_time = 0.0
@@ -328,7 +370,7 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 		tool.rotation = rot + Vector3(0, 0, sin(walking_phase)*bob*1.6)
 		if drill.visible:
 			var spinning := swing_time < STRIKE_TIME + RECOVER_TIME or _charge > .2
-			drill_bit.rotate_z(delta*(26.0 if spinning else 1.2))
+			_active_head.rotate_z(delta*(26.0 if spinning else 1.2))
 	if hovercraft.visible:
 		for rotor in impellers:
 			rotor.rotate_y(delta*(16.0 + 30.0*engine) + hovercraft_distance*1.5)

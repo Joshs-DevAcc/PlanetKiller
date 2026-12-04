@@ -40,7 +40,8 @@ var contracts_done := 0
 var _contract_rng := RandomNumberGenerator.new()
 ## Player settings (saved apart from the game in user://settings.cfg).
 var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false,
-	"compact_survey": true}
+	"compact_survey": true, "volume_tools": 0.75, "volume_machinery": 0.72,
+	"volume_vehicles": 0.75, "volume_world": 0.8, "volume_interface": 0.85}
 const SETTINGS_FILE := "user://settings.cfg"
 ## Where the Mine Beacon is (Vector3.INF when none is placed).
 var beacon_position := Vector3.INF
@@ -93,6 +94,7 @@ func save_settings() -> void:
 
 func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(settings["volume"], 0.0001)))
+	AudioServer.set_bus_mute(0, float(settings["volume"]) <= 0.001)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		cam.fov = settings["fov"]

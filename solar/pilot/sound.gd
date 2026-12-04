@@ -4,13 +4,17 @@ extends Node
 const RATE := 16000
 var _motor := AudioStreamPlayer.new()
 var _impact := AudioStreamPlayer.new()
+var _demand := 0.0
+var _pitch := 1.0
 
 func _ready() -> void:
 	_motor.stream = _render(true)
-	_motor.volume_db = -45
+	_motor.bus = "Vehicles"
+	_motor.volume_db = -68.0
 	add_child(_motor)
 	_impact.stream = _render(false)
-	_impact.volume_db = -14
+	_impact.bus = "Tools"
+	_impact.volume_db = -24.0
 	add_child(_impact)
 
 func _render(loop: bool) -> AudioStreamWAV:
@@ -43,15 +47,21 @@ func _render(loop: bool) -> AudioStreamWAV:
 	return clip
 
 func power(amount: float, mode: String) -> void:
-	if amount <= .025:
-		if _motor.playing:
-			_motor.stop()
-		return
-	_motor.volume_db = lerpf(-28,-15,amount)
+	_demand = clampf(amount, 0.0, 1.0)
 	var base := .85 if mode == "hovercraft" else 1.3 if mode == "foot" else .67
-	_motor.pitch_scale = base + amount*.31
-	if not _motor.playing:
+	_pitch = base + _demand * .31
+
+func _process(delta: float) -> void:
+	var audible := _demand > .025
+	var target := lerpf(-35.0, -24.0, _demand) if audible else -68.0
+	if audible and not _motor.playing:
+		_motor.volume_db = -68.0
 		_motor.play()
+	_motor.volume_db = move_toward(_motor.volume_db, target, delta * (150.0 if audible else 110.0))
+	_motor.pitch_scale = lerpf(_motor.pitch_scale, _pitch, 1.0 - exp(-delta * 7.0))
+	if not audible and _motor.volume_db <= -67.9:
+		_motor.stop()
 
 func strike() -> void:
-	_impact.play()
+	if not _impact.playing:
+		_impact.play()
