@@ -262,33 +262,34 @@ func _environment() -> void:
 	sky.sky_material = sky_mat
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
+	# Night Observatory lighting: a cool starlit fill, a pale sun and restrained bloom.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#c7c6e1")
-	env.ambient_light_energy = 0.44
+	env.ambient_light_color = Color("#a3a5e6")
+	env.ambient_light_energy = 0.46
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_white = 3.9
+	env.tonemap_white = 4.4
 	# Emissive lamps, ore glints and exhaust bloom softly; contact shadows ground the cuts.
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_strength = 0.9
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.05
+	env.glow_intensity = 0.62
+	env.glow_strength = 0.95
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.95
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.7
-	env.ssao_light_affect = 0.15
+	env.ssao_intensity = 1.9
+	env.ssao_light_affect = 0.18
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 0.96
 	env_node.environment = env
 	add_child(env_node)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#ffede5")
-	sun.light_energy = 1.2
+	sun.light_color = Color("#f1ecff")
+	sun.light_energy = 1.15
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.4
+	sun.shadow_blur = 1.6
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 85.0
 	add_child(sun)
@@ -352,12 +353,15 @@ func _ring_mesh(r: float) -> ArrayMesh:
 func _rock_material(tint: Color, rare: bool) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	mat.roughness = 0.32 if rare else 0.83
-	mat.metallic = 0.23 if rare else 0.03
+	mat.roughness = 0.22 if rare else 0.86
+	mat.metallic = 0.30 if rare else 0.03
+	# Crystal outcrops glow a little so a mineral exit reads from across a valley.
+	mat.rim_enabled = true
+	mat.rim = 0.2
 	if rare:
 		mat.emission_enabled = true
-		mat.emission = tint.darkened(0.53)
-		mat.emission_energy_multiplier = 0.28
+		mat.emission = tint.darkened(0.35)
+		mat.emission_energy_multiplier = 0.55
 	return mat
 
 

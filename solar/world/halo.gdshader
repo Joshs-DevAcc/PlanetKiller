@@ -12,6 +12,8 @@ void fragment() {
 	float limb = smoothstep(0.005,0.155,incidence)*(1.0-smoothstep(0.19,0.50,incidence));
 	float far_view = smoothstep(body_radius+3.0,body_radius*2.0,length(CAMERA_POSITION_WORLD-MODEL_MATRIX[3].xyz));
 	float daylight = smoothstep(-0.65,0.65,dot(normalize(outward),normalize(vec3(-0.66,0.65,0.36))));
-	ALBEDO = tint.rgb;
-	ALPHA = far_view*limb*(0.012+0.13*daylight);
+	// Night Observatory: the planet's own tint blends toward silver-violet, and the
+	// night limb keeps a thin ring, as in an eclipse.
+	ALBEDO = mix(tint.rgb, vec3(0.78,0.76,1.0), 0.35 + 0.35*(1.0-daylight));
+	ALPHA = far_view*limb*(0.03+0.12*daylight);
 }

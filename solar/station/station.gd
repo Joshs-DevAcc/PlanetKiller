@@ -122,18 +122,20 @@ func _finish(key: String, tint: Color, metal: float, roughness: float, emission 
 	_finishes[key] = mat
 
 func _materials() -> void:
-	_finish("hull", Color("#283b4a"), 0.53, 0.52)
-	_finish("seal", Color("#101e29"), 0.39, 0.66)
-	_finish("plate", Color("#586a70"), 0.42, 0.54)
-	_finish("deck", Color("#344954"), 0.32, 0.65)
-	_finish("white", Color("#b3beb5"), 0.44, 0.48)
-	_finish("bronze", Color("#b87c45"), 0.60, 0.43)
-	_finish("solar", Color("#234988"), 0.49, 0.32)
-	_finish("circuit", Color("#7897ae"), 0.49, 0.42)
-	_finish("cyan", Color("#89e9db"), 0.19, 0.29, 1.65)
-	_finish("amber", Color("#ffc273"), 0.15, 0.30, 1.34)
-	_finish("display", Color("#224f53"), 0.15, 0.37, 0.42)
-	_finish("glass", Color(0.39,0.76,0.83,0.055), 0.02, 0.46)
+	# Night Observatory finishes: indigo enamel hull, silver plate, brass fittings and
+	# violet starlight strips. The amber aisle still leads to the deployment console.
+	_finish("hull", Color("#21254f"), 0.50, 0.42)
+	_finish("seal", Color("#0c0e24"), 0.40, 0.62)
+	_finish("plate", Color("#6b6f92"), 0.55, 0.40)
+	_finish("deck", Color("#2a2d50"), 0.36, 0.58)
+	_finish("white", Color("#cfd2e5"), 0.52, 0.30)
+	_finish("bronze", Color("#bf9a62"), 0.78, 0.32)
+	_finish("solar", Color("#262b78"), 0.55, 0.22)
+	_finish("circuit", Color("#8f95c8"), 0.50, 0.38)
+	_finish("cyan", Color("#b9b0ff"), 0.19, 0.29, 1.8)
+	_finish("amber", Color("#f6c27c"), 0.15, 0.30, 1.4)
+	_finish("display", Color("#28245f"), 0.15, 0.30, 0.55)
+	_finish("glass", Color(0.55,0.52,0.95,0.06), 0.02, 0.32)
 	var glass: StandardMaterial3D = _finishes.glass
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -273,7 +275,7 @@ func _gallery() -> void:
 			_box(Vector3(side*5.5,3.8,z),Vector3(2.35,0.23,0.24),"hull")
 			_box(Vector3(side*5.5,3.66,z),Vector3(1.8,0.035,0.13),"cyan")
 		_box(Vector3(side*5.5,3.91,4.35),Vector3(2.7,0.10,5.4),"plate")
-		_light(Vector3(side*5.45,3.46,2.3),Color("#b8dedc"),1.2,8.0)
+		_light(Vector3(side*5.45,3.46,2.3),Color("#c4bdff"),1.25,8.0)
 	# A raised canopy frames the bridge. The clear roof strip carries the view overhead.
 	for side in [-1.0,1.0]:
 		_beam(Vector3(side*7.86,3.8,-6.6),Vector3(side*6.0,4.75,-3.6),0.3,0.35,"white")
@@ -282,7 +284,7 @@ func _gallery() -> void:
 		_box(Vector3(side*4.42,4.66,-1.25),Vector3(0.06,0.035,2.95),"cyan")
 	_box(Vector3(0,4.72,-3.26),Vector3(12.0,0.21,0.24),"white")
 	_box(Vector3(0,4.82,-1.24),Vector3(8,0.035,4.0),"glass")
-	_light(Vector3(0,2.65,-0.15),Color("#e8d0a4"),2.4,7.9)
+	_light(Vector3(0,2.65,-0.15),Color("#efd9bd"),2.3,7.9)
 
 func _label(text: String, size: float, at: Vector3, tint: Color, ry := 0.0) -> void:
 	var label := Label3D.new()
@@ -325,10 +327,10 @@ func _workshops() -> void:
 			_box(p+Vector3(s*0.65,1.25,0.323),Vector3(0.035,0.19,0.022),accent)
 			_box(p+Vector3(s*0.53,0.18,0.37),Vector3(0.18,0.045,0.08),"bronze")
 		var caption := {"deploy":"DEPLOY", "research":"RESEARCH", "build":"WORKSHOP"}
-		_label(caption[kind],0.19,p+Vector3(0,1.245,0.335),Color("#f1f5e8"))
+		_label(caption[kind],0.19,p+Vector3(0,1.245,0.335),Color("#e6e8f6"))
 	# Station identification on the rear dock bulkhead, clear of the forward view.
 	_box(Vector3(0,3.53,7.6),Vector3(6.55,0.83,0.22),"hull")
-	_label("ORBITAL STATION",0.34,Vector3(0,3.53,7.47),Color("#e5f4ed"),PI)
+	_label("ORBITAL STATION",0.34,Vector3(0,3.53,7.47),Color("#dfe2f4"),PI)
 
 func _docking_bay() -> void:
 	_box(Vector3(0,-0.20,10.85),Vector3(3.65,0.4,5.1),"plate")
