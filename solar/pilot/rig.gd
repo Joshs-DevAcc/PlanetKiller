@@ -281,15 +281,7 @@ func swing(heavy := false) -> void:
 	swing_time = 0.0
 	swing_heavy = heavy
 
-# Rest, raised and struck poses for the hand tool, as (position, rotation) pairs.
-const REST_POS := Vector3(.30,-.24,-.49)
-const REST_ROT := Vector3(-.12,.13,-.07)
-const RAISED_POS := Vector3(.34,-.13,-.40)
-const RAISED_ROT := Vector3(.52,.26,-.20)
-const STRUCK_POS := Vector3(.25,-.30,-.66)
-const STRUCK_ROT := Vector3(-.98,-.10,.12)
-const STRIKE_TIME := .065
-const RECOVER_TIME := .30
+var tool_motion := preload("res://solar/pilot/fieldworks/tool_motion.gd").new()
 
 ## charge (0..1) raises the tool while the mine button is held between strikes.
 func animate(delta: float, speed: float, grounded: bool, engine: float, hovercraft_distance: float, charge := 0.0) -> void:
@@ -298,27 +290,8 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 	_charge = lerpf(_charge, charge, 1.0 - exp(-delta*9.0))
 	if tool.visible:
 		suit_thrusters.visible = engine > .01
-		var bob := minf(speed*.0026, .02) if grounded else 0.0
-		# Idle sway keeps the hand alive when the pilot stands still.
-		var breathe := sin(Time.get_ticks_msec()*.0017)*.004
-		var pos := REST_POS.lerp(RAISED_POS, _charge*.55)
-		var rot := REST_ROT.lerp(RAISED_ROT, _charge*.55)
-		if swing_time < STRIKE_TIME:
-			# A quick, eased slam from wherever the hand is.
-			var k := ease(swing_time/STRIKE_TIME, .35)
-			pos = pos.lerp(STRUCK_POS, k)
-			rot = rot.lerp(STRUCK_ROT*(1.15 if swing_heavy else 1.0), k)
-		elif swing_time < STRIKE_TIME + RECOVER_TIME:
-			# The recoil settles back with a small overshoot.
-			var k := (swing_time-STRIKE_TIME)/RECOVER_TIME
-			var settle := 1.0 - (1.0-k)*(1.0-k)*(1.0+2.2*k)
-			pos = STRUCK_POS.lerp(pos, settle)
-			rot = (STRUCK_ROT*(1.15 if swing_heavy else 1.0)).lerp(rot, settle)
-		tool.position = pos + Vector3(cos(walking_phase)*bob, sin(walking_phase*2.0)*bob + breathe, 0)
-		tool.rotation = rot + Vector3(0, 0, sin(walking_phase)*bob*1.6)
-		if drill.visible:
-			var spinning := swing_time < STRIKE_TIME + RECOVER_TIME or _charge > .2
-			_active_head.rotate_z(delta*(26.0 if spinning else 1.2))
+		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
+				walking_phase,speed,grounded,engine)
 	if hovercraft.visible:
 		for rotor in impellers:
 			rotor.rotate_y(delta*(16.0 + 30.0*engine) + hovercraft_distance*1.5)
