@@ -33,7 +33,7 @@ const RECIPES := {
 	"foundation": {"name": "Rock foundation", "desc": "A deep footing block that keeps a deck level over broken rock.", "group": "Construction", "cost": {"stone": 6}, "count": 2},
 	"glass_wall": {"name": "Glazed wall", "desc": "A floor-to-ceiling window panel. Snaps to a deck edge like a wall.", "group": "Construction", "cost": {"stone": 2, "quartz": 2}, "count": 1, "tech": "construction_frames"},
 	"archway": {"name": "Open archway", "desc": "A wall frame with a walk-through opening and no door to operate.", "group": "Construction", "cost": {"stone": 3, "iron": 1}, "count": 1},
-	"shutter": {"name": "Roll-up shutter", "desc": "A wide garage shutter. Press E on it to roll it up or down.", "group": "Construction", "cost": {"iron": 3, "copper": 1}, "count": 1, "tech": "construction_frames"},
+	"shutter": {"name": "Roll-up shutter", "desc": "A wide garage shutter. Right-click it to roll it up or down.", "group": "Construction", "cost": {"iron": 3, "copper": 1}, "count": 1, "tech": "construction_frames"},
 	"railing": {"name": "Safety railing", "desc": "A waist-high rail for deck edges and walkways.", "group": "Construction", "cost": {"iron": 1}, "count": 2},
 	"skylight": {"name": "Skylight panel", "desc": "A glass ceiling deck that lets the sky in.", "group": "Construction", "cost": {"iron": 1, "quartz": 2}, "count": 1, "tech": "construction_frames"},
 	"ramp": {"name": "Loading ramp", "desc": "A gentle half-story ramp. Walk up onto platforms and raised decks.", "group": "Construction", "cost": {"stone": 3, "iron": 2}, "count": 1, "tech": "construction_frames"},

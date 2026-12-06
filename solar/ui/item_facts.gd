@@ -127,7 +127,7 @@ const ADVICE := {
 	"foundation": ["A deep footing for uneven ground. Its top sits at deck height, so floors and walls snap to it like any panel.", "Lay foundations where the rock dips, then continue with deck panels at the same level."],
 	"glass_wall": ["A full-height window. Snap it to a deck edge like a wall.", "Glaze the side of a room that faces your bore line so you can watch it work."],
 	"archway": ["A wall frame you can walk straight through.", "Use archways between rooms inside a base so you never stop to open doors."],
-	"shutter": ["A wide roll-up door. Aim at it and press E to raise or lower it.", "Put a shutter on the hovercraft bay so you can drive straight in."],
+	"shutter": ["A wide roll-up door. Right-click it to raise or lower it.", "Put a shutter on the hovercraft bay so you can drive straight in."],
 	"railing": ["A waist-high rail for deck edges. Nothing snaps on top of it.", "Rail the edge of an upper deck so you do not step off while building."],
 	"skylight": ["A glass ceiling deck. It floors the next story like a ceiling deck.", "Roof a workshop with skylights to keep the room bright by day."],
 	"ramp": ["A half-story ramp. Place it on a deck or the ground; R turns it.", "Run a ramp up to a service platform so you can walk onto it without jumping."],

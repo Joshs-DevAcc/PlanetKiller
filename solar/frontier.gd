@@ -1205,10 +1205,10 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		return
 	if not hit.collider.has_meta("solar_body"):
 		var kit := str(hit.collider.get_meta("kit",""))
-		if kit in Plans.MACHINES:
+		if kit in Plans.MACHINES or kit in Plans.SERVICES:
 			ui.aim("use","Right click · "+Plans.label(kit))
 		else:
-			ui.aim("use" if hit.collider.has_meta("solar_bore") or kit == "door" else "none")
+			ui.aim("use" if hit.collider.has_meta("solar_bore") or kit in ["door","shutter"] else "none")
 		return
 	if slot == 6:
 		ui.aim("build")

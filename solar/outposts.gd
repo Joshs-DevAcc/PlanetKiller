@@ -48,6 +48,9 @@ func _ready() -> void:
 	network.online = online
 	network.standby = standby
 	network.busy = warning
+	var services := preload("res://solar/industry/base_services.gd").new()
+	services.name = "Services"
+	add_child(services)
 	var freight_display := preload("res://solar/industry/freight_display.gd").new()
 	freight_display.name = "FreightLoads"
 	freight_display.network = network

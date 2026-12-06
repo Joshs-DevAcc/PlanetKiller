@@ -12,6 +12,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	if Kits == null: return
 	_catalog(Kits, check)
 	await _placement(tree, Kits, check)
+	_services(Kits, check)
 
 static func _catalog(Kits, check: Callable) -> void:
 	var placeable: Array = Kits.CONSTRUCTION + Kits.UTILITY + Kits.DECOR
@@ -99,7 +100,7 @@ static func _placement(tree: SceneTree, Kits, check: Callable) -> void:
 	check.call(lit, "lamp posts, floodlights and beacons cast real light")
 	check.call(_shapes(placed.ramp, "CollisionShape3D") > 0 and placed.ramp.find_children("*", "CollisionShape3D", true, false)[0].shape is ConvexPolygonShape3D, "the loading ramp is a smooth walkable slope")
 	var shutter: StaticBody3D = placed.shutter
-	check.call(build.operate(shutter) and shutter.get_meta("open") == true, "pressing E on a roll-up shutter raises it")
+	check.call(build.operate(shutter) and shutter.get_meta("open") == true, "right-clicking a roll-up shutter raises it")
 	var locker: StaticBody3D = placed.locker
 	locker.set_meta("locker", {"iron": 5, "gold": 2})
 	check.call(not build.reclaim_hint(locker).is_empty(), "a locker holding ore cannot be reclaimed")
@@ -123,4 +124,60 @@ static func _placement(tree: SceneTree, Kits, check: Callable) -> void:
 	var rail = build.place(build.layout("railing", {"collider": deck, "position": deck.global_transform * Vector3(0, 0.18, -1.3), "normal": up}, world.center_of(0), Vector3.FORWARD, 0))
 	var over: Dictionary = build.layout("ceiling", {"collider": rail, "position": rail.global_position + up, "normal": up}, world.center_of(0), Vector3.FORWARD, 0)
 	check.call(over.is_empty(), "nothing snaps on top of a safety railing")
+	check.call(build.get_node_or_null("Services") != null, "every base runs its fixture services")
 	view.queue_free()
+
+class FakePilot:
+	var mode := "foot"
+	var fuel := 100.0
+	var grounded := true
+	func is_on_floor() -> bool: return grounded
+
+static func _services(Kits, check: Callable) -> void:
+	var path := "res://solar/industry/base_services.gd"
+	var Services = load(path) if ResourceLoader.exists(path) else null
+	check.call(Services != null, "base services exist")
+	if Services == null: return
+	var Economy = load("res://solar/economy/progression.gd")
+	var eco = Economy.new()
+	eco.cargo = {"stone": 47, "gold": 1}
+	check.call(Services.crush(eco) == 8 and eco.cargo.get("stone", 0) == 7 and eco.cargo.get("iron", 0) == 8, "the crusher turns each 10 basalt into 2 iron and leaves the rest")
+	check.call(Services.crush(eco) == 0, "the crusher needs at least 10 basalt")
+	var locker := StaticBody3D.new()
+	locker.set_meta("kit", "locker")
+	locker.set_meta("locker", {"iron": Kits.LOCKER_CAPACITY - 5})
+	eco.cargo = {"gold": 9, "stone": 2}
+	Services.locker_move(locker, eco, true)
+	var stored := 0
+	for ore in locker.get_meta("locker"): stored += int(locker.get_meta("locker")[ore])
+	check.call(stored == Kits.LOCKER_CAPACITY and eco.cargo.get("gold", 0) + eco.cargo.get("stone", 0) == 6, "a locker accepts ore only up to its 160-unit capacity, gold first")
+	eco.cargo = {}
+	Services.locker_move(locker, eco, false)
+	check.call(eco.cargo_used() == mini(Kits.LOCKER_CAPACITY, int(eco.stat("cargo_capacity"))), "withdrawing fills the pack from the locker")
+	locker.free()
+	var suit = load("res://solar/fauna/suit.gd").new()
+	var pilot := FakePilot.new()
+	eco.items["repair_patch"] = 3
+	suit.tick(0.0, eco)
+	suit.hurt(75.0, eco)
+	var used: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false)
+	var after := float(suit.integrity)
+	var again: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false)
+	check.call("repair_patch" in used and is_equal_approx(after, 75.0) and again.is_empty() and int(eco.items.repair_patch) == 2, "one repair patch fires when the suit drops below 30%% (now %.0f)" % after)
+	eco.items["fuel_cell"] = 2
+	pilot.fuel = 0.0
+	check.call(Services.apply_supplies(eco, suit, pilot, false).is_empty(), "a fuel cell is not wasted while standing on the ground")
+	pilot.grounded = false
+	used = Services.apply_supplies(eco, suit, pilot, false)
+	check.call("fuel_cell" in used and pilot.fuel == 100.0 and int(eco.items.fuel_cell) == 1, "an empty jetpack in mid-air burns one fuel cell")
+	eco.items["power_cell"] = 1
+	eco._equipment["auger_drill"] = true
+	eco.equip("auger_drill")
+	eco.tool_energy = 0.0
+	check.call(Services.apply_supplies(eco, suit, pilot, false).is_empty() and Services.apply_supplies(eco, suit, pilot, true) == PackedStringArray(["power_cell"]) and is_equal_approx(eco.tool_energy, eco.stat("tool_capacity")), "a power cell refills a dry powered tool only while cutting")
+	check.call(not Services.headlamp_on(eco, 4.0), "no headlamp without the equipment")
+	eco._equipment["headlamp"] = true
+	check.call(Services.headlamp_on(eco, 4.0) and not Services.headlamp_on(eco, 0.0), "the headlamp lights underground and switches off at the surface")
+	var pad := Transform3D(Basis.IDENTITY, Vector3(0, 10, 0))
+	check.call(Services.on_pad(pad, Vector3(0.4, 10.3, -0.3)) and not Services.on_pad(pad, Vector3(1.6, 10.3, 0)) and not Services.on_pad(pad, Vector3(0, 12.5, 0)), "a jump pad triggers only for a pilot standing on it")
+	check.call(Services.LAUNCH_SPEED > 12.0 and Services.LAUNCH_SPEED < 18.0, "a jump pad launch reaches about 12 m")

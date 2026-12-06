@@ -1,6 +1,8 @@
 extends RefCounted
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Kits = preload("res://solar/industry/base_kits.gd")
+const Services = preload("res://solar/industry/base_services.gd")
 var target_id := 0
 var group := "Construction"
 
@@ -53,6 +55,7 @@ func _target(game) -> StaticBody3D:
 
 func open(game, part: StaticBody3D) -> bool:
 	var kind: String = part.get_meta("kit","")
+	if kind in Plans.SERVICES: return _service(game, part, kind)
 	if kind not in Plans.MACHINES: return false
 	target_id = int(part.get_meta("site"))
 	var ui = game.ui
@@ -105,6 +108,31 @@ func open(game, part: StaticBody3D) -> bool:
 		list.add_child(timer)
 		timer.timeout.connect(_refresh_readouts.bind(game,target_id,displays))
 		timer.start()
+	return true
+
+## Right-click pages for base-building fixtures (lockers, med stations, crushers).
+func _service(game, part: StaticBody3D, kind: String) -> bool:
+	target_id = int(part.get_meta("site"))
+	var ui = game.ui
+	var page := _page(game,Plans.label(kind),Catalog.RECIPES[kind].desc)
+	var list := _list(ui,page)
+	match kind:
+		"locker":
+			var goods := PackedStringArray()
+			var stock: Dictionary = part.get_meta("locker",{})
+			for ore in Catalog.ORES:
+				if int(stock.get(ore,0)) > 0: goods.append("%s ×%d" % [Catalog.ORES[ore].name,stock[ore]])
+			ui._txt(list,"%d / %d units stored" % [Services.stored(part),Kits.LOCKER_CAPACITY],18,ui.TEXT,true)
+			if not goods.is_empty(): ui._txt(list," / ".join(goods),16,ui.MUTED,false,true)
+			ui._cmd(list,"Deposit backpack","locker_move","deposit",true)
+			ui._cmd(list,"Take ore","locker_move","take")
+		"medbay":
+			ui._txt(list,"Suit integrity %d / %d" % [roundi(game.suit.integrity),roundi(game.suit.max_integrity(game.economy))],18,ui.TEXT,true)
+			ui._cmd(list,"Repair suit","medbay_heal","",true)
+		"crusher":
+			var stone := int(game.economy.cargo.get("stone",0))
+			ui._txt(list,"%d basalt in your pack → %d iron" % [stone,stone/10*2],18,ui.TEXT,true)
+			ui._cmd(list,"Crush basalt","crush","",true)
 	return true
 
 func _refresh_readouts(game, id: int, displays: Dictionary) -> void:
@@ -212,6 +240,25 @@ func command(game, action: String, arg: String) -> bool:
 				game.slot = game.SLOTS.find(arg)
 				game.turns = 0
 				game._play()
+		"locker_move","medbay_heal","crush":
+			var part := _target(game)
+			if not part or part.get_meta("kit") not in Plans.SERVICES:
+				game._play()
+				game._notice("This installation is no longer available.")
+				return true
+			var result := ""
+			match action:
+				"locker_move": result = Services.locker_move(part,game.economy,arg=="deposit")
+				"medbay_heal":
+					game.suit.repair(game.economy)
+					result = "Suit repaired to full integrity"
+				"crush":
+					var iron: int = Services.crush(game.economy)
+					result = "Crushed basalt into %d iron" % iron if iron > 0 else "Carry at least 10 basalt to crush"
+			game._sound("craft")
+			open(game,part)
+			game._notice(result)
+			game._save()
 		"stock_move","set_filter","charge_suit","pad_jump","field_craft","recover_freight","feed_backpack":
 			var part := _target(game)
 			if not part:
