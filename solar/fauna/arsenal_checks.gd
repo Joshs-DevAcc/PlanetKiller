@@ -105,6 +105,16 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	for i in 3:
 		await tree.physics_frame
 
+	# Grapple research alone is not a launcher.
+	eco._research["grapple_winch"] = true
+	eco._research["long_line"] = true
+	eco._stats.clear()
+	pilot.set_stats(eco)
+	var unbuilt: String = pilot.grapple.fire()
+	check.call(not pilot.grapple.attached and "Fabricate" in unbuilt, "grapple research without the launcher does not fire the hook (%s)" % unbuilt)
+	eco._research.erase("grapple_winch")
+	eco._research.erase("long_line")
+	eco._stats.clear()
 	# On the station deck the pistol stays quiet and the hook refuses.
 	_key(game, KEY_2)
 	var rounds_before: int = game.magazine.rounds

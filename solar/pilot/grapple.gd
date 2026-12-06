@@ -108,7 +108,8 @@ func fire() -> String:
 	if _pilot == null or _pilot._system == null:
 		return "The grapple is not ready."
 	var reach: float = _pilot._stat("grapple_range", 0.0)
-	if reach <= 0.0:
+	var economy = _pilot._economy
+	if reach <= 0.0 or economy == null or not economy.has_equipment("grapple"):
 		return "Fabricate a grapple launcher in the Workshop to use G."
 	if _pilot.mode != "foot" or _pilot.at_station():
 		return "The grapple works on foot on a world's surface."

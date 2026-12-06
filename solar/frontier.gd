@@ -679,9 +679,9 @@ func _process(delta: float) -> void:
 		chart_tracks.hide()
 	strike_left = maxf(0, strike_left - delta)
 	pistol_left = maxf(0.0, pistol_left - delta)
-	if started:
-		magazine.tick(delta, economy)
 	var in_field: bool = started and ui.screen == "play" and pilot.active
+	if in_field:
+		magazine.tick(delta, economy)
 	fauna.set_active(in_field)
 	if in_field:
 		ui.heading(_heading())
@@ -1029,7 +1029,7 @@ func _fire_pistol() -> void:
 		_tracer(shot.position, jump, true)
 	_sound("shoot")
 	pilot.add_shake(.06)
-	pilot.pistol_kick()
+	if _gun_drawn(): pilot.pistol_kick()
 	if magazine.reloading():
 		_sound("reload")
 	if shot.hit:
@@ -1043,9 +1043,11 @@ func _split_rock(point: Vector3, normal: Vector3) -> void:
 	var id: int = world.nearest_body(point)
 	if not world.can_land(id) or world.is_fractured(id):
 		return
-	var removed: Dictionary = world.mine_stroke(id, PackedVector3Array([point - normal * 0.25]), economy.stat("pistol_bore"), {})
+	var report := {}
+	var removed: Dictionary = world.mine_stroke(id, PackedVector3Array([point - normal * 0.25]), economy.stat("pistol_bore"), report)
 	if removed.is_empty():
 		return
+	var previous_level: int = economy.level
 	var accepted: Dictionary = economy.collect(removed, id) if economy.can_mine() else {}
 	economy.record_excavation(id, world.progress(id))
 	_impact(point, normal, false, removed, id)
@@ -1053,6 +1055,13 @@ func _split_rock(point: Vector3, normal: Vector3) -> void:
 	for ore in accepted:
 		floating.append({"text":"+%d %s" % [accepted[ore], Catalog.ORES[ore].name], "color":_ore_color(ore, id).lightened(.25)})
 	ui.strike_feedback(floating)
+	if not core_seen[id] and report.get("core", false):
+		core_seen[id] = true
+		_notice("%s core exposed. Breakup recorded in the orbital survey." % world.body_name(id))
+	elif previous_level != economy.level:
+		_notice("Reached level %d" % economy.level)
+	elif accepted.is_empty():
+		_notice("Cargo full. Rock-splitter rounds still blast rock, but the ore is lost.")
 
 ## A brief arc of light from the muzzle to whatever the shot struck.
 func _tracer(from: Vector3, to: Vector3, struck: bool) -> void:

@@ -446,10 +446,12 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 		var sway := sin(walking_phase * 2.0) * minf(speed * .0016, .01) if grounded else 0.0
 		pistol.position = PISTOL_REST + Vector3(0, sway + _kick * .015, _kick * .05)
 		pistol.rotation = Vector3(_kick * .32, PISTOL_YAW, 0)
-	if tool.visible:
+	if _on_foot:
+		# The jetpack burns whatever is in hand: pick, charge or pistol.
 		suit_thrusters.visible = _throttle > .025
 		for plume in pack_jets:
 			plume.scale.y = .16 + _throttle*(.88+.05*sin(_flight_clock*33.0))
+	if tool.visible:
 		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
 				walking_phase,speed,grounded,engine)
 		var wrist := tool.transform * ToolModel.wrist(equipment)

@@ -78,15 +78,15 @@ with a clear early to late path:
 | chain_arc | Chain arc | 6 | arc jumps to 1 more creature | arc_capacitor |
 | drum_cell | Drum cell | 7 | +12 magazine, −0.3 s reload | quick_cradle |
 | rock_splitter | Rock-splitter rounds | 8 | shots carve 1 m pockets of rock | focusing_barrel |
-| forked_lightning | Forked lightning | 10 | arc jumps to 2 more creatures | chain_arc |
-| deep_splitter | Seismic rounds | 12 | +0.6 m rock pocket | rock_splitter, arc_lance |
+| forked_lightning | Forked lightning | 10 | arc jumps to 2 more creatures | chain_arc, stun_coils |
+| seismic_rounds | Seismic rounds | 12 | +0.6 m rock pocket | rock_splitter, arc_lance |
 | overcharge | Overcharged coils | 13 | +20 damage, +1 shot/s | arc_lance, drum_cell |
 
 Until the new tree UI lands, a one-line mapping shows "Weapons" inside the
 existing Destruction tab.
 
 ### Grappling hook
-- Workshop recipe `grapple` (Grapple launcher): level 1, 8 basalt, 4 iron,
+- Workshop recipe `grapple` (Grapple launcher): level 1 (required: research alone does not give a hook), 8 basalt, 4 iron,
   2 copper; permanent equipment. Grants `grapple_range` 26 m and
   `grapple_speed` 15 m/s.
 - Research in Character Mobility: `grapple_winch` (+7 m/s reel, level 3),
