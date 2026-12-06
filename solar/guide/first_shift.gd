@@ -181,7 +181,9 @@ func next_goal(eco, vesper_cleared: float) -> String:
 			parts.append("%s %d/%d" % [Catalog.ORES[ore].name, int(eco.cargo.get(ore, 0)), rec.cost[ore]])
 		var need := "Reach level %d (you are level %d) and carry " % [rec.level, eco.level] if eco.level < int(rec.level) else "Carry "
 		return "Next goal: the Skimrunner hovercraft. %s%s home to the Workshop, or buy it for %d cr. Go back down to mine Iron, Copper and Rose quartz." % [need, ", ".join(parts), eco.stock_price("hovercraft")]
-	return "Next goal: excavate 50%% of Vesper to open the route to Rime. Vesper is %.1f%% cleared." % (vesper_cleared * 100.0)
+	if vesper_cleared < 0.5:
+		return "Next goal: excavate 50%% of Vesper to open the route to Rime. Vesper is %.1f%% cleared." % (vesper_cleared * 100.0)
+	return "Next goal: the route to Rime is open. Board the shuttle, press M and fly to Rime. Each later world opens once half of the world before it is dug out."
 
 func _cost(cost: Dictionary) -> String:
 	var parts := PackedStringArray()

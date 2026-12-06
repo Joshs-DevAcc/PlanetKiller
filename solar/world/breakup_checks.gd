@@ -56,7 +56,11 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game.economy.perform("contracts", "atlas")
 	game.core_seen.fill(true)
 	pilot.land_at(0)
-	pilot.launch_shuttle()
+	if not pilot.launch_shuttle():
+		# Some random landing sites sit under an overhang; stage the shuttle in open sky instead.
+		var sky: Vector3 = (pilot.global_position - Vector3(system.center_of(0))).normalized()
+		pilot.global_position = Vector3(system.center_of(0)) + sky * (float(system.radius_of(0)) + 20.0)
+		pilot._change_mode("shuttle")
 	game.fauna.kills = 3
 	game._open_chart()
 	check.call(game.economy.atlas_complete() and pilot.mode == "shuttle" and game.ui.screen == "chart", "the finale checks start in the star chart from the shuttle")
