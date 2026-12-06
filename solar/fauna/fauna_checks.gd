@@ -78,6 +78,8 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	var pilot = game.pilot
 	var eco = game.economy
 	var fauna = game.fauna
+	# Field tests use a fixed seed so spawn positions and kinds repeat run to run.
+	fauna._rng.seed = 12345
 	game._command("play", "")
 	game._command("close", "")
 	for i in 3:
@@ -91,6 +93,32 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	for i in 6:
 		await tree.physics_frame
 	check.call(fauna.underground_depth() == 0.0 and fauna.try_spawn() == null, "no creature spawns under open sky")
+	# Depth is rock overhead, not cave air: a 5 m roof 2 m above the head reads 5 m,
+	# and a second 2 m layer above another gap adds its own thickness.
+	var sky: Vector3 = (pilot.camera.global_position - Vector3(game.world.center_of(pilot.body_id))).normalized()
+	var crown: Vector3 = pilot.camera.global_position
+	var roofs: Array = []
+	for layer in [[2.0, 5.0], [9.0, 2.0]]:
+		var roof := StaticBody3D.new()
+		var roof_shape := CollisionShape3D.new()
+		var slab := BoxMesh.new()
+		slab.size = Vector3(8.0, float(layer[1]), 8.0)
+		roof_shape.shape = slab.create_trimesh_shape()
+		roof.add_child(roof_shape)
+		game.add_child(roof)
+		roof.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, sky)), crown + sky * (float(layer[0]) + float(layer[1]) * 0.5))
+		roofs.append(roof)
+	await tree.physics_frame
+	await tree.physics_frame
+	var two_layers: float = fauna.rock_above(crown, sky)
+	check.call(absf(two_layers - 7.0) < 0.3, "cave depth sums the rock layers overhead and skips the air between them (%.2f m)" % two_layers)
+	roofs[1].free()
+	await tree.physics_frame
+	var one_layer: float = fauna.underground_depth()
+	check.call(absf(one_layer - 5.0) < 0.3, "a 5 m roof 2 m above the head reads as 5 m of rock, not 7 (%.2f m)" % one_layer)
+	roofs[0].free()
+	await tree.physics_frame
+	check.call(fauna.underground_depth() == 0.0, "a chamber open to the sky reads 0 m once the roof is gone")
 	fauna.force_depth = 3.0
 	for i in 40:
 		fauna.try_spawn()
@@ -139,6 +167,18 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	game.pistol_left = 0.0
 	game._fire_pistol()
 	check.call(is_equal_approx(lurker.health, 70.0 - eco.stat("pistol_damage")) and game.pistol_left > 0.0, "Q fires the pistol along the view at the pilot's pistol damage (%.1f)" % lurker.health)
+	# A lunge that runs out without reaching the pilot leaves the lurker recovering.
+	lurker._attack_left = 0.0
+	lurker._windup = 0.0
+	lurker._lunge = 0.01
+	var far: Vector3 = lurker.global_position + side * 3.0
+	lurker.step(0.05, far)
+	var recovery: float = lurker._attack_left
+	lurker.step(0.05, far)
+	check.call(recovery > 1.0 and lurker._windup <= 0.0 and lurker._lunge <= 0.0, "a lurker that misses its lunge recovers before winding up again (%.2f s)" % recovery)
+	var wisp = fauna.spawn("wisp", head + up * 4.0)
+	fauna._spit(wisp, head)
+	check.call(fauna.last_sound != "shoot" and fauna.last_sound == fauna.SPIT_SOUND, "wisp spit has its own sound, not the arc pistol's (%s)" % fauna.last_sound)
 	fauna.clear_all()
 
 	# Creatures never hurt the pilot from a menu.
@@ -167,6 +207,19 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	check.call(pilot.at_station() and pilot.mode == "foot" and game.ui.screen == "station", "a downed suit returns the pilot to the station")
 	check.call(int(eco.cargo.get("iron", 0)) == 7 and int(eco.cargo.get("copper", 0)) == 2 and int(eco.cargo.get("stone", 0)) == 1 and int(eco.vehicle_cargo.get("gold", 0)) == 4 and eco.credits == credits, "suit failure costs 35%% of each carried ore (floor), not credits or the pod (%s)" % str(eco.cargo))
 	check.call("Lost 4 ore" in game.ui.toast_label.text and is_equal_approx(game.suit.integrity, game.suit.max_integrity(eco)) and fauna.living() == 0, "the recovery notice names the loss and the suit is restored (%s)" % game.ui.toast_label.text)
+	# A knockout in the hovercraft returns the pilot on foot and keeps the craft and its pod.
+	eco.credits = 100000
+	eco.level = 30
+	eco.perform("market", "buy_hovercraft")
+	pilot.set_stats(eco)
+	pilot.land_at(0)
+	game._play()
+	for i in 20:
+		await tree.physics_frame
+	var mounted: bool = pilot.engage_hovercraft()
+	eco.vehicle_cargo = {"gold": 4}
+	fauna.pilot_hurt.emit(1000.0)
+	check.call(mounted and pilot.at_station() and pilot.mode == "foot" and eco.has_vehicle("hovercraft") and int(eco.vehicle_cargo.get("gold", 0)) == 4, "a hovercraft knockout returns the pilot on foot and keeps the hovercraft and its pod (%s, %s)" % [pilot.mode, str(eco.vehicle_cargo)])
 	var old_save: Dictionary = game.snapshot()
 	old_save.erase("suit")
 	old_save.erase("fauna_kills")

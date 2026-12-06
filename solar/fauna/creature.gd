@@ -7,6 +7,8 @@ extends CharacterBody3D
 ## the pilot and slides along the terrain; there is no pathfinding.
 
 const LAYER := 1 << 7
+## Seconds a lurker needs after a lunge that missed before it winds up again.
+const LUNGE_RECOVERY := 1.3
 
 var kind := "mite"
 var health := 20.0
@@ -245,6 +247,9 @@ func step(delta: float, target: Vector3) -> float:
 				dealt = float(_stats.lunge)
 				_lunge = 0.0
 				_attack_left = 2.2
+			elif _lunge <= 0.0:
+				# A missed lunge leaves the lurker off balance before it can rear again.
+				_attack_left = LUNGE_RECOVERY
 		elif flat.length() > reach * 0.7:
 			want = flat.normalized() * speed
 		if kind == "lurker" and _lunge <= 0.0 and _windup <= 0.0 and _attack_left <= 0.0 and dist < 4.5:

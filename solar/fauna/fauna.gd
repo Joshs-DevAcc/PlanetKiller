@@ -25,12 +25,16 @@ const DESPAWN_DISTANCE := 30.0
 const SURFACE_GRACE := 8.0
 const DEPTH_PROBE := 40.0
 const SPIT_SPEED := 7.0
+const SPIT_SOUND := "door"
+const SPIT_PITCH := 1.8
 
 ## Lifetime creatures killed. Saved by the frontier as "fauna_kills".
 var kills := 0
 ## Test hook: when >= 0 it replaces the measured rock depth.
 var force_depth := -1.0
 var creatures: Array = []
+## The last sound id this node asked Sfx for (tests read it).
+var last_sound := ""
 
 var _system
 var _pilot
@@ -50,8 +54,10 @@ func setup(system, pilot) -> void:
 func set_active(on: bool) -> void:
 	_active = on
 
-## Metres of rock above the pilot's head: an outward ray up to DEPTH_PROBE m.
-## 0 under open sky and whenever the pilot is not on foot on an intact planet.
+## Metres of rock above the pilot's head, measured along the outward axis up to
+## DEPTH_PROBE m. Cave air between the head and the ceiling does not count: only
+## the stretches inside rock are summed (see rock_above). 0 under open sky (or in a chamber open to the sky)
+## and whenever the pilot is not on foot on an intact planet.
 func underground_depth() -> float:
 	if _pilot == null or _system == null or not is_inside_tree():
 		return 0.0
@@ -60,16 +66,45 @@ func underground_depth() -> float:
 	if force_depth >= 0.0:
 		return force_depth
 	var head: Vector3 = _pilot.camera.global_position
-	var up := (head - Vector3(_system.center_of(_pilot.body_id))).normalized()
-	var query := PhysicsRayQueryParameters3D.create(head, head + up * DEPTH_PROBE, 1)
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
+	var radial := head - Vector3(_system.center_of(_pilot.body_id))
+	if radial.length_squared() < 0.0001:
 		return 0.0
-	# Rock above: measure how far it goes before open sky again.
-	var through := PhysicsRayQueryParameters3D.create(head + up * DEPTH_PROBE, head, 1)
-	var top := get_world_3d().direct_space_state.intersect_ray(through)
-	var finish: Vector3 = top.position if not top.is_empty() else head + up * DEPTH_PROBE
-	return maxf(0.0, (finish - head).dot(up))
+	return rock_above(head, radial.normalized())
+
+## Rock thickness along `up` from `from`, within DEPTH_PROBE m. Rays ignore back
+## faces, so a ray cast upward only meets the undersides of rock (entries) and a
+## ray cast back down from the probe's end only meets the tops (exits). Pairing
+## them gives each solid stretch; the air between layers is left out.
+func rock_above(from: Vector3, up: Vector3) -> float:
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = []
+	if _pilot is CollisionObject3D:
+		exclude.append(_pilot.get_rid())
+	var events: Array[Vector2] = []  # x: height above `from`, y: +1 entry, -1 exit
+	for pass_up in [true, false]:
+		var cursor: Vector3 = from if pass_up else from + up * DEPTH_PROBE
+		var finish: Vector3 = from + up * DEPTH_PROBE if pass_up else from
+		for i in 16:
+			var query := PhysicsRayQueryParameters3D.create(cursor, finish, 1, exclude)
+			query.hit_back_faces = false
+			var hit := space.intersect_ray(query)
+			if hit.is_empty():
+				break
+			var at: Vector3 = hit.position
+			events.append(Vector2((at - from).dot(up), 1.0 if pass_up else -1.0))
+			cursor = at + up * (0.02 if pass_up else -0.02)
+	events.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x or (a.x == b.x and a.y > b.y))
+	var rock := 0.0
+	var entered := -1.0
+	for event in events:
+		if event.y > 0.0 and entered < 0.0:
+			entered = maxf(0.0, event.x)
+		elif event.y < 0.0 and entered >= 0.0:
+			rock += maxf(0.0, event.x - entered)
+			entered = -1.0
+	if entered >= 0.0:
+		rock += maxf(0.0, DEPTH_PROBE - entered)
+	return rock
 
 func cap(depth: float) -> int:
 	return mini(7, 4 + floori(depth / 4.0))
@@ -262,7 +297,8 @@ func _spit(c: Creature, target: Vector3) -> void:
 	orb.global_position = c.global_position
 	var heading := (target - c.global_position).normalized()
 	_shots.append({"node": orb, "velocity": heading * SPIT_SPEED, "age": 0.0, "body": c.body_id, "damage": float(KINDS.wisp.spit)})
-	_sound("shoot")
+	# A high, wet hiss: distinct from the arc pistol's "shoot" zap.
+	_sound(SPIT_SOUND, SPIT_PITCH)
 
 ## Moves spit projectiles; returns damage from any that reached the pilot.
 func _advance_shots(delta: float, chest: Vector3) -> float:
@@ -327,7 +363,8 @@ func _puff(at: Vector3, tint: Color, size_scale := 1.0) -> void:
 	puff.emitting = true
 	puff.finished.connect(puff.queue_free)
 
-func _sound(id: String) -> void:
+func _sound(id: String, pitch := 1.0) -> void:
+	last_sound = id
 	var audio := get_node_or_null("/root/Sfx")
 	if audio:
-		audio.play(id, -8.0)
+		audio.play(id, -8.0, pitch)
