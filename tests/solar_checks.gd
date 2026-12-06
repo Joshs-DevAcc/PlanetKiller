@@ -123,6 +123,9 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._command("transfer","0")
 	check.call(pilot.transfer_active() and "Transfer in progress" in game.ui.toast_label.text and not "Board the shuttle" in game.ui.toast_label.text, "re-plotting during a transfer explains the shuttle is already under way (%s)" % game.ui.toast_label.text)
 	game._play()
+	var mid_flight: Dictionary = game.snapshot()
+	game._load_state(mid_flight)
+	check.call(pilot.transfer_active() and pilot.mode == "shuttle" and pilot._travel_body == 1, "a save taken mid-transfer resumes the approach to Rime on load")
 	for i in 480:
 		await tree.physics_frame
 		if not pilot.transfer_active():

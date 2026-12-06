@@ -871,7 +871,7 @@ func strike_feedback(heavy := false) -> void:
 func serialize() -> Dictionary:
 	var p := global_position
 	var q := basis.get_rotation_quaternion()
-	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id,"station":_on_station}
+	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id,"station":_on_station,"route":_travel_body}
 
 func restore(data: Dictionary) -> void:
 	if _system == null or data.is_empty():
@@ -913,3 +913,11 @@ func restore(data: Dictionary) -> void:
 		return
 	up_direction = _outward()
 	_change_mode(saved_mode)
+	# A save taken mid-transfer resumes the same approach instead of leaving the shuttle adrift.
+	var route: Variant = data.get("route", -1)
+	if saved_mode == "shuttle" and (route is int or route is float):
+		var target := int(route)
+		if target == STATION_ROUTE:
+			dispatch_station()
+		elif target >= 0 and target < int(_system.call("body_count")) and _system.call("can_land", target):
+			dispatch_to(target)
