@@ -10,11 +10,10 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var Kits = load(KITS_PATH) if ResourceLoader.exists(KITS_PATH) else null
 	check.call(Kits != null, "the base kit catalog exists")
 	if Kits == null: return
-	_catalog(Kits, check)
-	await _placement(tree, Kits, check)
-	_services(Kits, check)
+	var ran := [_catalog(Kits, check), await _placement(tree, Kits, check), _services(Kits, check), await _palette(tree, Kits, check)]
+	check.call(ran == [true, true, true, true], "every base-building check group ran to the end %s" % str(ran))
 
-static func _catalog(Kits, check: Callable) -> void:
+static func _catalog(Kits, check: Callable) -> bool:
 	var placeable: Array = Kits.CONSTRUCTION + Kits.UTILITY + Kits.DECOR
 	check.call(placeable.size() + Kits.SUPPLIES.size() >= 24, "at least 24 new buildable or craftable items (%d)" % (placeable.size() + Kits.SUPPLIES.size()))
 	var frontier_slots: Array = load("res://solar/frontier.gd").SLOTS
@@ -51,6 +50,7 @@ static func _catalog(Kits, check: Callable) -> void:
 	var again = load("res://solar/economy/progression.gd").new()
 	again.restore(saved)
 	check.call(int(again.items.get("lamp_post", 0)) == int(eco.items.lamp_post), "new kits survive a save and reload")
+	return true
 
 static func _shapes(node: Node, type: String) -> int:
 	var n := 0
@@ -68,7 +68,7 @@ static func _bounds(part: Node3D) -> AABB:
 		first = false
 	return box
 
-static func _placement(tree: SceneTree, Kits, check: Callable) -> void:
+static func _placement(tree: SceneTree, Kits, check: Callable) -> bool:
 	var view := SubViewport.new()
 	view.own_world_3d = true
 	tree.root.add_child(view)
@@ -126,6 +126,7 @@ static func _placement(tree: SceneTree, Kits, check: Callable) -> void:
 	check.call(over.is_empty(), "nothing snaps on top of a safety railing")
 	check.call(build.get_node_or_null("Services") != null, "every base runs its fixture services")
 	view.queue_free()
+	return true
 
 class FakePilot:
 	var mode := "foot"
@@ -133,11 +134,11 @@ class FakePilot:
 	var grounded := true
 	func is_on_floor() -> bool: return grounded
 
-static func _services(Kits, check: Callable) -> void:
+static func _services(Kits, check: Callable) -> bool:
 	var path := "res://solar/industry/base_services.gd"
 	var Services = load(path) if ResourceLoader.exists(path) else null
 	check.call(Services != null, "base services exist")
-	if Services == null: return
+	if Services == null: return false
 	var Economy = load("res://solar/economy/progression.gd")
 	var eco = Economy.new()
 	eco.cargo = {"stone": 47, "gold": 1}
@@ -181,3 +182,54 @@ static func _services(Kits, check: Callable) -> void:
 	var pad := Transform3D(Basis.IDENTITY, Vector3(0, 10, 0))
 	check.call(Services.on_pad(pad, Vector3(0.4, 10.3, -0.3)) and not Services.on_pad(pad, Vector3(1.6, 10.3, 0)) and not Services.on_pad(pad, Vector3(0, 12.5, 0)), "a jump pad triggers only for a pilot standing on it")
 	check.call(Services.LAUNCH_SPEED > 12.0 and Services.LAUNCH_SPEED < 18.0, "a jump pad launch reaches about 12 m")
+	return true
+
+static func _palette(tree: SceneTree, Kits, check: Callable) -> bool:
+	var Ops = load("res://solar/industry/operations.gd")
+	var covered := true
+	for group in Ops.GROUPS:
+		covered = covered and not Ops.GROUPS[group].is_empty()
+	for kind in Plans.KITS:
+		var found := false
+		for group in Ops.GROUPS: found = found or kind in Ops.GROUPS[group]
+		covered = covered and found
+	check.call(covered and Ops.GROUPS.keys() == ["Construction", "Utility", "Decor", "Industry"], "the build palette has Construction, Utility, Decor and Industry tabs covering every kit")
+	var slots: Array = load("res://solar/frontier.gd").SLOTS
+	var owned := {"floor": 2, "lamp_post": 1, "turret": 1}
+	var from_floor: int = Ops.cycle_kit(slots, slots.find("floor"), owned, 1)
+	var wrapped: int = Ops.cycle_kit(slots, slots.find("turret"), owned, 1)
+	var back: int = Ops.cycle_kit(slots, slots.find("floor"), owned, -1)
+	check.call(slots[from_floor] == "lamp_post" and slots[wrapped] == "floor" and slots[back] == "turret", "the mouse wheel steps through owned kits only, wrapping at the ends")
+	check.call(Ops.cycle_kit(slots, 0, {}, 1) == 0, "the wheel leaves the tool selected when no kits are owned")
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	tree.root.add_child(view)
+	var build = load("res://solar/outposts.gd").new()
+	view.add_child(build)
+	await tree.process_frame
+	var lamp: Mesh = build.ghost_mesh("lamp_post")
+	var belt: Mesh = build.ghost_mesh("belt")
+	check.call(lamp != null and not lamp is BoxMesh and belt != null and not belt is BoxMesh and build.pieces.is_empty(), "placement previews show the real shape of the piece")
+	view.queue_free()
+	return true
+
+## Runs inside a live frontier (called from tests/solar_checks.gd).
+static func in_game(game, tree: SceneTree, check: Callable) -> bool:
+	var eco = game.economy
+	var before := int(eco.items.get("lamp_post", 0))
+	eco.cargo = {"stone": 20, "copper": 20}
+	game._command("build", "")
+	game._command("palette_group", "Utility")
+	game._command("palette_craft", "lamp_post")
+	check.call(int(eco.items.get("lamp_post", 0)) == before + 1 and game.ui.screen == "industry", "Fabricate in the build palette makes a kit without leaving the palette")
+	game._command("equip_build", "lamp_post")
+	eco.items["crates"] = 1
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	game._input(wheel)
+	var after_wheel: String = game.SLOTS[game.slot]
+	game._input(wheel)
+	check.call(after_wheel != "lamp_post" and int(eco.items.get(after_wheel, 0)) > 0 and game.SLOTS[game.slot] != after_wheel, "the mouse wheel switches between owned build kits (%s)" % after_wheel)
+	game.slot = 0
+	return true

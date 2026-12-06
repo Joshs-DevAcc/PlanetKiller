@@ -28,6 +28,7 @@ var pit_rim := MeshInstance3D.new()
 var rim_shape := Vector2.ZERO
 var guide_arrow: MeshInstance3D
 var preview: MeshInstance3D
+var ghost: StandardMaterial3D
 var steel: StandardMaterial3D
 var trim: StandardMaterial3D
 var signal_paint: StandardMaterial3D
@@ -56,12 +57,12 @@ func _ready() -> void:
 	freight_display.network = network
 	add_child(freight_display)
 	preview = MeshInstance3D.new()
-	var ghost := _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
+	ghost = _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var ghost_mesh := BoxMesh.new()
-	ghost_mesh.material = ghost
-	preview.mesh = ghost_mesh
+	var ghost_box := BoxMesh.new()
+	ghost_box.material = ghost
+	preview.mesh = ghost_box
 	preview.visible = false
 	add_child(preview)
 	var arrow_mesh := PrismMesh.new()
@@ -207,10 +208,26 @@ func show_preview(plan: Dictionary) -> void:
 	if belt: belt_preview.update_shape(self, plan)
 	if not preview.visible: return
 	var size := Fittings.dimensions(plan.kind)
-	(preview.mesh as BoxMesh).size = size
-	preview.global_transform = plan.pose.translated_local(Vector3.UP*size.y*.5)
+	var shape := ghost_mesh(plan.kind)
+	preview.mesh = shape
+	preview.material_override = ghost
+	# Real models sit on their base; the fallback box is centred.
+	preview.global_transform = plan.pose if not shape is BoxMesh else plan.pose.translated_local(Vector3.UP*size.y*.5)
 	guide_arrow.visible = plan.kind in Plans.MACHINES or plan.kind == "stairs"
 	guide_arrow.position = Vector3(0,size.y*.5+.10,-size.z*.25)
+
+var _ghost_box := BoxMesh.new()
+
+## The real merged model of a kit for the placement ghost. Pieces drawn the
+## old way (floor, wall, door, window) fall back to their bounding box.
+func ghost_mesh(kind: String) -> Mesh:
+	if not fitting_models.has(kind) and (Plans.RECIPES.has(kind) or Kits.RECIPES.has(kind)):
+		var sample := StaticBody3D.new()
+		Fittings.install(self,sample,kind)
+		sample.free()
+	if fitting_models.has(kind): return fitting_models[kind].mesh
+	_ghost_box.size = Fittings.dimensions(kind)
+	return _ghost_box
 
 func _show_bore(plan: Dictionary) -> void:
 	var art = preload("res://solar/industry/bore_model.gd")

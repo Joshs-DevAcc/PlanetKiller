@@ -5,6 +5,24 @@ const Kits = preload("res://solar/industry/base_kits.gd")
 const Services = preload("res://solar/industry/base_services.gd")
 var target_id := 0
 var group := "Construction"
+## Build palette tabs. Every kit appears in exactly one.
+const GROUPS := {
+	"Construction": Plans.STRUCTURES,
+	"Utility": ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher"],
+	"Decor": ["flag","planter","crates","mess_table","bench","antenna"],
+	"Industry": ["inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"],
+}
+
+## The next owned kit after slot `current` in hotbar order (step +1 or -1),
+## wrapping around. The tool, the dynamite and the bore slot are skipped.
+static func cycle_kit(slots: Array, current: int, items: Dictionary, step: int) -> int:
+	var kits: Array = []
+	for i in slots.size():
+		if i >= 2 and slots[i] != "extractor" and int(items.get(slots[i],0)) > 0: kits.append(i)
+	if kits.is_empty(): return current
+	var at := kits.find(current)
+	if at < 0: return kits[0] if step > 0 else kits[-1]
+	return kits[posmod(at+signi(step),kits.size())]
 
 func _page(game, title: String, hint: String, back := "close") -> VBoxContainer:
 	game.pilot.set_active(false)
@@ -30,21 +48,25 @@ func _list(ui,page) -> VBoxContainer:
 
 func palette(game) -> void:
 	var ui = game.ui
-	var page := _page(game,"Construction","Select a kit name for its Workshop guide. Equip a kit, aim at a socket and click to place. R changes the preview.")
+	var page := _page(game,"Build","Equip a kit, aim and click to place. R rotates, E reclaims, the mouse wheel switches between kits you own. Fabricate makes more right here.")
 	var tabs = ui._row(page)
-	for category in ["Construction","Industry"]:
+	for category in GROUPS:
 		ui._cmd(tabs,category,"palette_group",category,group==category,true)
 	ui._cmd(tabs,"Workshop","tab","craft")
 	var list := _list(ui,page)
-	var kinds: Array = Plans.STRUCTURES if group == "Construction" else Plans.MACHINES
-	for kind in kinds:
-		var count := int(game.economy.items.get(kind,0))
+	var eco = game.economy
+	for kind in GROUPS[group]:
+		var count := int(eco.items.get(kind,0))
+		var recipe: Dictionary = eco._recipe_row(kind)
 		var row = ui._row(list)
 		ui._cmd(row,Plans.label(kind),"kit_info",kind,false,true)
 		ui._flex(row)
+		var craft = ui._cmd(row,"Fabricate" if recipe.enabled else str(recipe.action),"palette_craft",kind,false,true)
+		craft.disabled = not recipe.enabled
 		var button = ui._cmd(row,"Equip · %d owned" % count if count else "No kits","equip_build",kind,count>0,true)
 		button.disabled = count <= 0
-		ui._txt(list,Catalog.RECIPES[kind].desc,14,ui.MUTED,false,true)
+		var made := int(Catalog.RECIPES[kind].get("count",1))
+		ui._txt(list,"%s  ·  Cost: %s%s" % [Catalog.RECIPES[kind].desc,eco._cost_text(Catalog.RECIPES[kind].cost),"  (makes %d)" % made if made > 1 else ""],14,ui.MUTED,false,true)
 		ui._rule(list)
 
 func _target(game) -> StaticBody3D:
@@ -225,7 +247,15 @@ func bench_craft(economy, depots: Array, id: String) -> String:
 func command(game, action: String, arg: String) -> bool:
 	match action:
 		"palette_group":
-			group = "Industry" if arg=="Industry" else "Construction"
+			group = arg if GROUPS.has(arg) else "Construction"
+			palette(game)
+		"palette_craft":
+			if arg in Plans.KITS:
+				var result: String = game.economy.perform("craft",arg)
+				game.shift.note_action("craft",arg,result)
+				game._notice(result)
+				game._sound("craft")
+				game._save()
 			palette(game)
 		"kit_info":
 			if arg in Plans.KITS: game.ui.show_recipe(arg)
