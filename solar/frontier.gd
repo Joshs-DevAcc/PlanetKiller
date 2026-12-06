@@ -291,6 +291,11 @@ func _draw_chart() -> void:
 			status = "Core exposed. Board the shuttle for breakup."
 		else:
 			status = "Breakup permanently consumes the remaining ore and outposts on this world."
+	if possible:
+		# Synthesize the long breakup rumble now, not as the cinematic starts.
+		var audio := get_node_or_null("/root/Sfx")
+		if audio:
+			audio.prewarm("breakup")
 	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title)
 	_update_orbit()
 

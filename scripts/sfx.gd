@@ -31,6 +31,7 @@ var _players: Array[AudioStreamPlayer] = []
 var _loops := {}
 var _next := 0
 var _rng := RandomNumberGenerator.new()
+var _fades := {}
 
 
 func _ready() -> void:
@@ -127,11 +128,39 @@ func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 		return
 	var p := _players[_next]
 	_next = (_next + 1) % VOICES
+	_cancel_fade(p)
 	p.bus = category
 	p.stream = _one_shots.get(sound, _streams[sound])
 	p.volume_db = volume_db + float(TRIM_DB.get(sound, -2.0))
 	p.pitch_scale = pitch * _rng.randf_range(.96, 1.04)
 	p.play()
+
+## Build a lazy sound ahead of time (at a quiet moment, never at boot), so its
+## first play does not stall a frame.
+func prewarm(sound: String) -> void:
+	if not _streams.has(sound):
+		_build_lazy(sound)
+
+## Fade out every one-shot voice playing this sound.
+func stop(sound: String, fade := 0.3) -> void:
+	if not _streams.has(sound):
+		return
+	var clip: AudioStream = _one_shots.get(sound, _streams[sound])
+	for voice in _players:
+		if not voice.playing or voice.stream != clip:
+			continue
+		_cancel_fade(voice)
+		var tween := voice.create_tween()
+		tween.tween_property(voice, "volume_db", -60.0, fade)
+		tween.tween_callback(voice.stop)
+		_fades[voice] = tween
+
+func _cancel_fade(voice: AudioStreamPlayer) -> void:
+	if _fades.has(voice):
+		var tween: Tween = _fades[voice]
+		if tween.is_valid():
+			tween.kill()
+		_fades.erase(voice)
 
 ## Long, rarely heard sounds are synthesized on first use so boot stays quick.
 func _build_lazy(sound: String) -> bool:

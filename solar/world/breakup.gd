@@ -111,6 +111,10 @@ func play(world, id: int, view: Camera3D, length := 7.0) -> void:
 
 ## Finish at once: the debris field takes over from wherever the effect stood.
 func skip() -> void:
+	if playing and not done:
+		var audio := get_node_or_null("/root/Sfx")
+		if audio:
+			audio.stop("breakup")
 	_finish()
 
 
