@@ -187,7 +187,12 @@ static func _check_excavated_landing(tree: SceneTree, pilot, check: Callable) ->
 	# Open a measured cavern so both physics engines start without a floor echo.
 	world.mine(planet, center - Vector3.UP * 3.0, 8.0)
 	await _check_core_controls(tree, pilot, center, check)
+	var said: Array[String] = []
+	var listen := func(line: String) -> void: said.append(line)
+	pilot.notice.connect(listen)
 	pilot.launch_shuttle()
+	pilot.notice.disconnect(listen)
+	check.call(not said.is_empty() and "star chart" in said[-1] and not ("atlas" in said[-1]), "launching names the star chart and its key, not the atlas contract (%s)" % str(said))
 	var in_orbit: Transform3D = pilot.global_transform
 	world.mine(planet, center, radius*2.2)
 	check.call(not pilot.land_at(planet) and pilot.mode == "shuttle" and pilot.global_transform == in_orbit,

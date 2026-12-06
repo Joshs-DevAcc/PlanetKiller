@@ -366,7 +366,7 @@ func launch_shuttle() -> bool:
 	basis = _heading(up,-basis.z)
 	_pitch = -.12
 	_change_mode("shuttle")
-	notice.emit("Shuttle airborne. Open the atlas to plot an approach.")
+	notice.emit("Shuttle airborne. Press M to plot an approach on the star chart.")
 	return true
 
 func engage_hovercraft() -> bool:
@@ -407,7 +407,7 @@ func _toggle_flight() -> void:
 			notice.emit("Docked at the station.")
 		return
 	if altitude() > float(_system.call("radius_of",body_id))*.9 + 14.0:
-		notice.emit("Approach a planet or plot a route in the atlas to land.")
+		notice.emit("Approach a planet or press M to plot a route on the star chart.")
 		return
 	var label: String = _system.call("body_name", body_id)
 	if land_at(body_id):
