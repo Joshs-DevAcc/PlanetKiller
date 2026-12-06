@@ -18,6 +18,20 @@ The image below combines the Fieldworks tool and motion with the original HUD an
 
 [Play and compare visual editions](visual-lab/PLAYTEST.md)
 
+### December overhaul
+
+The field HUD is now laid out like a set of instruments. Each card sits on a translucent ink plate with a hairline rule and copper corner ticks, which repeat the title frame, so the world shows through. Where the pilot is and which tool they hold sit top left. A compass tape at top centre gives the heading from the world's north pole. Top right is the status card: captioned mono readouts for level, credits, cargo and jet, then the hold gauge and the suit gauge. The suit gauge turns amber below 60% and red below 30%, and pulses while it is red. A copper depth line appears underground. The prompt card and its keycaps are bottom left, with notices on a dark strip above them. The guide card is bottom right, marked by a copper left rule.
+
+Pause shares the title and station layout: a left column over the field gradient with an insignia, a spaced eyebrow and a copper Resume button. Settings has the workshop header and a ruled sheet of segmented choices with mono value readouts. On the title screen, the tertiary actions sit in a captioned two-column grid. Every button uses the same hover and press states, and a copper rule opens under a secondary button when the cursor reaches it.
+
+The survey pick now rests lower and further from the eye, below the reticle. It still drives its tip onto the reticle at contact. Lighting uses AgX tone mapping with a firmer sun, softer shadow edges, slightly lower ambient fill and wider occlusion in cuts. Underground, a few warm dust motes drift around the pilot.
+
+![The unified field HUD on Vesper](visual-fieldworks/overhaul-field-hud.jpg)
+
+![Cave depth, a failing suit and drifting dust](visual-fieldworks/overhaul-cave.jpg)
+
+![The field pause column](visual-fieldworks/overhaul-pause.jpg)
+
 ## Crownworld and hand tools
 
 The camera follows the point of each pick as it lifts toward the pilot, drives into the aiming mark and comes free. The shoulder of the head and the glove stay visible behind the point. An auger turns slowly in its bearings at rest. Under load, the exposed flights accelerate and feed forward while the housing stays in the pilot’s grip.
