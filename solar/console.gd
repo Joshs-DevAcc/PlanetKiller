@@ -1288,6 +1288,21 @@ func inspect_skill(id: String) -> void:
 	_paint_card(id)
 	_describe_skill(id)
 
+## Enter in the Ready and search views researches the selected card. The map
+## handles its own Enter; a focused text box or button consumes the key first.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if screen != "desk" or tab != "research" or research_view == "tree" or not is_instance_valid(research_left):
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		return
+	if get_viewport() and get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	for row in eco.rows("research"):
+		if row.id == chosen_skill and row.enabled:
+			command.emit("perform",chosen_skill)
+			break
+	get_viewport().set_input_as_handled()
+
 func show_ready() -> void:
 	research_view = "ready"
 	_research_body()

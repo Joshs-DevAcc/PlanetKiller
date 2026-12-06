@@ -123,6 +123,14 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	_card(ui, "pannier").gui_input.emit(buy)
 	await tree.process_frame
 	check.call(eco.installed("pannier") and ui.research_view == "ready", "double-clicking a card researches it and stays on Ready")
+	ui.inspect_skill("gait")
+	var picked: String = ui.chosen_skill
+	var enter := InputEventKey.new()
+	enter.pressed = true
+	enter.keycode = KEY_ENTER
+	ui._unhandled_key_input(enter)
+	await tree.process_frame
+	check.call(picked != "" and eco.installed(picked) and ui.research_view == "ready", "Enter researches the selected card on Ready")
 	var buy_all := _button(ui, "Buy all I can afford")
 	check.call(buy_all != null and not buy_all.disabled, "Ready offers Buy all I can afford")
 	buy_all.pressed.emit()
