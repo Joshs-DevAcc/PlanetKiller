@@ -164,6 +164,8 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	var lurker = fauna.spawn("lurker", head + up * 3.5 + side * 0.4)
 	await tree.physics_frame
 	pilot.camera.look_at(lurker.global_position, up.cross(side).normalized())
+	game._update_aim()
+	check.call(game.ui.hud_fx.aim == "creature" and game.ui.hud_fx.aim_label == "Shale lurker", "the reticle rings a creature in pistol range and names it (%s, %s)" % [game.ui.hud_fx.aim, game.ui.hud_fx.aim_label])
 	game.pistol_left = 0.0
 	game._fire_pistol()
 	check.call(is_equal_approx(lurker.health, 70.0 - eco.stat("pistol_damage")) and game.pistol_left > 0.0, "Q fires the pistol along the view at the pilot's pistol damage (%.1f)" % lurker.health)
@@ -194,6 +196,45 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 		await tree.physics_frame
 		if game.suit.integrity < full: break
 	check.call(game.suit.integrity < full, "a mite beside the pilot bites in play (%.1f/%.1f)" % [game.suit.integrity, full])
+	fauna.clear_all()
+
+	# Melee needs an open line: a mite in reach cannot bite through a wall.
+	game._pause()
+	var across: Vector3 = side.slide(up).normalized()
+	var walled = fauna.spawn("mite", pilot.global_position + across * 5.0 + up * 2.0)
+	var wall := StaticBody3D.new()
+	var wall_shape := CollisionShape3D.new()
+	var slab_shape := BoxShape3D.new()
+	slab_shape.size = Vector3(0.1, 3.0, 3.0)
+	wall_shape.shape = slab_shape
+	wall.add_child(wall_shape)
+	game.add_child(wall)
+	wall.global_transform = Transform3D(Basis(across, up, across.cross(up).normalized()), walled.global_position + across * 0.45)
+	await tree.physics_frame
+	await tree.physics_frame
+	walled._attack_left = 0.0
+	var behind: float = walled.step(0.01, walled.global_position + across * 0.9 + up * 0.3)
+	wall.free()
+	await tree.physics_frame
+	walled._attack_left = 0.0
+	var open_bite: float = walled.step(0.01, walled.global_position + across * 0.9 + up * 0.3)
+	check.call(behind == 0.0 and open_bite > 0.0, "a mite in reach bites only with no wall between it and the pilot (%.1f behind the wall, %.1f in the open)" % [behind, open_bite])
+	fauna.clear_all()
+
+	# Under open sky creatures stop attacking and leave within the surface grace.
+	var hits: Array = []
+	var count_hit := func(amount: float) -> void: hits.append(amount)
+	fauna.pilot_hurt.connect(count_hit)
+	fauna.force_depth = 0.0
+	fauna.spawn("mite", pilot.global_position + side * 0.8)
+	game._play()
+	var waited := 0
+	while fauna.living() > 0 and waited < 300:
+		await tree.physics_frame
+		waited += 1
+	fauna.pilot_hurt.disconnect(count_hit)
+	check.call(hits.is_empty() and fauna.living() == 0 and float(waited) / Engine.physics_ticks_per_second <= fauna.SURFACE_GRACE + 0.5, "at depth 0 a creature beside the pilot never bites and leaves within about 2 s (%.2f s)" % (float(waited) / Engine.physics_ticks_per_second))
+	fauna.force_depth = 4.0
 	game._update_instruments()
 	check.call(is_instance_valid(game.ui.hud_integrity) and is_equal_approx(game.ui.hud_integrity.value, game.suit.integrity / game.suit.max_integrity(eco)) and game.ui.hud_depth.visible, "the HUD shows suit integrity and cave depth")
 	var record: Dictionary = game.snapshot()
@@ -216,7 +257,13 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	game._play()
 	for i in 20:
 		await tree.physics_frame
+	fauna.force_depth = 4.0
+	fauna.spawn("mite", pilot.global_position + side * 3.0)
 	var mounted: bool = pilot.engage_hovercraft()
+	await tree.physics_frame
+	await tree.physics_frame
+	check.call(mounted and fauna.living() == 0, "mounting the hovercraft sends every creature away at once (%d left)" % fauna.living())
+	fauna.force_depth = -1.0
 	eco.vehicle_cargo = {"gold": 4}
 	eco.cargo = {}
 	fauna.pilot_hurt.emit(1000.0)

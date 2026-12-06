@@ -8,7 +8,8 @@ const AMBER := Ink.COPPER
 const TEXT := Ink.PAPER
 const INK := Ink.INK
 
-## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper) or "vehicle".
+## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper),
+## "vehicle" or "creature" (a cave creature in arc pistol range).
 var aim := "none"
 var aim_label := ""
 var fuel := 1.0
@@ -20,6 +21,8 @@ var _fuel_alpha := 0.0
 var _pickups: Array[Dictionary] = []
 var _hurt := 0.0
 const HURT := Color("#ff4a3a")
+## Target ring for a creature under the reticle: copper running to red.
+const PREY := Color("#ff6a3d")
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -61,6 +64,7 @@ func _aim_color() -> Color:
 		"ore": return AMBER
 		"rock", "vehicle": return TEXT
 		"build", "use": return MINT
+		"creature": return PREY
 	return Color(TEXT, .45)
 
 func _draw() -> void:
@@ -82,6 +86,10 @@ func _draw() -> void:
 		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
 			var elbow := c + Vector2(corner)*r
 			draw_polyline(PackedVector2Array([elbow-Vector2(corner.x*4,0),elbow,elbow-Vector2(0,corner.y*4)]), Color(color,.86*_aim_blend),1.5,true)
+	if aim == "creature" and _aim_blend > .05:
+		var ring := gap+length+6.0
+		draw_arc(c, ring, 0.0, TAU, 40, Color(INK, .5*_aim_blend), 4.0, true)
+		draw_arc(c, ring, 0.0, TAU, 40, Color(color, .9*_aim_blend), 2.0, true)
 	if not aim_label.is_empty() and _aim_blend > .05 and font:
 		_text(aim_label, c + Vector2(0, 38), 15, Color(color, _aim_blend))
 	# Jet fuel: a thin arc left of the reticle, only while it is being used or refilling.

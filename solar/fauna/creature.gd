@@ -232,8 +232,9 @@ func step(delta: float, target: Vector3) -> float:
 		var flat := to.slide(up)
 		var want := Vector3.ZERO
 		var reach := 1.1 if kind == "mite" else 1.6
-		# A crawler reaches anything from the pilot's boots to the helmet.
-		var close := flat.length() < reach and absf(to.dot(up)) < 1.7
+		# A crawler reaches anything from the pilot's boots to the helmet, but never
+		# through a wall, door or floor between them.
+		var close := flat.length() < reach and absf(to.dot(up)) < 1.7 and _clear_line(target, up * 0.2)
 		if kind == "lurker" and _windup > 0.0:
 			# Rears back and glows before the lunge, which is the player's cue.
 			_windup -= delta
@@ -271,10 +272,12 @@ func step(delta: float, target: Vector3) -> float:
 	_pose(up, to, delta)
 	return dealt
 
-func _clear_line(target: Vector3) -> bool:
+## True when no rock (collision layer 1) lies between this creature and target.
+## `lift` raises the start so a crawler's own floor does not count as a wall.
+func _clear_line(target: Vector3, lift := Vector3.ZERO) -> bool:
 	if not is_inside_tree():
 		return false
-	var query := PhysicsRayQueryParameters3D.create(global_position, target, 1)
+	var query := PhysicsRayQueryParameters3D.create(global_position + lift, target, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func _pose(up: Vector3, to: Vector3, delta: float) -> void:

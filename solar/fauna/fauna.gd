@@ -21,8 +21,8 @@ const SPAWN_COOLDOWN := 6.0
 const SPAWN_NEAR := 5.0
 const SPAWN_FAR := 10.0
 const DESPAWN_DISTANCE := 30.0
-## Seconds at depth 0 before every creature leaves.
-const SURFACE_GRACE := 8.0
+## Seconds at depth 0 before every creature leaves. Creatures never attack at depth 0.
+const SURFACE_GRACE := 2.0
 const DEPTH_PROBE := 40.0
 const SPIT_SPEED := 7.0
 const SPIT_SOUND := "door"
@@ -44,6 +44,9 @@ var _shallow := 0.0
 var _shots: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _probe := SphereShape3D.new()
+## underground_depth() casts many rays; it is measured once per physics frame.
+var _depth_frame := -1
+var _depth_cached := 0.0
 
 func setup(system, pilot) -> void:
 	_system = system
@@ -65,11 +68,17 @@ func underground_depth() -> float:
 		return 0.0
 	if force_depth >= 0.0:
 		return force_depth
+	var frame := Engine.get_physics_frames()
+	if frame == _depth_frame:
+		return _depth_cached
 	var head: Vector3 = _pilot.camera.global_position
 	var radial := head - Vector3(_system.center_of(_pilot.body_id))
-	if radial.length_squared() < 0.0001:
-		return 0.0
-	return rock_above(head, radial.normalized())
+	var depth := 0.0
+	if radial.length_squared() >= 0.0001:
+		depth = rock_above(head, radial.normalized())
+	_depth_frame = frame
+	_depth_cached = depth
+	return depth
 
 ## Rock thickness along `up` from `from`, within DEPTH_PROBE m. Rays ignore back
 ## faces, so a ray cast upward only meets the undersides of rock (entries) and a
@@ -178,10 +187,7 @@ func fire(origin: Vector3, direction: Vector3, damage: float, reach: float) -> D
 	var result := {"hit": false, "killed": false, "kind": "", "position": origin + aim * reach}
 	if not is_inside_tree() or aim == Vector3.ZERO:
 		return result
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + aim * reach, 1 | LAYER)
-	if _pilot != null:
-		query.exclude = [_pilot.get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var hit := _ray(origin, aim, reach)
 	if hit.is_empty():
 		return result
 	result.position = hit.position
@@ -196,6 +202,24 @@ func fire(origin: Vector3, direction: Vector3, damage: float, reach: float) -> D
 		else:
 			_sound("monster_hurt")
 	return result
+
+## The creature the pistol would hit along this ray (rock in between blocks it), or null.
+func aimed_creature(origin: Vector3, direction: Vector3, reach: float) -> Creature:
+	if creatures.is_empty() or not is_inside_tree() or direction == Vector3.ZERO:
+		return null
+	var hit := _ray(origin, direction.normalized(), reach)
+	if hit.is_empty():
+		return null
+	var target: Object = hit.collider
+	if target is Creature and creatures.has(target):
+		return target as Creature
+	return null
+
+func _ray(origin: Vector3, aim: Vector3, reach: float) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + aim * reach, 1 | LAYER)
+	if _pilot != null:
+		query.exclude = [_pilot.get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(query)
 
 func _kill(c: Creature) -> void:
 	kills += 1
@@ -246,7 +270,8 @@ func _physics_process(delta: float) -> void:
 	_prune()
 	if not _active or _pilot == null:
 		return
-	if _pilot.mode == "shuttle" or _pilot.at_station():
+	# Mounting the hovercraft or shuttle (or docking) sends every creature away at once.
+	if _pilot.mode != "foot" or _pilot.at_station():
 		if not creatures.is_empty() or not _shots.is_empty():
 			clear_all()
 		return
@@ -266,10 +291,11 @@ func _physics_process(delta: float) -> void:
 	var dealt := 0.0
 	for c in creatures:
 		dealt += c.step(delta, chest)
-		if c.wants_spit:
+		if c.wants_spit and depth > 0.0:
 			_spit(c, chest)
 	dealt += _advance_shots(delta, chest)
-	if dealt > 0.0:
+	# Under open sky the creatures only retreat: nothing they do lands.
+	if dealt > 0.0 and depth > 0.0:
 		pilot_hurt.emit(dealt)
 
 func _spit(c: Creature, target: Vector3) -> void:
