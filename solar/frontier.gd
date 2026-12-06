@@ -34,6 +34,12 @@ const SaveBrowser = preload("res://solar/saves/browser.gd")
 var library := Library.new()
 var expedition_id := ""
 var play_seconds := 0.0
+## Screens where the expedition clock does not run.
+const CLOCK_STOPPED := ["pause", "settings", "complete", "breakup"]
+## Underground music starts past DEEP_MUSIC_ENTER metres and ends above DEEP_MUSIC_LEAVE.
+const DEEP_MUSIC_ENTER := 3.5
+const DEEP_MUSIC_LEAVE := 2.0
+var deep_music := false
 var library_archived := false
 var library_selected := ""
 var library_origin := "title"
@@ -682,7 +688,8 @@ func _process(delta: float) -> void:
 		_update_orbit()
 	if started and ui.screen != "library":
 		economy.recharge(delta)
-		play_seconds += delta
+		if not ui.screen in CLOCK_STOPPED:
+			play_seconds += delta
 		autosave_left -= delta
 		if autosave_left <= 0:
 			autosave_left = 12.0
@@ -1179,6 +1186,11 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		else:
 			ui.aim("none")
 		return
+	if pilot.mode == "foot":
+		var prey = fauna.aimed_creature(pilot.camera.global_position, -pilot.camera.global_basis.z, economy.stat("pistol_range"))
+		if prey != null:
+			ui.aim("creature", str(fauna.KINDS[prey.kind].name))
+			return
 	if pilot.mode == "foot" and spoil.has_piles():
 		var near: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,1 | Spoil.LAYER)
 		if not near.is_empty() and spoil.amount(near.collider) > 0:
@@ -1369,12 +1381,20 @@ func _music_place() -> String:
 	match ui.screen:
 		"complete": return "finale"
 		"breakup": return "finale" if finale_pending else "flight"
-		"station", "desk", "industry": return "station"
+		"station": return "station"
+		# Desk and industry menus opened in the field keep the field music.
+		"desk", "industry": return "station" if pilot.at_station() else ""
 		"chart": return "station" if pilot.at_station() else "flight"
 		"play":
 			if pilot.at_station(): return "station"
 			if pilot.mode == "shuttle": return "flight"
-			return "deep" if fauna.underground_depth() > 3.0 else "surface"
+			# Hysteresis keeps the score from flapping at a cave mouth.
+			var depth: float = fauna.underground_depth()
+			if deep_music and depth < DEEP_MUSIC_LEAVE:
+				deep_music = false
+			elif not deep_music and depth > DEEP_MUSIC_ENTER:
+				deep_music = true
+			return "deep" if deep_music else "surface"
 	return ""
 
 func _play_breakup(id: int) -> void:

@@ -87,6 +87,33 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(game.score.current() == "station", "docked at the station plays the station music")
 	game._command("setting_preview", "music=0.2")
 	check.call(is_equal_approx(game.score.volume(), 0.2), "the Music setting changes the score volume live")
+	# In the field: surface and deep music with hysteresis, and field menus keep the field music.
+	game.pilot.land_at(0)
+	game._play()
+	for i in 6:
+		await tree.physics_frame
+	game.fauna.force_depth = 0.0
+	game._update_music()
+	check.call(game.score.current() == "surface", "on foot under open sky plays the surface music (%s)" % game.score.current())
+	game._desk("research")
+	game._update_music()
+	check.call(game.ui.screen == "desk" and game.score.current() == "surface", "the skill tree opened in the field keeps the field music (%s)" % game.score.current())
+	game._play()
+	var trail := PackedStringArray()
+	for depth in [3.0, 4.0, 3.0, 2.5, 1.5, 3.0]:
+		game.fauna.force_depth = depth
+		game._update_music()
+		trail.append(game.score.current())
+	check.call(trail == PackedStringArray(["surface", "deep", "deep", "deep", "surface", "surface"]), "deep music starts past 3.5 m and ends above 2 m (%s)" % ", ".join(trail))
+	game.fauna.force_depth = -1.0
+	# The expedition clock stops on the pause page.
+	game._pause()
+	var clock: float = game.play_seconds
+	game._process(0.5)
+	var paused_clock: float = game.play_seconds
+	game._play()
+	game._process(0.5)
+	check.call(is_equal_approx(paused_clock, clock) and game.play_seconds > paused_clock + 0.4, "time played does not count while paused (%.2f → %.2f → %.2f)" % [clock, paused_clock, game.play_seconds])
 	game._begin_finale()
 	check.call(game.score.current() == "finale", "the final breakup switches to the finale music")
 	game.finale_pending = false
