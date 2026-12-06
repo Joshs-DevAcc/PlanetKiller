@@ -126,6 +126,9 @@ static func _furnish(builder, body: StaticBody3D, kind: String, bend: int) -> vo
 	var steel: Material = builder.steel
 	var trim: Material = builder.trim
 	var accent: Material = builder.signal_paint
+	if Kits.SIZES.has(kind):
+		Kits.furnish(builder, body, kind)
+		return
 	if kind in Plans.PANELS:
 		builder._box(body, Vector3(2.8,.13,2.8),Vector3(0,.065,0),trim)
 		match kind:

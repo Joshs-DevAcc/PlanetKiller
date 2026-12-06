@@ -15,7 +15,7 @@ const WALLS := ["glass_wall", "archway", "shutter", "railing"]
 const LOCKER_CAPACITY := 160
 
 const SIZES := {
-	"foundation": Vector3(2.8, 0.18, 2.8), "skylight": Vector3(2.8, 0.18, 2.8),
+	"foundation": Vector3(2.8, 0.73, 2.8), "skylight": Vector3(2.8, 0.18, 2.8),
 	"glass_wall": Vector3(2.8, 2.45, 0.22), "archway": Vector3(2.8, 2.45, 0.22),
 	"shutter": Vector3(2.8, 2.45, 0.22), "railing": Vector3(2.8, 1.1, 0.14),
 	"ramp": Vector3(2.6, 1.2, 2.8),
@@ -25,7 +25,7 @@ const SIZES := {
 	"turret": Vector3(1.2, 1.7, 1.2), "crusher": Vector3(1.8, 1.75, 1.6),
 	"flag": Vector3(1.4, 3.3, 0.4), "planter": Vector3(1.5, 0.95, 0.75),
 	"crates": Vector3(1.5, 1.3, 1.3), "mess_table": Vector3(2.1, 1.0, 1.3),
-	"bench": Vector3(1.8, 0.55, 0.5), "antenna": Vector3(0.9, 4.0, 0.9),
+	"bench": Vector3(1.8, 0.55, 0.5), "antenna": Vector3(0.9, 4.35, 0.9),
 }
 
 const RECIPES := {
@@ -67,3 +67,347 @@ const STOCK := {
 	"repair_patch": {"name": "Suit repair patch", "price": 30},
 	"fuel_cell": {"name": "Jet fuel cell", "price": 26},
 }
+
+# ---------------------------------------------------------------- geometry
+# Fieldworks palette: blue-grey steel, dark trim, amber signal paint, mint
+# status lamps. Extra materials below are shared by every placed piece.
+static var _mats := {}
+
+static func mat(id: String) -> StandardMaterial3D:
+	if _mats.has(id): return _mats[id]
+	var specs := {
+		"crate": [Color("#8a6a43"), 0.05, 0.82, null], "strap": [Color("#3b4148"), 0.4, 0.6, null],
+		"cloth": [Color("#e0703f"), 0.0, 0.9, null], "leaf": [Color("#5fae5a"), 0.0, 0.75, null],
+		"leaf_dark": [Color("#3d7f45"), 0.0, 0.8, null], "soil": [Color("#2c2119"), 0.0, 1.0, null],
+		"warm": [Color("#ffd59a"), 0.0, 0.3, Color("#ffc677")], "red": [Color("#e0524a"), 0.1, 0.4, Color("#ff4a3d")],
+		"grow": [Color("#f3a6ff"), 0.0, 0.3, Color("#e98cff")], "rubber": [Color("#202326"), 0.0, 0.95, null],
+	}
+	var spec: Array = specs.get(id, [Color.MAGENTA, 0.0, 0.5, null])
+	var m := StandardMaterial3D.new()
+	m.albedo_color = spec[0]
+	m.metallic = spec[1]
+	m.roughness = spec[2]
+	if spec[3] != null:
+		m.emission_enabled = true
+		m.emission = spec[3]
+		m.emission_energy_multiplier = 2.2
+	_mats[id] = m
+	return m
+
+static func _shape(parent: Node3D, mesh: Mesh, at: Vector3, material: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	if mesh is PrimitiveMesh: (mesh as PrimitiveMesh).material = material
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	parent.add_child(part)
+	part.position = at
+	part.rotation = rot
+	return part
+
+static func _cyl(parent: Node3D, radius: float, height: float, at: Vector3, material: Material, top := -1.0, sides := 12) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = radius if top < 0.0 else top
+	c.bottom_radius = radius
+	c.height = height
+	c.radial_segments = sides
+	c.rings = 1
+	return _shape(parent, c, at, material)
+
+static func _collide(parent: Node3D, size: Vector3, at: Vector3) -> void:
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collider.shape = shape
+	parent.add_child(collider)
+	collider.position = at
+
+## Static geometry. Fittings.install merges these meshes per kind.
+static func furnish(b, body: StaticBody3D, kind: String) -> void:
+	var steel: Material = b.steel
+	var trim: Material = b.trim
+	var amber: Material = b.signal_paint
+	var lamp: Material = b.online
+	match kind:
+		"foundation":
+			b._box(body, Vector3(2.8, 0.73, 2.8), Vector3(0, -0.185, 0), trim)
+			b._box(body, Vector3(2.74, 0.05, 2.74), Vector3(0, 0.155, 0), steel, false)
+			for s in [-1, 1]:
+				b._box(body, Vector3(2.82, 0.07, 0.07), Vector3(0, 0.12, s * 1.38), amber, false)
+				b._box(body, Vector3(0.07, 0.07, 2.82), Vector3(s * 1.38, 0.12, 0), amber, false)
+			for x in [-1, 1]:
+				for z in [-1, 1]:
+					b._box(body, Vector3(0.5, 0.5, 0.06), Vector3(x * 0.9, -0.2, z * 1.405), steel, false)
+		"skylight":
+			b._box(body, Vector3(2.8, 0.13, 2.8), Vector3(0, 0.065, 0), trim, false)
+			for i in 3:
+				b._box(body, Vector3(0.12, 0.17, 2.8), Vector3((i - 1) * 1.34, 0.085, 0), steel, false)
+			for i in 2:
+				b._box(body, Vector3(1.22, 0.04, 2.6), Vector3((i - 0.5) * 1.34, 0.15, 0), b.glass, false)
+			_collide(body, Vector3(2.8, 0.18, 2.8), Vector3(0, 0.09, 0))
+		"glass_wall", "archway", "shutter":
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.17 if kind != "archway" else 0.42, 2.45, 0.24), Vector3(s * (1.31 if kind != "archway" else 1.19), 1.225, 0), trim)
+			b._box(body, Vector3(2.8, 0.18 if kind != "shutter" else 0.42, 0.27 if kind != "shutter" else 0.46), Vector3(0, 2.36 if kind != "shutter" else 2.24, 0), amber if kind != "shutter" else steel)
+			if kind == "glass_wall":
+				b._box(body, Vector3(2.5, 0.32, 0.18), Vector3(0, 0.16, 0), steel)
+				b._box(body, Vector3(2.48, 1.95, 0.08), Vector3(0, 1.3, 0), b.glass)
+				for x in [-0.42, 0.42]:
+					b._box(body, Vector3(0.06, 1.95, 0.13), Vector3(x, 1.3, 0), trim, false)
+			elif kind == "archway":
+				b._box(body, Vector3(1.96, 0.32, 0.22), Vector3(0, 2.11, 0), steel)
+				for s in [-1, 1]:
+					b._box(body, Vector3(0.05, 2.0, 0.26), Vector3(s * 0.97, 1.0, 0), amber, false)
+			else:
+				for s in [-1, 1]:
+					b._box(body, Vector3(0.09, 2.0, 0.3), Vector3(s * 1.2, 1.0, 0), steel, false)
+				_cyl(body, 0.17, 2.4, Vector3(0, 2.24, 0.12), trim).rotation.z = PI / 2
+		"railing":
+			for x in [-1.3, 0.0, 1.3]:
+				b._box(body, Vector3(0.08, 1.1, 0.08), Vector3(x, 0.55, 0), trim, false)
+			b._box(body, Vector3(2.8, 0.07, 0.11), Vector3(0, 1.07, 0), amber, false)
+			b._box(body, Vector3(2.8, 0.04, 0.05), Vector3(0, 0.58, 0), steel, false)
+			b._box(body, Vector3(2.8, 0.12, 0.04), Vector3(0, 0.06, 0), amber, false)
+			_collide(body, Vector3(2.8, 1.1, 0.14), Vector3(0, 0.55, 0))
+		"ramp":
+			var rise := 1.2
+			var run := 2.8
+			var slope := atan2(rise, run)
+			var plate := BoxMesh.new()
+			plate.size = Vector3(2.4, 0.08, sqrt(rise * rise + run * run))
+			_shape(body, plate, Vector3(0, rise * 0.5, 0), steel, Vector3(slope, 0, 0))
+			for s in [-1, 1]:
+				var rail := BoxMesh.new()
+				rail.size = Vector3(0.1, 0.18, plate.size.z)
+				_shape(body, rail, Vector3(s * 1.25, rise * 0.5 + 0.06, 0), amber, Vector3(slope, 0, 0))
+				b._box(body, Vector3(0.12, rise, 0.12), Vector3(s * 1.2, rise * 0.5, -1.34), trim, false)
+			for i in 6:
+				var cleat := BoxMesh.new()
+				cleat.size = Vector3(2.3, 0.03, 0.05)
+				var t := (i + 0.5) / 6.0
+				_shape(body, cleat, Vector3(0, rise * t + 0.05, run * 0.5 - run * t), trim, Vector3(slope, 0, 0))
+			var wedge := ConvexPolygonShape3D.new()
+			wedge.points = PackedVector3Array([Vector3(-1.3, 0, 1.4), Vector3(1.3, 0, 1.4), Vector3(-1.3, 0, -1.4), Vector3(1.3, 0, -1.4), Vector3(-1.3, rise, -1.4), Vector3(1.3, rise, -1.4)])
+			var col := CollisionShape3D.new()
+			col.shape = wedge
+			body.add_child(col)
+		"lamp_post":
+			b._box(body, Vector3(0.5, 0.1, 0.5), Vector3(0, 0.05, 0), trim)
+			_cyl(body, 0.06, 2.4, Vector3(0, 1.3, 0), steel)
+			b._box(body, Vector3(0.4, 0.12, 0.4), Vector3(0, 2.56, 0), trim, false)
+			b._box(body, Vector3(0.3, 0.1, 0.3), Vector3(0, 2.46, 0), mat("warm"), false)
+			b._box(body, Vector3(0.14, 0.06, 0.14), Vector3(0, 2.65, 0), amber, false)
+			_collide(body, Vector3(0.16, 2.7, 0.16), Vector3(0, 1.35, 0))
+		"floodlight":
+			b._box(body, Vector3(1.1, 0.12, 1.1), Vector3(0, 0.06, 0), trim)
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.08, 3.1, 0.08), Vector3(s * 0.22, 1.6, 0), steel, false)
+			for h in [0.9, 1.8, 2.7]:
+				b._box(body, Vector3(0.48, 0.05, 0.05), Vector3(0, h, 0), amber, false)
+			b._box(body, Vector3(1.05, 0.08, 0.12), Vector3(0, 3.2, 0), trim, false)
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.42, 0.3, 0.22), Vector3(s * 0.32, 3.36, -0.06), trim, false)
+				b._box(body, Vector3(0.36, 0.24, 0.03), Vector3(s * 0.32, 3.36, -0.18), mat("warm"), false)
+			_collide(body, Vector3(0.6, 3.5, 0.4), Vector3(0, 1.75, 0))
+		"beacon":
+			b._box(body, Vector3(0.9, 0.14, 0.9), Vector3(0, 0.07, 0), trim)
+			_cyl(body, 0.32, 3.9, Vector3(0, 2.05, 0), steel, 0.07, 6)
+			for h in [1.0, 2.0, 3.0]:
+				b._box(body, Vector3(0.5 - h * 0.1, 0.12, 0.5 - h * 0.1), Vector3(0, h, 0), amber, false)
+			var orb := SphereMesh.new()
+			orb.radius = 0.24
+			orb.height = 0.48
+			_shape(body, orb, Vector3(0, 4.3, 0), mat("red"))
+			_collide(body, Vector3(0.5, 4.6, 0.5), Vector3(0, 2.3, 0))
+		"locker":
+			b._box(body, Vector3(1.4, 1.9, 0.8), Vector3(0, 0.95, 0), steel)
+			b._box(body, Vector3(0.02, 1.7, 0.02), Vector3(0, 0.95, -0.41), trim, false)
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.05, 0.3, 0.05), Vector3(s * 0.1, 1.05, -0.43), amber, false)
+				for v in 4:
+					b._box(body, Vector3(0.42, 0.025, 0.02), Vector3(s * 0.38, 1.55 + v * 0.06, -0.41), trim, false)
+			b._box(body, Vector3(1.44, 0.06, 0.84), Vector3(0, 1.92, 0), amber, false)
+			b._box(body, Vector3(0.26, 0.12, 0.02), Vector3(0.45, 1.2, -0.41), lamp, false)
+		"medbay":
+			b._box(body, Vector3(1.6, 0.12, 1.2), Vector3(0, 0.06, 0), trim)
+			b._box(body, Vector3(1.6, 2.1, 0.22), Vector3(0, 1.05, 0.49), steel)
+			b._box(body, Vector3(1.6, 0.2, 1.2), Vector3(0, 2.0, 0), steel)
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.12, 1.9, 0.12), Vector3(s * 0.74, 1.0, -0.54), amber)
+			b._box(body, Vector3(0.5, 0.14, 0.03), Vector3(0, 1.45, 0.37), lamp, false)
+			b._box(body, Vector3(0.14, 0.5, 0.03), Vector3(0, 1.45, 0.37), lamp, false)
+			b._box(body, Vector3(1.3, 0.04, 0.9), Vector3(0, 1.9, 0), mat("warm"), false)
+		"jump_pad":
+			_cyl(body, 0.95, 0.22, Vector3(0, 0.11, 0), trim, -1.0, 20)
+			_cyl(body, 0.88, 0.06, Vector3(0, 0.25, 0), amber, -1.0, 20)
+			_cyl(body, 0.66, 0.08, Vector3(0, 0.27, 0), lamp, -1.0, 20)
+			for i in 4:
+				var chevron := BoxMesh.new()
+				chevron.size = Vector3(0.1, 0.03, 0.32)
+				_shape(body, chevron, Vector3(sin(i * PI / 2) * 0.77, 0.3, cos(i * PI / 2) * 0.77), trim, Vector3(0, i * PI / 2, 0))
+			_collide(body, Vector3(1.6, 0.32, 1.6), Vector3(0, 0.16, 0))
+		"turret":
+			_cyl(body, 0.55, 0.3, Vector3(0, 0.15, 0), trim, 0.45, 8)
+			_cyl(body, 0.18, 0.8, Vector3(0, 0.7, 0), steel)
+			b._box(body, Vector3(0.9, 0.06, 0.06), Vector3(0, 0.32, 0), amber, false)
+			_collide(body, Vector3(0.9, 1.7, 0.9), Vector3(0, 0.85, 0))
+		"crusher":
+			for x in [-1, 1]:
+				for z in [-1, 1]:
+					b._box(body, Vector3(0.12, 0.8, 0.12), Vector3(x * 0.76, 0.4, z * 0.66), trim, false)
+			b._box(body, Vector3(1.7, 0.6, 1.5), Vector3(0, 1.0, 0), steel)
+			_cyl(body, 0.85, 0.45, Vector3(0, 1.52, 0), trim, 0.6, 4).rotation.y = PI / 4
+			b._box(body, Vector3(1.72, 0.08, 0.06), Vector3(0, 0.84, -0.76), amber, false)
+			b._box(body, Vector3(0.5, 0.4, 0.6), Vector3(0, 0.55, -0.6), trim, false)
+			_cyl(body, 0.2, 0.4, Vector3(0.95, 1.0, 0.3), amber).rotation.z = PI / 2
+			b._box(body, Vector3(0.22, 0.1, 0.02), Vector3(-0.5, 1.12, -0.76), lamp, false)
+		"flag":
+			b._box(body, Vector3(0.4, 0.1, 0.4), Vector3(0, 0.05, 0), trim)
+			_cyl(body, 0.035, 3.2, Vector3(0, 1.6, 0), steel)
+			b._box(body, Vector3(1.0, 0.62, 0.03), Vector3(0.53, 2.82, 0), mat("cloth"), false)
+			b._box(body, Vector3(1.0, 0.1, 0.035), Vector3(0.53, 2.7, 0), steel, false)
+			b._box(body, Vector3(0.2, 0.2, 0.035), Vector3(0.4, 2.9, 0), amber, false)
+			_collide(body, Vector3(0.12, 3.2, 0.12), Vector3(0, 1.6, 0))
+		"planter":
+			b._box(body, Vector3(1.5, 0.45, 0.7), Vector3(0, 0.225, 0), steel)
+			b._box(body, Vector3(1.4, 0.04, 0.6), Vector3(0, 0.44, 0), mat("soil"), false)
+			b._box(body, Vector3(1.52, 0.05, 0.72), Vector3(0, 0.47, 0), amber, false)
+			for i in 7:
+				var leaf := PrismMesh.new()
+				leaf.size = Vector3(0.22, 0.32 + (i % 3) * 0.08, 0.22)
+				_shape(body, leaf, Vector3(-0.6 + i * 0.2, 0.62 + (i % 3) * 0.04, (i % 2) * 0.16 - 0.08), mat("leaf" if i % 2 else "leaf_dark"), Vector3(0, i * 0.7, 0))
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.04, 0.5, 0.04), Vector3(s * 0.72, 0.7, 0.3), trim, false)
+			b._box(body, Vector3(1.48, 0.04, 0.08), Vector3(0, 0.93, 0.3), mat("grow"), false)
+		"crates":
+			var crates := [[Vector3(-0.38, 0.3, 0.0), 0.6], [Vector3(0.36, 0.25, -0.1), 0.5], [Vector3(-0.3, 0.88, 0.05), 0.55]]
+			for c in crates:
+				var size: float = c[1]
+				b._box(body, Vector3.ONE * size, c[0], mat("crate"))
+				b._box(body, Vector3(size + 0.02, size + 0.02, 0.06), c[0], mat("strap"), false)
+				b._box(body, Vector3(0.06, size + 0.02, size + 0.02), c[0], mat("strap"), false)
+		"mess_table":
+			b._box(body, Vector3(2.0, 0.08, 1.1), Vector3(0, 0.76, 0), steel)
+			b._box(body, Vector3(2.02, 0.03, 1.12), Vector3(0, 0.81, 0), amber, false)
+			for x in [-1, 1]:
+				for z in [-1, 1]:
+					b._box(body, Vector3(0.08, 0.72, 0.08), Vector3(x * 0.9, 0.36, z * 0.46), trim, false)
+			_cyl(body, 0.06, 0.16, Vector3(0.6, 0.9, 0.1), trim)
+			_cyl(body, 0.12, 0.08, Vector3(0.6, 0.98, 0.1), mat("warm"), 0.05)
+			b._box(body, Vector3(0.3, 0.04, 0.3), Vector3(-0.4, 0.84, -0.1), mat("crate"), false)
+			_collide(body, Vector3(2.0, 0.8, 1.1), Vector3(0, 0.4, 0))
+		"bench":
+			b._box(body, Vector3(1.8, 0.08, 0.45), Vector3(0, 0.46, 0), steel)
+			b._box(body, Vector3(1.82, 0.03, 0.47), Vector3(0, 0.51, 0), amber, false)
+			for s in [-1, 1]:
+				b._box(body, Vector3(0.08, 0.44, 0.38), Vector3(s * 0.78, 0.22, 0), trim)
+		"antenna":
+			b._box(body, Vector3(0.9, 0.12, 0.9), Vector3(0, 0.06, 0), trim)
+			for x in [-1, 1]:
+				for z in [-1, 1]:
+					var leg := BoxMesh.new()
+					leg.size = Vector3(0.05, 3.7, 0.05)
+					_shape(body, leg, Vector3(x * 0.16, 1.95, z * 0.16), steel, Vector3(z * 0.055, 0, -x * 0.055))
+			for h in 6:
+				b._box(body, Vector3(0.5 - h * 0.05, 0.03, 0.03), Vector3(0, 0.5 + h * 0.6, 0), amber, false)
+			_cyl(body, 0.02, 0.8, Vector3(0, 3.95, 0), steel)
+			var dish := SphereMesh.new()
+			dish.radius = 0.32
+			dish.height = 0.18
+			dish.is_hemisphere = true
+			_shape(body, dish, Vector3(0.2, 3.0, 0), steel, Vector3(0, 0, PI / 2))
+			_collide(body, Vector3(0.5, 4.0, 0.5), Vector3(0, 2.0, 0))
+
+## Per-instance parts that the merged model cannot hold: lights, moving
+## leaves, turret heads.
+static func decorate(b, body: StaticBody3D, kind: String) -> void:
+	match kind:
+		"lamp_post":
+			_light(body, OmniLight3D.new(), Vector3(0, 2.3, 0), Color("#ffd59a"), 1.6, 12.0)
+		"mess_table":
+			_light(body, OmniLight3D.new(), Vector3(0.6, 1.2, 0.1), Color("#ffd59a"), 0.6, 4.0)
+		"floodlight":
+			var spot := SpotLight3D.new()
+			_light(body, spot, Vector3(0, 3.3, -0.25), Color("#fff0d6"), 3.0, 34.0)
+			spot.spot_angle = 42.0
+			spot.rotation.x = -0.6
+		"beacon", "antenna":
+			var glow := OmniLight3D.new()
+			_light(body, glow, Vector3(0, 4.35 if kind == "beacon" else 4.3, 0), Color("#ff6a4a"), 1.4, 9.0 if kind == "beacon" else 3.0)
+			var pulse := glow.create_tween().set_loops()
+			pulse.tween_property(glow, "light_energy", 0.15, 0.7 if kind == "beacon" else 0.4)
+			pulse.tween_property(glow, "light_energy", 1.4, 0.7 if kind == "beacon" else 0.4)
+		"medbay":
+			_light(body, OmniLight3D.new(), Vector3(0, 1.75, 0), Color("#9ff7da"), 0.7, 3.5)
+		"jump_pad":
+			_light(body, OmniLight3D.new(), Vector3(0, 0.6, 0), Color("#57efc6"), 0.6, 3.0)
+		"shutter":
+			var leaf := MeshInstance3D.new()
+			var slab := BoxMesh.new()
+			slab.size = Vector3(2.4, 2.0, 0.1)
+			slab.material = b.steel
+			leaf.mesh = slab
+			body.add_child(leaf)
+			leaf.position = Vector3(0, 1.0, 0)
+			for i in 9:
+				var rib := MeshInstance3D.new()
+				var bar := BoxMesh.new()
+				bar.size = Vector3(2.38, 0.03, 0.12)
+				bar.material = b.trim if i < 8 else b.signal_paint
+				rib.mesh = bar
+				leaf.add_child(rib)
+				rib.position = Vector3(0, -0.95 + i * 0.235, 0)
+			var shield := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = slab.size
+			shield.shape = box
+			body.add_child(shield)
+			shield.position = leaf.position
+			body.set_meta("leaf", leaf)
+			leaf.set_meta("collision", shield)
+		"turret":
+			var head := Node3D.new()
+			body.add_child(head)
+			head.position = Vector3(0, 1.25, 0)
+			var housing := MeshInstance3D.new()
+			var shell := BoxMesh.new()
+			shell.size = Vector3(0.62, 0.38, 0.62)
+			shell.material = b.steel
+			housing.mesh = shell
+			head.add_child(housing)
+			for s in [-1, 1]:
+				var barrel := MeshInstance3D.new()
+				var tube := CylinderMesh.new()
+				tube.top_radius = 0.05
+				tube.bottom_radius = 0.06
+				tube.height = 0.7
+				tube.material = b.trim
+				barrel.mesh = tube
+				head.add_child(barrel)
+				barrel.position = Vector3(s * 0.13, 0, -0.55)
+				barrel.rotation.x = PI / 2
+			var eye := MeshInstance3D.new()
+			var lens := BoxMesh.new()
+			lens.size = Vector3(0.18, 0.08, 0.02)
+			lens.material = b.warning
+			eye.mesh = lens
+			head.add_child(eye)
+			eye.position = Vector3(0, 0.08, -0.32)
+			body.set_meta("turret_head", head)
+
+static func _light(body: Node3D, light: Light3D, at: Vector3, tint: Color, energy: float, reach: float) -> void:
+	light.light_color = tint
+	light.light_energy = energy
+	light.shadow_enabled = false
+	if light is OmniLight3D: (light as OmniLight3D).omni_range = reach
+	if light is SpotLight3D: (light as SpotLight3D).spot_range = reach
+	body.add_child(light)
+	light.position = at
+
+## Raise or lower a roll-up shutter. Open shutters stop blocking the way.
+static func roll(body: StaticBody3D, opened: bool) -> void:
+	body.set_meta("open", opened)
+	var leaf: MeshInstance3D = body.get_meta("leaf")
+	var shield: CollisionShape3D = leaf.get_meta("collision")
+	shield.disabled = opened
+	var tween := body.create_tween()
+	tween.tween_property(leaf, "position:y", 2.05 if opened else 1.0, 0.45).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(leaf, "scale:y", 0.1 if opened else 1.0, 0.45)

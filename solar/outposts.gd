@@ -6,6 +6,7 @@ const BeltSnap = preload("res://solar/industry/belt_snap.gd")
 const BeltPreview = preload("res://solar/industry/belt_preview.gd")
 const Freight = preload("res://solar/industry/freight.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Kits = preload("res://solar/industry/base_kits.gd")
 const KITS := Plans.KITS
 const BAY := 2.8
 const HEIGHT := 2.45
@@ -108,12 +109,12 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 			if kind not in Plans.PANELS: return {}
 			point = base * Vector3(0,HEIGHT,-BAY)
 		elif host in Plans.WALLS:
-			if kind in Plans.MACHINES or kind == "stairs": return {}
+			if Plans.free_standing(kind) or kind == "stairs" or host == "railing": return {}
 			point = base * Vector3(0,HEIGHT,0)
 			if kind in Plans.PANELS:
 				point += base.basis.z*(BAY/2 if relative.z >= 0 else -BAY/2)
 		elif host in Plans.PANELS:
-			if kind in Plans.MACHINES or kind == "stairs":
+			if Plans.free_standing(kind) or kind == "stairs":
 				point = base.origin + base.basis.y*(.24 if host == "mount" else .18)
 			elif kind in Plans.WALLS:
 				point = base*(edge*BAY/2)
@@ -122,7 +123,7 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 			else:
 				point = base*(edge*BAY)
 		else:
-			if kind not in Plans.MACHINES: return {}
+			if not Plans.free_standing(kind): return {}
 			point = base*(edge*BAY)
 			parent_id = 0
 			ground_socket = deck_up.is_zero_approx()
@@ -259,6 +260,8 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	if kind == "depot":
 		body.set_meta("freight",_stock(plan.get("freight",{})))
 		body.set_meta("deposited",_stock(plan.get("deposited",{})))
+	if kind == "locker":
+		body.set_meta("locker",_stock(plan.get("locker",{})))
 	if kind == "filter":
 		var filter := str(plan.get("filter",""))
 		body.set_meta("filter",filter if Catalog.ORES.has(filter) else "")
@@ -267,8 +270,10 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	add_child(body)
 	body.global_transform = plan.pose
 	pieces.append(body)
-	if Plans.RECIPES.has(kind):
+	if Plans.RECIPES.has(kind) or Kits.RECIPES.has(kind):
 		Fittings.install(self,body,kind)
+		Kits.decorate(self,body,kind)
+		if kind == "shutter" and opened: Kits.roll(body,true)
 		var lift := float(plan.get("lift", 0.0))
 		if kind in Plans.LINKS and lift >= BeltSnap.LEG_MIN and lift <= BeltSnap.MAX_LIFT:
 			body.set_meta("lift", lift)
@@ -340,6 +345,9 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material, solid := tr
 	return part
 
 func operate(collider: Object) -> bool:
+	if collider is StaticBody3D and collider in pieces and collider.get_meta("kit", "") == "shutter":
+		Kits.roll(collider, not collider.get_meta("open"))
+		return true
 	if not collider is StaticBody3D or collider.get_meta("kit", "") != "door":
 		return false
 	_door(collider, not collider.get_meta("open"))
@@ -382,6 +390,8 @@ func reclaim_hint(part: Object) -> String:
 	if part not in pieces: return ""
 	if part.get_meta("kit") == "depot" and (not part.get_meta("freight").is_empty() or not part.get_meta("deposited").is_empty()):
 		return "Empty this stockpile before reclaiming it."
+	if part.get_meta("kit") == "locker" and not part.get_meta("locker",{}).is_empty():
+		return "Empty this locker before reclaiming it."
 	for piece in pieces:
 		if piece.get_meta("parent") == part.get_meta("site"):
 			return "Reclaim the attached construction first."
@@ -436,7 +446,7 @@ func serialize() -> Array:
 	for p in pieces:
 		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
 			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
-		for key in ["freight","deposited","filter","port_version","bend","lift","coupled"]:
+		for key in ["freight","deposited","filter","port_version","bend","lift","coupled","locker"]:
 			if p.has_meta(key):
 				var value: Variant = p.get_meta(key)
 				record[key] = value.duplicate() if value is Dictionary else value
