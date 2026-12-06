@@ -854,6 +854,10 @@ func play_strike(heavy := false) -> void:
 	_rig.swing(heavy)
 	strike_feedback(heavy)
 
+## Drifting dust motes around the camera while the pilot is under rock.
+func set_cave_dust(underground: bool) -> void:
+	_rig.set_dust(underground and mode == "foot" and not _on_station)
+
 func show_charge(selected: bool, available: bool) -> void:
 	_rig.held_charge.visible = mode == "foot" and not _on_station and selected and available
 	_rig.tool.visible = mode == "foot" and not _on_station and not selected

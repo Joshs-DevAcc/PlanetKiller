@@ -39,6 +39,7 @@ var _throttle := 0.0
 var _charge_draw := 0.0
 var _charge := 0.0
 var wash: CPUParticles3D
+var dust: GPUParticles3D
 var equipment := "pick"
 
 func build(camera: Camera3D) -> void:
@@ -59,6 +60,7 @@ func build(camera: Camera3D) -> void:
 	held_charge.rotation = Vector3(-.30,.12,-.22)
 	held_charge.hide()
 	_make_suit_thrusters(camera)
+	_make_dust(camera)
 	hovercraft = Node3D.new()
 	hovercraft.name = "Skimrunner"
 	add_child(hovercraft)
@@ -244,6 +246,68 @@ func _make_wash() -> void:
 	quad.material = mat
 	wash.mesh = quad
 	hovercraft.add_child(wash)
+
+## A few motes hang in the air around the pilot underground. They drift in
+## world space, so walking through them shows the cave's depth.
+func _make_dust(camera: Camera3D) -> void:
+	dust = GPUParticles3D.new()
+	dust.name = "CaveDust"
+	dust.amount = 48
+	dust.lifetime = 7.0
+	dust.preprocess = 3.0
+	dust.local_coords = false
+	dust.emitting = false
+	dust.visible = false
+	dust.position = Vector3(0,0,-1.8)
+	dust.visibility_aabb = AABB(Vector3(-4,-4,-4),Vector3(8,8,8))
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var motion := ParticleProcessMaterial.new()
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motion.emission_box_extents = Vector3(2.6,1.6,2.2)
+	motion.direction = Vector3(0,1,0)
+	motion.spread = 180.0
+	motion.gravity = Vector3.ZERO
+	motion.initial_velocity_min = .02
+	motion.initial_velocity_max = .09
+	motion.damping_min = .0
+	motion.damping_max = .02
+	motion.scale_min = .6
+	motion.scale_max = 1.4
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(1.0,.86,.7,0.0))
+	ramp.set_color(1,Color(1.0,.86,.7,0.0))
+	ramp.add_point(.2,Color(1.0,.88,.74,.55))
+	ramp.add_point(.75,Color(1.0,.88,.74,.4))
+	var fade := GradientTexture1D.new()
+	fade.gradient = ramp
+	motion.color_ramp = fade
+	dust.process_material = motion
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.022,.022)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	var dot := GradientTexture2D.new()
+	var falloff := Gradient.new()
+	falloff.set_color(0,Color.WHITE)
+	falloff.set_color(1,Color(1,1,1,0))
+	dot.gradient = falloff
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(.5,.5)
+	dot.fill_to = Vector2(.5,0)
+	mat.albedo_texture = dot
+	quad.material = mat
+	dust.draw_pass_1 = quad
+	camera.add_child(dust)
+
+## Shows the drifting cave motes while the pilot is under rock.
+func set_dust(underground: bool) -> void:
+	if dust == null or dust.emitting == underground:
+		return
+	dust.emitting = underground
+	dust.visible = underground
 
 func _make_suit_thrusters(camera: Camera3D) -> void:
 	suit_thrusters = Node3D.new()

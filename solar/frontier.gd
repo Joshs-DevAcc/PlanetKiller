@@ -1128,7 +1128,9 @@ func _update_instruments() -> void:
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
 	ui.metrics(loc, tool, stock, cue)
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
-	ui.vitals(suit.integrity, suit.max_integrity(economy), fauna.underground_depth())
+	var depth: float = fauna.underground_depth()
+	ui.vitals(suit.integrity, suit.max_integrity(economy), depth)
+	pilot.set_cave_dust(depth > 0.0)
 	_update_aim(plan)
 	outposts.show_preview(plan)
 
