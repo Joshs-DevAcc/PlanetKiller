@@ -180,6 +180,10 @@ func consume(id: String) -> bool:
 func xp_next() -> int:
 	return 24 + 18 * level
 
+## Experience earned outside mining, such as a creature bounty.
+func gain_xp(amount: int) -> void:
+	_gain_xp(amount)
+
 func _gain_xp(amount: int) -> void:
 	xp += maxi(0, amount)
 	while xp >= xp_next():

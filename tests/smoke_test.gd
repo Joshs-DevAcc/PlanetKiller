@@ -634,6 +634,8 @@ func _run() -> void:
 	_check(settings_ok == true, "settings and pause checks completed")
 	var facts_ok = await load("res://solar/ui/facts_checks.gd").run(self, _check)
 	_check(facts_ok == true, "item inspector checks completed")
+	var fauna_ok = await load("res://solar/fauna/fauna_checks.gd").run(self, _check)
+	_check(fauna_ok == true, "suit, cave fauna and arc pistol checks completed")
 	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
 	_check(solar_complete == true, "the complete solar campaign integration suite ran")
 	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)

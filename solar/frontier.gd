@@ -16,6 +16,10 @@ const Settings = preload("res://solar/ui/settings.gd")
 const Industry = preload("res://solar/industry/operations.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
+const Fauna = preload("res://solar/fauna/fauna.gd")
+const Suit = preload("res://solar/fauna/suit.gd")
+## Share of each carried ore the recovery drone leaves behind when the suit fails.
+const KNOCKOUT_LOSS := 0.35
 const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
 var industry := Industry.new()
 static var use_saves := true
@@ -70,6 +74,9 @@ var pick_contact: SceneTreeTimer
 var strike_left := 0.0
 var latched := false
 var fader: ColorRect
+var fauna
+var suit := Suit.new()
+var pistol_left := 0.0
 var manages_window_quit := false
 var previous_quit_policy := true
 
@@ -128,6 +135,13 @@ func _ready() -> void:
 	pilot.secondary_pressed.connect(_interact)
 	pilot.notice.connect(_notice)
 	pilot.mode_changed.connect(_mode_changed)
+	fauna = Fauna.new()
+	fauna.name = "CaveFauna"
+	add_child(fauna)
+	fauna.setup(world, pilot)
+	fauna.pilot_hurt.connect(_pilot_hurt)
+	fauna.creature_killed.connect(_creature_killed)
+	suit.tick(0.0, economy)
 	orbit = Camera3D.new()
 	orbit.fov = 46.0
 	orbit.near = 0.08
@@ -178,6 +192,8 @@ func _title() -> void:
 		return
 	started = false
 	extractors.set_active(false)
+	fauna.set_active(false)
+	fauna.clear_all()
 	chart_from_title = true
 	pilot.set_active(false)
 	selected = 0
@@ -367,6 +383,7 @@ func _command(action: String, argument: String) -> void:
 		"deploy":
 			var id := argument.to_int()
 			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				fauna.clear_all()
 				_cut_in(.6)
 				_play()
 				_save()
@@ -475,6 +492,7 @@ func _command(action: String, argument: String) -> void:
 				_draw_chart()
 			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and world.fracture(selected):
 				outposts.retire_body(selected)
+				fauna.clear_body(selected)
 				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
 				spoil.retire_body(selected)
@@ -555,6 +573,9 @@ func _input(event: InputEvent) -> void:
 			KEY_R: turns += 1
 			KEY_E:
 				if not _station_terminal(): _reclaim()
+			KEY_Q:
+				if pilot.mode != "foot" or pilot.at_station(): return
+				if pistol_left <= 0.0: _fire_pistol()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				if pilot.mode != "foot":
 					return
@@ -578,6 +599,7 @@ func _physics_process(delta: float) -> void:
 	extractors.follow_worlds(previous)
 	outposts.network.follow_worlds(previous,world.centers,extractors._sites)
 	pilot.follow_worlds(previous)
+	fauna.follow_worlds(previous)
 
 
 func _process(delta: float) -> void:
@@ -586,6 +608,13 @@ func _process(delta: float) -> void:
 	if ui.screen != "chart" or not overview or world.layout_version < 2:
 		chart_tracks.hide()
 	strike_left = maxf(0, strike_left - delta)
+	pistol_left = maxf(0.0, pistol_left - delta)
+	var in_field: bool = started and ui.screen == "play" and pilot.active
+	fauna.set_active(in_field)
+	if in_field:
+		suit.tick(delta, economy)
+		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and Input.is_physical_key_pressed(KEY_Q):
+			_fire_pistol()
 	if ui.screen == "title":
 		yaw += delta * 0.026
 		_update_orbit()
@@ -857,6 +886,107 @@ func _station_terminal() -> bool:
 		_: return false
 	return true
 
+## One arc pistol shot along the view. Q fires; holding Q repeats at pistol_rate.
+func _fire_pistol() -> void:
+	if ui.screen != "play" or pilot.mode != "foot" or pilot.at_station() or not pilot.active:
+		return
+	pistol_left = 1.0 / maxf(0.2, economy.stat("pistol_rate"))
+	var origin: Vector3 = pilot.camera.global_position
+	var aim: Vector3 = -pilot.camera.global_basis.z
+	var shot: Dictionary = fauna.fire(origin, aim, economy.stat("pistol_damage"), economy.stat("pistol_range"))
+	var muzzle: Vector3 = origin + pilot.camera.global_basis * Vector3(.2,-.17,-.45)
+	_tracer(muzzle, shot.position, bool(shot.hit))
+	_sound("shoot")
+	pilot.add_shake(.06)
+	if shot.hit:
+		ui.strike_feedback([])
+
+## A brief arc of light from the muzzle to whatever the shot struck.
+func _tracer(from: Vector3, to: Vector3, struck: bool) -> void:
+	var length := from.distance_to(to)
+	if length < .05 or not is_inside_tree():
+		return
+	var beam := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = .018
+	mesh.bottom_radius = .018
+	mesh.height = length
+	mesh.radial_segments = 6
+	mesh.rings = 1
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color(Console.MINT, .9)
+	glow.emission_enabled = true
+	glow.emission = Console.MINT
+	glow.emission_energy_multiplier = 3.0
+	mesh.material = glow
+	beam.mesh = mesh
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(beam)
+	var axis := (to - from) / length
+	var side := axis.cross(Vector3.UP if absf(axis.y) < .95 else Vector3.RIGHT).normalized()
+	beam.global_transform = Transform3D(Basis(side, axis, side.cross(axis)), (from + to) * .5)
+	var spark := OmniLight3D.new()
+	spark.light_color = Color("#ff9a6b") if struck else Console.MINT
+	spark.light_energy = 2.2
+	spark.omni_range = 3.5
+	add_child(spark)
+	spark.global_position = to - axis * .2
+	var fade := beam.create_tween()
+	fade.tween_property(glow, "albedo_color:a", 0.0, .09)
+	fade.parallel().tween_property(spark, "light_energy", 0.0, .12)
+	fade.tween_callback(beam.queue_free)
+	fade.tween_callback(spark.queue_free)
+
+func _pilot_hurt(amount: float) -> void:
+	if not started or ui.screen != "play" or pilot.at_station() or suit.is_down():
+		return
+	var taken := suit.hurt(amount, economy)
+	if taken <= 0.0:
+		return
+	ui.hurt_flash(clampf(taken / 20.0, .35, 1.0))
+	pilot.add_shake(clampf(taken / 40.0, .12, .45))
+	_sound("hurt")
+	if suit.is_down():
+		_knockout()
+	else:
+		ui.vitals(suit.integrity, suit.max_integrity(economy), fauna.underground_depth())
+
+## The suit failed: a recovery drone carries the pilot home, and the hold loses
+## a share of every carried ore. Credits, kits and the Skimrunner pod are kept.
+func _knockout() -> void:
+	fauna.clear_all()
+	pick_contact = null
+	_cancel_fuse()
+	var lost := 0
+	for ore in economy.cargo.keys():
+		var carried := int(economy.cargo[ore])
+		var dropped := floori(carried * KNOCKOUT_LOSS)
+		lost += dropped
+		if carried - dropped > 0:
+			economy.cargo[ore] = carried - dropped
+		else:
+			economy.cargo.erase(ore)
+	pilot.dock_station()
+	_cut_in(1.2)
+	_home()
+	suit.repair(economy)
+	_sound("deny")
+	_notice("Suit failure. Recovery drone returned you to the station. Lost %d ore." % lost)
+	_save()
+
+func _creature_killed(kind: String, bounty: int) -> void:
+	var previous_level: int = economy.level
+	economy.credits += bounty
+	economy.gain_xp(bounty * 2)
+	var line := "+%d cr · %s repelled" % [bounty, str(Fauna.KINDS[kind].name) if Fauna.KINDS.has(kind) else "Creature"]
+	if previous_level != economy.level:
+		line += "   ·   Reached level %d" % economy.level
+	_notice(line)
+	_sound("goal" if previous_level != economy.level else "sell")
+	_update_instruments()
+
 func _interact() -> void:
 	if ui.screen != "play" or pilot.mode == "shuttle" or _station_terminal():
 		return
@@ -927,6 +1057,7 @@ func _update_instruments() -> void:
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
 	ui.metrics(loc, tool, stock, cue)
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
+	ui.vitals(suit.integrity, suit.max_integrity(economy), fauna.underground_depth())
 	_update_aim(plan)
 	outposts.show_preview(plan)
 
@@ -1100,6 +1231,8 @@ func _soft_dot() -> GradientTexture2D:
 
 func _mode_changed(value: String) -> void:
 	economy.vehicle_access = value == "hovercraft"
+	if value == "shuttle":
+		fauna.clear_all()
 	if value == "hovercraft":
 		slot = 0
 		latched = false
@@ -1140,7 +1273,8 @@ func _fractured_count() -> int:
 func snapshot() -> Dictionary:
 	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
-		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
+		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot],
+		"suit":suit.serialize(), "fauna_kills":fauna.kills}
 
 func _load_state(data: Dictionary) -> void:
 	pick_contact = null
@@ -1162,6 +1296,12 @@ func _load_state(data: Dictionary) -> void:
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	economy.vehicle_access = pilot.mode == "hovercraft"
+	fauna.clear_all()
+	var killed: Variant = data.get("fauna_kills", 0)
+	fauna.kills = maxi(0, int(killed)) if (killed is int or killed is float) else 0
+	var worn: Variant = data.get("suit", {})
+	suit.restore(worn if worn is Dictionary else {})
+	suit.tick(0.0, economy)
 	_remember_routes()
 	shift = FirstShift.new()
 	if data.has("shift"):
@@ -1206,6 +1346,7 @@ func _new_expedition() -> void:
 	var previous := snapshot()
 	spoil.restore(world,[])
 	var veteran: bool = shift.status == "complete" or shift.hidden
+	fauna.clear_all()
 	if not fresh_system:
 		var next_seed := randi_range(1,2000000000)
 		world.regenerate(next_seed if next_seed != world.expedition_seed else next_seed + 1)
@@ -1219,6 +1360,9 @@ func _new_expedition() -> void:
 	extractors.setup(world,economy)
 	economy.set_world_count(world.body_count())
 	ui.eco = economy
+	fauna.kills = 0
+	suit.restore({})
+	suit.tick(0.0, economy)
 	pilot.set_stats(economy)
 	pilot.configure(world)
 	pilot.dock_station()

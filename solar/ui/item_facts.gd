@@ -67,6 +67,13 @@ const METRICS := {
 	"bore_limit": ["Bores you can run", "", 0, false],
 	"belt": ["Belt throughput", "units/s", 0, false],
 	"travel": ["Ore travel speed on a belt", "m/s", 1, false],
+	"suit": ["Suit integrity", "", 0, false],
+	"suit_regen": ["Suit repair", "integrity/s", 1, false],
+	"suit_regen_delay": ["Repair starts after a hit", "s", 1, true],
+	"suit_armor": ["Damage absorbed", "%", 0, false],
+	"pistol_damage": ["Arc pistol damage", "per shot", 0, false],
+	"pistol_rate": ["Arc pistol fire rate", "shots/s", 1, false],
+	"pistol_range": ["Arc pistol range", "m", 0, false],
 	"bores_per_belt": ["Bores one belt keeps up with", "", 0, false],
 	"storage": ["Stockpile capacity", "units", 0, false],
 }
@@ -228,6 +235,13 @@ static func metrics(eco) -> Dictionary:
 	out.travel = Freight.BASE_SPEED * rate * maxf(1.0, eco.stat("freight_velocity"))
 	out.bores_per_belt = float(floori(out.belt / maxf(0.01, out.bore_ups)))
 	out.storage = float(maxi(1, roundi(eco.stat("storage_capacity"))))
+	out.suit = eco.stat("suit_integrity")
+	out.suit_regen = eco.stat("suit_regen")
+	out.suit_regen_delay = maxf(0.0, eco.stat("suit_regen_delay"))
+	out.suit_armor = clampf(eco.stat("suit_armor"), 0.0, 0.9) * 100.0
+	out.pistol_damage = eco.stat("pistol_damage")
+	out.pistol_rate = eco.stat("pistol_rate")
+	out.pistol_range = eco.stat("pistol_range")
 	# Any other stat in the catalog still appears, under its own name, so a new
 	# bonus is never invisible in the inspector.
 	for key in raw_stats():
@@ -242,7 +256,8 @@ const COVERED := ["radius", "reach", "cooldown", "penetration", "tool_capacity",
 	"hover_reach", "hover_cycle", "blast_radius", "blast_depth", "blast_stages", "bore_interval", "bore_output",
 	"bore_efficiency", "bore_capacity", "bore_recharge", "bore_void_limit", "freight_rate", "freight_velocity",
 	"storage_capacity", "stack_bonus", "compression", "xp_bonus", "stock_discount", "contract_bonus",
-	"rare_recovery", "rare_sale"]
+	"rare_recovery", "rare_sale", "suit_integrity", "suit_regen", "suit_regen_delay", "suit_armor",
+	"pistol_damage", "pistol_rate", "pistol_range"]
 
 ## Every stat named by BASE_STATS or a bonus anywhere in the catalog, minus COVERED.
 static func raw_stats() -> Array:
@@ -418,6 +433,11 @@ const KEY_USE := [
 	["bore_void_limit", "Applies to every automatic bore, including ones already deployed."],
 	["storage", "Applies to every stockpile you have built."],
 	["cargo", "Applies the moment it is installed. More room means fewer trips to sell."],
+	["pistol_damage", "Applies to the arc pistol. Press Q on foot to fire at cave creatures."],
+	["pistol_rate", "Applies to the arc pistol. Hold Q on foot to keep firing."],
+	["suit", "Applies to your suit on every world. Integrity repairs itself a few seconds after the last hit."],
+	["suit_regen", "Applies to your suit on every world. Integrity repairs itself a few seconds after the last hit."],
+	["suit_armor", "Applies to every hit from cave creatures."],
 ]
 
 static func _key_use(rows: Array) -> String:
@@ -448,6 +468,18 @@ static func change_example(before: Dictionary, after: Dictionary, title: String)
 	if _changed(before, after, "bore_capacity"):
 		vals.fill = "%d s" % roundi(float(after.bore_capacity) / maxf(0.01, float(after.bore_ups)))
 		return "A bore holds {bore_capacity} before it stops, up from {now_bore_capacity}. At full yield that takes about {fill} to fill.".format(vals)
+	if _changed(before, after, "pistol_damage") or _changed(before, after, "pistol_rate"):
+		# A Shale lurker has 70 integrity (solar/fauna/fauna.gd).
+		var shots_now := ceili(70.0 / maxf(1.0, float(before.pistol_damage)))
+		var shots := ceili(70.0 / maxf(1.0, float(after.pistol_damage)))
+		return "A Shale lurker falls in %d shots instead of %d, about %s s of fire instead of %s s." % [shots, shots_now, String.num(float(shots - 1) / maxf(0.2, float(after.pistol_rate)), 1), String.num(float(shots_now - 1) / maxf(0.2, float(before.pistol_rate)), 1)]
+	if _changed(before, after, "suit") or _changed(before, after, "suit_armor"):
+		# A lurker lunge deals 18 before armor.
+		var lunges_now := ceili(float(before.suit) / (18.0 * (1.0 - float(before.suit_armor) / 100.0)))
+		var lunges := ceili(float(after.suit) / (18.0 * (1.0 - float(after.suit_armor) / 100.0)))
+		return "Suit integrity {now_suit} → {suit}: the suit holds through %d lurker lunges instead of %d.".format(vals) % [lunges, lunges_now]
+	if _changed(before, after, "suit_regen"):
+		return "After a hit the suit starts repairing in {suit_regen_delay} and restores {suit_regen}, instead of {now_suit_regen} after {now_suit_regen_delay}.".format(vals)
 	if _changed(before, after, "sale"):
 		var iron := int(Catalog.ORES.iron.price)
 		return "A lot of 20 Iron sells for %d cr instead of %d cr." % [roundi(20 * iron * float(after.sale) / 100.0), roundi(20 * iron * float(before.sale) / 100.0)]

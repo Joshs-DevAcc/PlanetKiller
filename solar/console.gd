@@ -31,6 +31,9 @@ var hud_tool: Label
 var hud_stats: Label
 var hud_use: Label
 var hud_cargo: ProgressBar
+var hud_integrity: ProgressBar
+var hud_suit: Label
+var hud_depth: Label
 var hud_fx
 var _cargo_shown := 0.0
 var toast_label: Label
@@ -402,6 +405,28 @@ func play() -> void:
 	hud_cargo.add_theme_stylebox_override("background",trough)
 	hud_cargo.add_theme_stylebox_override("fill",fill)
 	rv.add_child(hud_cargo)
+	# Suit integrity sits under the cargo bar; the depth readout appears in caves.
+	var suit_row := _row(rv,6)
+	hud_suit = _readout(suit_row,"Suit",11,MUTED)
+	hud_integrity = ProgressBar.new()
+	hud_integrity.show_percentage = false
+	hud_integrity.custom_minimum_size = Vector2(150,5)
+	hud_integrity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_integrity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hud_integrity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_integrity.max_value = 1.0
+	hud_integrity.value = 1.0
+	var suit_trough := StyleBoxFlat.new()
+	suit_trough.bg_color = Color(BORDER,.7)
+	suit_trough.set_corner_radius_all(2)
+	var suit_fill := StyleBoxFlat.new()
+	suit_fill.bg_color = MINT
+	suit_fill.set_corner_radius_all(2)
+	hud_integrity.add_theme_stylebox_override("background",suit_trough)
+	hud_integrity.add_theme_stylebox_override("fill",suit_fill)
+	suit_row.add_child(hud_integrity)
+	hud_depth = _readout(rv,"",12,AMBER)
+	hud_depth.visible = false
 	hud_fx = HudFx.new()
 	hud_fx.font = body_face
 	add_child(hud_fx)
@@ -436,6 +461,24 @@ func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
 	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else MINT)
 	hud_fx.fuel = fuel
 	hud_fx.show_fuel = on_foot
+
+## Suit integrity for the bar under cargo, and metres of rock overhead (0 hides the readout).
+func vitals(integrity: float, maximum: float, depth: float) -> void:
+	if screen != "play" or not is_instance_valid(hud_integrity):
+		return
+	var share := clampf(integrity / maxf(1.0, maximum), 0.0, 1.0)
+	hud_integrity.value = share
+	var fill: StyleBoxFlat = hud_integrity.get_theme_stylebox("fill")
+	fill.bg_color = Color("#ff8a6b") if share < .3 else MINT
+	hud_suit.text = "Suit %d" % roundi(clampf(integrity, 0.0, maximum))
+	hud_suit.add_theme_color_override("font_color", Color("#ff8a6b") if share < .3 else MUTED)
+	hud_depth.visible = depth > 0.0
+	hud_depth.text = "Depth %d m" % roundi(depth)
+
+## A red edge vignette when the suit takes a hit. strength is 0..1.
+func hurt_flash(strength := 1.0) -> void:
+	if screen == "play" and is_instance_valid(hud_fx):
+		hud_fx.hurt(strength)
 
 ## What the reticle is over: see HudFx.aim. The label names the ore or the action.
 func aim(kind: String, label := "") -> void:
@@ -598,6 +641,7 @@ func help() -> void:
 		["On foot","Tap Space to jump. Hold Space to jet where you aim. WASD steers and X brakes. Research Hover assist to hold position with X.\nLeft click mines. Right click scans, opens doors or collects machinery."],
 		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
 		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
+		["Caves","Q fires the arc pistol (underground). Hold Q to keep firing. Creatures roam caves under 3 m or more of rock.\nSuit integrity shows under the cargo bar and repairs itself a few seconds after the last hit. If it fails, a recovery drone returns you to the station and 35% of the ore you carry is lost."],
 		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu."]
 	]:
 		_rule(v)
