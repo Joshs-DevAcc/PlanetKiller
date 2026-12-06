@@ -664,6 +664,7 @@ func _process(delta: float) -> void:
 	var in_field: bool = started and ui.screen == "play" and pilot.active
 	fauna.set_active(in_field)
 	if in_field:
+		ui.heading(_heading())
 		suit.tick(delta, economy)
 		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and Input.is_physical_key_pressed(KEY_Q):
 			_fire_pistol()
@@ -690,6 +691,22 @@ func _process(delta: float) -> void:
 			_update_instruments()
 		else:
 			outposts.show_preview({})
+
+## Compass heading of the view in degrees from the world's north pole, or NAN
+## when there is no ground to take a bearing on (station, shuttle, the poles).
+func _heading() -> float:
+	if pilot.at_station() or pilot.mode == "shuttle":
+		return NAN
+	var up: Vector3 = (pilot.camera.global_position - world.center_of(pilot.body_id)).normalized()
+	var north := Vector3.UP.slide(up)
+	if north.length() < .05:
+		return NAN
+	north = north.normalized()
+	var east := north.cross(up)
+	var ahead: Vector3 = (-pilot.camera.global_basis.z).slide(up)
+	if ahead.length() < .01:
+		ahead = pilot.camera.global_basis.y.slide(up)
+	return fposmod(rad_to_deg(atan2(ahead.dot(east), ahead.dot(north))), 360.0)
 
 func _target() -> Dictionary:
 	var reach: float = economy.stat("reach")

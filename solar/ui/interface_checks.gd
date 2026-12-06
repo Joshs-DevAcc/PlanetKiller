@@ -92,7 +92,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	ui.gauges(1.0,.4,true)
 	await tree.process_frame
 	await tree.process_frame
-	var status: Control = ui.hud_stats.get_parent().get_parent()
+	var status: Control = ui.hud_status
 	check.call(status.get_global_rect().end.x <= viewport.size.x and status.get_global_rect().position.x >= 0,"long status readouts grow the HUD card inward instead of off screen")
 	ui.set_guide({"active":true,"hidden":false,"steps":[["Mine 8 ore",false]],"step":1,"total":6,"label":"FIRST SHIFT  ·  2 / 6","title":"Mine 8 ore","text":"Left-click rock to cut it. Ore lands in your cargo.\n0\u00a0/\u00a08\u00a0ore\nRight-click a rock face to scan what it is worth.","buttons":[],"rows":[]})
 	ui.message("Skimrunner online. Space rises, Ctrl or C descends, F dismounts and Q fires the arc pistol at anything that moves.")

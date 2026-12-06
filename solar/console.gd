@@ -8,6 +8,8 @@ const Ink = preload("res://solar/ui/field_ink.gd")
 const SurveyPaper = preload("res://solar/ui/survey_paper.gd")
 const SurveyGlyph = preload("res://solar/ui/survey_glyph.gd")
 const FieldButton = preload("res://solar/ui/field_button.gd")
+const FieldPlate = preload("res://solar/ui/field_plate.gd")
+const HeadingStrip = preload("res://solar/ui/heading_strip.gd")
 const Facts = preload("res://solar/ui/item_facts.gd")
 const INK := Ink.INK
 const CARD := Ink.PLATE
@@ -16,6 +18,8 @@ const MUTED := Ink.QUIET
 const MINT := Ink.ICE
 const AMBER := Ink.COPPER
 const BORDER := Ink.LINE
+const WARN := Color("#ff8a6b")
+const HOVER_PLATE := Color("#21474f")
 const Settings = preload("res://solar/ui/settings.gd")
 const TABS := {"research":"Skill tree", "craft":"Workshop", "market":"Market", "contracts":"Contracts"}
 var eco
@@ -25,10 +29,19 @@ var tab := "research"
 var title_face: SystemFont
 var body_face: SystemFont
 var readout_face: SystemFont
+var caption_face: FontVariation
 var page_motion: Tween
 var hud_loc: Label
 var hud_tool: Label
-var hud_stats: Label
+var hud_status: PanelContainer
+var hud_cells: HBoxContainer
+var _cell_values: Array[Label] = []
+var hud_heading
+var hud_suit_row: HBoxContainer
+var hud_suit_caption: Label
+var hud_depth_row: HBoxContainer
+var _suit_share := 1.0
+var _hud_clock := 0.0
 var hud_use: Label
 var hud_cargo: ProgressBar
 var hud_integrity: ProgressBar
@@ -84,16 +97,38 @@ func configure(state, system) -> void:
 	theme = ui_theme
 	readout_face = SystemFont.new()
 	readout_face.font_names = PackedStringArray(["IBM Plex Mono","Consolas","DejaVu Sans Mono","monospace"])
+	caption_face = FontVariation.new()
+	caption_face.base_font = readout_face
+	caption_face.spacing_glyph = 2
 	var edit_style := _style(Ink.INK,BORDER)
 	var edit_focus := _style(Ink.INK,MINT)
 	ui_theme.set_stylebox("normal","LineEdit",edit_style)
 	ui_theme.set_stylebox("focus","LineEdit",edit_focus)
 	ui_theme.set_color("font_color","LineEdit",TEXT)
 	ui_theme.set_color("font_placeholder_color","LineEdit",MUTED)
+	# Sliders: a thin ruled track, ice fill and a copper grip.
+	var track := _style(BORDER,BORDER,0,2)
+	var track_fill := _style(MINT,MINT,0,2)
+	var track_hot := _style(AMBER,AMBER,0,2)
+	ui_theme.set_stylebox("slider","HSlider",track)
+	ui_theme.set_stylebox("grabber_area","HSlider",track_fill)
+	ui_theme.set_stylebox("grabber_area_highlight","HSlider",track_hot)
+	ui_theme.set_icon("grabber","HSlider",_grip_icon(AMBER))
+	ui_theme.set_icon("grabber_highlight","HSlider",_grip_icon(Ink.SUN))
 	for scrollbar in ["VScrollBar","HScrollBar"]:
 		ui_theme.set_stylebox("scroll",scrollbar,_style(INK,INK,3,3))
 		ui_theme.set_stylebox("grabber",scrollbar,_style(BORDER,BORDER,3,3))
 		ui_theme.set_stylebox("grabber_highlight",scrollbar,_style(MINT,MINT,3,3))
+
+## A small square grip with a dark core, drawn once for the slider theme.
+static func _grip_icon(tint: Color) -> ImageTexture:
+	var image := Image.create(14,14,false,Image.FORMAT_RGBA8)
+	for x in 14:
+		for y in 14:
+			var edge := x in [0,13] or y in [0,13]
+			var core := absi(x-6) <= 1 and absi(y-6) <= 1 or absi(x-7) <= 1 and absi(y-7) <= 1
+			image.set_pixel(x,y,Color(Ink.INK) if edge else (Color(Ink.INK) if core else tint))
+	return ImageTexture.create_from_image(image)
 
 func _clear(page: String) -> void:
 	if is_instance_valid(tree_map):
@@ -104,6 +139,12 @@ func _clear(page: String) -> void:
 	tree_map = null
 	hud_fx = null
 	hud_cargo = null
+	hud_integrity = null
+	hud_heading = null
+	hud_status = null
+	hud_cells = null
+	_cell_values.clear()
+	_suit_share = 1.0
 	list_scroll = null
 	toast_label = null
 	guide_card = null
@@ -381,69 +422,92 @@ func station_home() -> void:
 	_guide_card()
 	_toasts()
 
-func play() -> void:
-	_clear("play")
-	var left := _panel(self,false,9)
-	_anchor(left,Vector4(0,0,0,0),Vector4(18,17,309,18))
-	var instrument := _row(left,7)
-	_glyph(instrument,"insignia",34)
-	var lv := _stack(instrument,1)
-	hud_loc = _txt(lv,"",18,MINT,true)
-	hud_tool = _txt(lv,"",14,TEXT)
-	var right := _panel(self,false,10)
-	_anchor(right,Vector4(1,0,1,0),Vector4(-18,17,-18,18))
-	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	var rv := _stack(right,5)
-	hud_stats = _readout(rv,"",14,TEXT)
-	hud_cargo = ProgressBar.new()
-	hud_cargo.show_percentage = false
-	hud_cargo.custom_minimum_size = Vector2(220,5)
-	hud_cargo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+## A translucent ruled instrument card for the field HUD.
+func _plate(anchors: Vector4, margins: Vector4, padding_x := 12, padding_y := 9) -> PanelContainer:
+	var plate := FieldPlate.new(padding_x, padding_y)
+	add_child(plate)
+	_anchor(plate, anchors, margins)
+	return plate
+
+## A small spaced-caps caption in the readout face: the name of an instrument reading.
+func _caption(parent: Control, caption: String, tint := MUTED) -> Label:
+	var label := _txt(parent, caption, 10, tint)
+	label.add_theme_font_override("font", caption_face)
+	return label
+
+func _gauge(parent: Control, height: float, width := 0.0) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(width, height)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.max_value = 1.0
 	var trough := StyleBoxFlat.new()
-	trough.bg_color = Color(BORDER,.7)
-	trough.set_corner_radius_all(2)
+	trough.bg_color = Color(BORDER, .55)
+	trough.set_corner_radius_all(1)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = MINT
-	fill.set_corner_radius_all(2)
-	hud_cargo.add_theme_stylebox_override("background",trough)
-	hud_cargo.add_theme_stylebox_override("fill",fill)
-	rv.add_child(hud_cargo)
-	# Suit integrity sits under the cargo bar; the depth readout appears in caves.
-	var suit_row := _row(rv,6)
-	hud_suit = _readout(suit_row,"Suit",11,MUTED)
-	hud_integrity = ProgressBar.new()
-	hud_integrity.show_percentage = false
-	hud_integrity.custom_minimum_size = Vector2(150,5)
-	hud_integrity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud_integrity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hud_integrity.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_integrity.max_value = 1.0
+	fill.set_corner_radius_all(1)
+	bar.add_theme_stylebox_override("background", trough)
+	bar.add_theme_stylebox_override("fill", fill)
+	parent.add_child(bar)
+	return bar
+
+func play() -> void:
+	_clear("play")
+	# Location card, top left: where the pilot is and what is in hand.
+	var left := _plate(Vector4(0,0,0,0), Vector4(18,16,18,16), 12, 8)
+	left.custom_minimum_size.x = 250
+	var instrument := _row(left, 10)
+	_glyph(instrument, "insignia", 30)
+	var lv := _stack(instrument, 0)
+	hud_loc = _txt(lv, "", 17, MINT, true)
+	hud_tool = _txt(lv, "", 13, TEXT)
+	# Heading tape, top centre, while the pilot stands on (or skims over) a world.
+	hud_heading = HeadingStrip.new()
+	hud_heading.font = readout_face
+	add_child(hud_heading)
+	_anchor(hud_heading, Vector4(.5,0,.5,0), Vector4(-150,16,150,60))
+	hud_heading.visible = false
+	# Status card, top right: numbered cells, then the hold and suit gauges.
+	hud_status = _plate(Vector4(1,0,1,0), Vector4(-18,16,-18,16), 12, 9)
+	hud_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hud_status.custom_minimum_size.x = 268
+	var rv := _stack(hud_status, 6)
+	hud_cells = _row(rv, 0)
+	_cell_values.clear()
+	hud_cargo = _gauge(rv, 4)
+	_rule(rv)
+	var suit_row := _row(rv, 8)
+	hud_suit_row = suit_row
+	hud_suit_caption = _caption(suit_row, "SUIT")
+	hud_suit_caption.custom_minimum_size.x = 44
+	hud_integrity = _gauge(suit_row, 6, 140)
 	hud_integrity.value = 1.0
-	var suit_trough := StyleBoxFlat.new()
-	suit_trough.bg_color = Color(BORDER,.7)
-	suit_trough.set_corner_radius_all(2)
-	var suit_fill := StyleBoxFlat.new()
-	suit_fill.bg_color = MINT
-	suit_fill.set_corner_radius_all(2)
-	hud_integrity.add_theme_stylebox_override("background",suit_trough)
-	hud_integrity.add_theme_stylebox_override("fill",suit_fill)
-	suit_row.add_child(hud_integrity)
-	hud_depth = _readout(rv,"",12,AMBER)
-	hud_depth.visible = false
+	hud_suit = _readout(suit_row, "100", 12, TEXT)
+	hud_suit.custom_minimum_size.x = 30
+	hud_suit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var depth_row := _row(rv, 8)
+	_caption(depth_row, "DEPTH", AMBER).custom_minimum_size.x = 44
+	hud_depth = _readout(depth_row, "", 12, AMBER)
+	hud_depth_row = depth_row
+	depth_row.visible = false
 	hud_fx = HudFx.new()
 	hud_fx.font = body_face
 	add_child(hud_fx)
-	var bottom := _panel(self,false,10)
-	_anchor(bottom,Vector4(0,1,0,1),Vector4(18,-98,528,-18))
-	var prompts := _stack(bottom,5)
-	hud_use = _txt(prompts,"",15,TEXT,false,true)
-	var keys := _row(prompts,5)
+	# Prompt card, bottom left: the local action, then the standing keys.
+	var bottom := _plate(Vector4(0,1,0,1), Vector4(18,-18,520,-18), 12, 9)
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var prompts := _stack(bottom, 6)
+	hud_use = _txt(prompts, "", 15, TEXT, false, true)
+	var keys := _row(prompts, 5)
 	for pair in [["TAB","Menu"],["B","Build"],["M","Chart"],["F1","Controls"]]:
 		var keycap := PanelContainer.new()
-		keycap.add_theme_stylebox_override("panel",_style(Ink.PLATE,BORDER,4,0))
+		keycap.add_theme_stylebox_override("panel", _style(Color(Ink.PLATE,.8), Color(MINT,.45), 5, 0))
 		keys.add_child(keycap)
-		_readout(keycap,pair[0],12,MINT)
-		_txt(keys,pair[1]+"  ",13,MUTED)
+		_readout(keycap, pair[0], 11, MINT)
+		_txt(keys, pair[1] + "   ", 13, MUTED)
 	_guide_card()
 	_toasts()
 
@@ -451,8 +515,48 @@ func metrics(loc: String, tool: String, stats: String, use: String) -> void:
 	if screen == "play":
 		hud_loc.text = loc
 		hud_tool.text = tool
-		hud_stats.text = stats
 		hud_use.text = use
+		_status_cells(stats)
+
+## Lays out the status string ("Level 3   ·   120 cr   ·   Cargo 4/120") as captioned readout cells.
+func _status_cells(stats: String) -> void:
+	if not is_instance_valid(hud_cells):
+		return
+	var cells: Array[PackedStringArray] = []
+	for part in stats.split("·"):
+		var piece := part.strip_edges()
+		if piece.is_empty():
+			continue
+		var at := piece.find(" ")
+		if piece.ends_with(" cr"):
+			cells.append(PackedStringArray(["CREDITS", piece]))
+		elif at > 0 and piece.substr(0, at).is_valid_identifier():
+			cells.append(PackedStringArray([piece.substr(0, at).to_upper(), piece.substr(at + 1)]))
+		else:
+			cells.append(PackedStringArray(["", piece]))
+	if cells.size() != _cell_values.size():
+		for child in hud_cells.get_children():
+			hud_cells.remove_child(child)
+			child.queue_free()
+		_cell_values.clear()
+		for i in cells.size():
+			if i > 0:
+				var gap := VSeparator.new()
+				var tick := StyleBoxLine.new()
+				tick.color = Color(BORDER, .9)
+				tick.vertical = true
+				gap.add_theme_stylebox_override("separator", tick)
+				gap.add_theme_constant_override("separation", 17)
+				hud_cells.add_child(gap)
+			var cell := _stack(hud_cells, 0)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_caption(cell, "")
+			_cell_values.append(_readout(cell, "", 15, TEXT))
+	for i in cells.size():
+		var value: Label = _cell_values[i]
+		var caption: Label = value.get_parent().get_child(0)
+		caption.text = cells[i][0]
+		value.text = cells[i][1]
 
 ## Cargo fill (0..1) for the status bar and jet fuel (0..1) for the reticle gauge.
 func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
@@ -461,7 +565,7 @@ func gauges(cargo: float, fuel: float, on_foot: bool) -> void:
 	hud_cargo.max_value = 1.0
 	hud_cargo.value = cargo
 	var fill: StyleBoxFlat = hud_cargo.get_theme_stylebox("fill")
-	fill.bg_color = Color("#ff8a6b") if cargo >= .999 else (AMBER if cargo > .8 else MINT)
+	fill.bg_color = WARN if cargo >= .999 else (AMBER if cargo > .8 else MINT)
 	hud_fx.fuel = fuel
 	hud_fx.show_fuel = on_foot
 
@@ -470,13 +574,23 @@ func vitals(integrity: float, maximum: float, depth: float) -> void:
 	if screen != "play" or not is_instance_valid(hud_integrity):
 		return
 	var share := clampf(integrity / maxf(1.0, maximum), 0.0, 1.0)
+	_suit_share = share
 	hud_integrity.value = share
 	var fill: StyleBoxFlat = hud_integrity.get_theme_stylebox("fill")
-	fill.bg_color = Color("#ff8a6b") if share < .3 else MINT
-	hud_suit.text = "Suit %d" % roundi(clampf(integrity, 0.0, maximum))
-	hud_suit.add_theme_color_override("font_color", Color("#ff8a6b") if share < .3 else MUTED)
-	hud_depth.visible = depth > 0.0
-	hud_depth.text = "Depth %d m" % roundi(depth)
+	fill.bg_color = WARN if share < .3 else (AMBER if share < .6 else MINT)
+	hud_suit.text = "%d" % roundi(clampf(integrity, 0.0, maximum))
+	hud_suit.add_theme_color_override("font_color", WARN if share < .3 else TEXT)
+	hud_suit_caption.add_theme_color_override("font_color", WARN if share < .3 else MUTED)
+	hud_depth_row.visible = depth > 0.0
+	hud_depth.text = "%d m" % roundi(depth)
+
+## Compass heading in degrees from the world's north pole; NAN hides the tape.
+func heading(degrees: float) -> void:
+	if screen != "play" or not is_instance_valid(hud_heading):
+		return
+	hud_heading.visible = not is_nan(degrees)
+	if hud_heading.visible:
+		hud_heading.heading = degrees
 
 ## A red edge vignette when the suit takes a hit. strength is 0..1.
 func hurt_flash(strength := 1.0) -> void:
@@ -535,6 +649,16 @@ func _keep_toast_clear() -> void:
 		toast_label.offset_bottom -= notice.end.y - card.position.y + 8
 
 func _process(delta: float) -> void:
+	if screen == "play" and is_instance_valid(hud_integrity):
+		# Under 30% the suit gauge breathes so the reading is caught at a glance.
+		_hud_clock = fmod(_hud_clock + delta, TAU*10.0)
+		if _suit_share < .3:
+			var beat := .5 + .5*cos(_hud_clock*6.0)
+			var fill: StyleBoxFlat = hud_integrity.get_theme_stylebox("fill")
+			fill.bg_color = WARN.lerp(Color("#ffd2bf"), beat)
+			hud_suit_row.modulate.a = .78 + .22*beat
+		else:
+			hud_suit_row.modulate.a = 1.0
 	if toast_left > 0:
 		_keep_toast_clear()
 		toast_left -= delta
@@ -1257,24 +1381,24 @@ func _guiding() -> bool:
 
 ## One instruction at a time, in a card that stays out of the crosshair.
 func _guide_card() -> void:
-	guide_card = PanelContainer.new()
-	var look := _style(Color(0.025,0.061,0.08,0.92),AMBER,14,10)
-	look.set_border_width_all(0)
-	look.border_width_left = 3
-	guide_card.add_theme_stylebox_override("panel",look)
-	guide_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var plate := FieldPlate.new(14, 10, .8 if screen == "play" else .92)
+	plate.set_accent(true)
+	guide_card = plate
 	add_child(guide_card)
 	if screen == "play":
-		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-426,-102,-18,-18))
+		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-420,-102,-18,-18))
 	elif screen == "desk" and tab == "research":
 		_anchor(guide_card,Vector4(0,1,0,1),Vector4(36,-140,600,-28))
 	else:
 		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-140,-36,-28))
 	guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var v := _stack(guide_card,2)
-	guide_label = _txt(v,"",13,AMBER,true)
-	guide_title = _txt(v,"",20,TEXT,true,true)
-	guide_text = _txt(v,"",15,TEXT,false,true)
+	var v := _stack(guide_card,3)
+	var head := _row(v,8)
+	guide_label = _caption(head,"",AMBER)
+	_flex(head)
+	_caption(head,"H HIDE · F1 HELP")
+	guide_title = _txt(v,"",19,TEXT,true,true)
+	guide_text = _txt(v,"",14,TEXT,false,true)
 	_refresh_guide()
 	_mark_buttons(self)
 
@@ -1297,7 +1421,7 @@ func _refresh_guide() -> void:
 	guide_card.visible = _guiding()
 	if not guide_card.visible:
 		return
-	guide_label.text = str(guide.get("label","")) + "      H hide  ·  F1 handbook"
+	guide_label.text = str(guide.get("label","")).to_upper()
 	guide_title.text = str(guide.get("title",""))
 	guide_text.text = str(guide.get("text",""))
 
