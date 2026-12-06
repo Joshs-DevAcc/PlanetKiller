@@ -20,7 +20,12 @@ func _engage() -> void:
 	motion.tween_property(self,"response",1.0 if lit else 0.0,.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _draw() -> void:
-	if not menu_entry: return
+	if not menu_entry:
+		# Secondary buttons answer the cursor with a copper rule that opens from the centre.
+		if response > .01 and not get_meta("primary",false):
+			var half := size.x*.5*response
+			draw_line(Vector2(size.x*.5-half,size.y-1.5),Vector2(size.x*.5+half,size.y-1.5),Ink.COPPER,2.0)
+		return
 	var dark: bool = get_meta("primary",false) or is_hovered()
 	var color := Ink.INK if dark else Ink.ICE
 	var point := Vector2(size.x-28.0+response*4.0,size.y*.5)

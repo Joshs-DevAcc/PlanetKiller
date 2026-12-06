@@ -97,12 +97,14 @@ func guide(eco, place: String, vesper_cleared: float) -> Dictionary:
 				result.text = "Land on Vesper. Press M and pick Vesper, or fly back and deploy from the station."
 		"mine":
 			var mined: int = mini(eco.metric("mined"), SAMPLE)
+			# The counter keeps its own line and non-breaking spaces so it never wraps as "0 /" + "8 ore".
+			var counter := "\n%d\u00a0/\u00a0%d\u00a0ore" % [mined, SAMPLE]
 			if place == "surface":
-				result.text = "Left-click rock to cut it. Ore lands in your cargo.   %d / %d ore" % [mined, SAMPLE]
+				result.text = "Left-click rock to cut it. Ore lands in your cargo." + counter
 				if mined == 0:
 					result.text += "\nRight-click a rock face to scan what it is worth."
 			else:
-				result.text = "Get back to Vesper's surface and mine.   %d / %d ore" % [mined, SAMPLE]
+				result.text = "Get back to Vesper's surface and mine." + counter
 		"claim":
 			result.buttons = ["Contracts"]
 			result.rows = ["first_cut"]
@@ -179,7 +181,9 @@ func next_goal(eco, vesper_cleared: float) -> String:
 			parts.append("%s %d/%d" % [Catalog.ORES[ore].name, int(eco.cargo.get(ore, 0)), rec.cost[ore]])
 		var need := "Reach level %d (you are level %d) and carry " % [rec.level, eco.level] if eco.level < int(rec.level) else "Carry "
 		return "Next goal: the Skimrunner hovercraft. %s%s home to the Workshop, or buy it for %d cr. Go back down to mine Iron, Copper and Rose quartz." % [need, ", ".join(parts), eco.stock_price("hovercraft")]
-	return "Next goal: excavate 50%% of Vesper to open the route to Rime. Vesper is %.1f%% cleared." % (vesper_cleared * 100.0)
+	if vesper_cleared < 0.5:
+		return "Next goal: excavate 50%% of Vesper to open the route to Rime. Vesper is %.1f%% cleared." % (vesper_cleared * 100.0)
+	return "Next goal: the route to Rime is open. Board the shuttle, press M and fly to Rime. Each later world opens once half of the world before it is dug out."
 
 func _cost(cost: Dictionary) -> String:
 	var parts := PackedStringArray()

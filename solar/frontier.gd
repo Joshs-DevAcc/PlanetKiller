@@ -12,18 +12,34 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 const Body = preload("res://solar/world/body.gd")
 const FirstShift = preload("res://solar/guide/first_shift.gd")
 const SAVE := "user://solar-frontier-v1.save"
+const Settings = preload("res://solar/ui/settings.gd")
 const Industry = preload("res://solar/industry/operations.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
+const Fauna = preload("res://solar/fauna/fauna.gd")
+const Suit = preload("res://solar/fauna/suit.gd")
+const Score = preload("res://solar/audio/score.gd")
+const Breakup = preload("res://solar/world/breakup.gd")
+## Share of each carried ore the recovery drone leaves behind when the suit fails.
+const KNOCKOUT_LOSS := 0.35
 const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
 var industry := Industry.new()
 static var use_saves := true
+static var settings_path := Settings.PATH
+var settings: Dictionary = {}
+var settings_origin := "title"
 var save_path := SAVE
 const Library = preload("res://solar/saves/expeditions.gd")
 const SaveBrowser = preload("res://solar/saves/browser.gd")
 var library := Library.new()
 var expedition_id := ""
 var play_seconds := 0.0
+## Screens where the expedition clock does not run.
+const CLOCK_STOPPED := ["pause", "settings", "complete", "breakup"]
+## Underground music starts past DEEP_MUSIC_ENTER metres and ends above DEEP_MUSIC_LEAVE.
+const DEEP_MUSIC_ENTER := 3.5
+const DEEP_MUSIC_LEAVE := 2.0
+var deep_music := false
 var library_archived := false
 var library_selected := ""
 var library_origin := "title"
@@ -54,6 +70,14 @@ var help_origin := "play"
 var core_seen: Array[bool] = []
 var known_routes: Array[bool] = []
 var confirm_core := false
+## The core breakup sequence now playing, if any. State changes never wait for it.
+var breakup: Node3D
+## Set once the expedition summary has been shown (saved as "finale_seen").
+var finale_seen := false
+var finale_pending := false
+var record_origin := "play"
+## Share of each world dug out before its breakup, or -1 when not recorded.
+var excavated: Array[float] = []
 
 var yaw := 0.24
 var pitch := 0.29
@@ -66,6 +90,10 @@ var pick_contact: SceneTreeTimer
 var strike_left := 0.0
 var latched := false
 var fader: ColorRect
+var fauna
+var score
+var suit := Suit.new()
+var pistol_left := 0.0
 var manages_window_quit := false
 var previous_quit_policy := true
 
@@ -103,6 +131,8 @@ func _ready() -> void:
 	economy.set_world_count(world.body_count())
 	core_seen.resize(world.body_count())
 	core_seen.fill(false)
+	excavated.resize(world.body_count())
+	excavated.fill(-1.0)
 	station = Station.new()
 	add_child(station)
 	outposts = Outposts.new()
@@ -124,6 +154,13 @@ func _ready() -> void:
 	pilot.secondary_pressed.connect(_interact)
 	pilot.notice.connect(_notice)
 	pilot.mode_changed.connect(_mode_changed)
+	fauna = Fauna.new()
+	fauna.name = "CaveFauna"
+	add_child(fauna)
+	fauna.setup(world, pilot)
+	fauna.pilot_hurt.connect(_pilot_hurt)
+	fauna.creature_killed.connect(_creature_killed)
+	suit.tick(0.0, economy)
 	orbit = Camera3D.new()
 	orbit.fov = 46.0
 	orbit.near = 0.08
@@ -138,6 +175,14 @@ func _ready() -> void:
 	layer.add_child(ui)
 	ui.configure(economy, world)
 	ui.command.connect(_command)
+	settings = Settings.read(settings_path)
+	ui.settings_values = settings
+	score = Score.new()
+	score.name = "Score"
+	add_child(score)
+	_apply_settings()
+	# Autoloads queue their own deferred settings at boot; apply ours again after them.
+	_apply_settings.call_deferred()
 	# A black veil above every menu covers the cut between station, orbit and surface.
 	var veil := CanvasLayer.new()
 	veil.layer = 20
@@ -166,11 +211,14 @@ func _cancel_fuse() -> void:
 
 func _title() -> void:
 	pick_contact = null
+	_stop_breakup()
 	_cancel_fuse()
 	if started and not _save():
 		return
 	started = false
 	extractors.set_active(false)
+	fauna.set_active(false)
+	fauna.clear_all()
 	chart_from_title = true
 	pilot.set_active(false)
 	selected = 0
@@ -192,6 +240,8 @@ func _resume() -> void:
 		if station_introduction:
 			_notice("Your station is in orbit. Board the shuttle with F, then choose Fly home in the star chart.")
 	station_introduction = false
+	if _fractured_count() == world.body_count() and not finale_seen:
+		_show_expedition_complete()
 	_save()
 
 func _home() -> void:
@@ -247,6 +297,11 @@ func _draw_chart() -> void:
 			status = "Core exposed. Board the shuttle for breakup."
 		else:
 			status = "Breakup permanently consumes the remaining ore and outposts on this world."
+	if possible:
+		# Synthesize the long breakup rumble now, not as the cinematic starts.
+		var audio := get_node_or_null("/root/Sfx")
+		if audio:
+			audio.prewarm("breakup")
 	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title)
 	_update_orbit()
 
@@ -297,10 +352,11 @@ func _update_orbit() -> void:
 	var focus: Vector3 = world.center_of(selected)
 	var rad: float = world.radius_of(selected)
 	var eye := Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))
-	orbit.global_position = focus + eye * rad * zoom
+	orbit.global_position = focus + eye * rad * (zoom if ui.screen == "chart" else maxf(zoom, 5.2))
 	orbit.look_at(focus, Vector3.UP)
+	if ui.screen != "chart" and ui.screen != "complete": return
 	var width: float = get_viewport().get_visible_rect().size.aspect()
-	var offset := rad * zoom * tan(deg_to_rad(orbit.fov * 0.5)) * width * 0.32
+	var offset := orbit.global_position.distance_to(focus) * tan(deg_to_rad(orbit.fov * 0.5)) * width * (0.32 if ui.screen == "chart" else 0.36)
 	orbit.look_at(focus - orbit.global_basis.x * offset, Vector3.UP)
 
 func _desk(topic: String) -> void:
@@ -309,14 +365,35 @@ func _desk(topic: String) -> void:
 	pilot.set_active(false)
 	ui.desk(topic)
 
+func _apply_settings() -> void:
+	pilot.configure_view(float(settings["mouse_sensitivity"]),bool(settings["invert_y"]),float(settings["fov"]))
+	Settings.apply(settings,get_viewport(),world.environment,world.sun)
+	if score != null: score.set_volume(float(settings["music"]))
+
+func _pause() -> void:
+	pilot.set_active(false)
+	ui.pause()
+
 func _close_menu() -> void:
-	if ui.screen == "help":
+	if ui.screen == "pause":
+		_play()
+	elif ui.screen == "settings":
+		match settings_origin:
+			"pause": _pause()
+			"help": ui.help()
+			_: ui.title(has_save,library.display_name(expedition_id))
+	elif ui.screen == "help":
 		match help_origin:
+			"pause": _pause()
 			"title": _title()
 			"station": _home()
 			"desk": ui.desk(ui.tab, true)
 			"chart": _draw_chart()
-			_: _play()
+			"settings": ui.settings(ui.settings_tab)
+			"complete": _show_record(record_origin)
+			_:
+				if started: _play()
+				else: _title()
 	elif ui.screen == "station":
 		_play()
 	elif chart_from_title:
@@ -335,7 +412,9 @@ func _command(action: String, argument: String) -> void:
 		"home":
 			if pilot.at_station(): _home()
 		"help":
-			help_origin = ui.screen
+			# Settings opened from the handbook goes back to it without forgetting where the handbook came from.
+			if not (ui.screen == "settings" and settings_origin == "help"):
+				help_origin = ui.screen
 			pilot.set_active(false)
 			ui.help()
 		"research": _desk("research")
@@ -344,6 +423,7 @@ func _command(action: String, argument: String) -> void:
 		"deploy":
 			var id := argument.to_int()
 			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				fauna.clear_all()
 				_cut_in(.6)
 				_play()
 				_save()
@@ -353,13 +433,46 @@ func _command(action: String, argument: String) -> void:
 			if pilot.at_station() and pilot.launch_shuttle(): _play()
 		"station":
 			if pilot.at_station(): _home()
+			elif pilot.mode == "shuttle" and pilot.transfer_active(): _notice("Transfer in progress. Plot the next route after arrival.")
 			elif pilot.dispatch_station(): _play()
 		"conveyor_trial":
 			if ui.screen == "title": _conveyor_trial()
 		"restart":
 			if ui.screen == "title":
 				_new_expedition()
+		"finale_new":
+			if ui.screen == "complete" and _save():
+				_new_expedition()
+		"keep_exploring":
+			if ui.screen != "complete": return
+			match record_origin:
+				"station": _home()
+				"chart": _draw_chart()
+				_: _play()
+		"record":
+			if started and _fractured_count() == world.body_count() and ui.screen != "complete":
+				_show_record(ui.screen if ui.screen in ["station", "chart"] else "play")
 		"title": _title()
+		"pause":
+			if ui.screen == "play": _pause()
+		"resume":
+			if ui.screen == "pause": _play()
+		"settings":
+			if ui.screen != "settings" and not (ui.screen == "help" and help_origin == "settings"):
+				settings_origin = ui.screen
+			pilot.set_active(false)
+			ui.settings(argument if not argument.is_empty() else "controls")
+		"settings_tab":
+			if ui.screen == "settings": ui.settings(argument)
+		"setting","setting_preview":
+			var change := Settings.parse(argument)
+			if change.is_empty(): return
+			var merged := settings.duplicate()
+			merged.merge(change,true)
+			var clean := Settings.sanitize(merged)
+			for key: String in clean: settings[key] = clean[key]
+			if action == "setting": Settings.write(settings,settings_path)
+			_apply_settings()
 		"quit":
 			if Console.supports_quit() and _save():
 				get_tree().quit()
@@ -371,6 +484,7 @@ func _command(action: String, argument: String) -> void:
 			_show_library()
 		"library_back":
 			if library_origin == "station" and started: _home()
+			elif library_origin == "pause" and started: _pause()
 			else: _title()
 		"library_tab":
 			library_archived = argument == "archive"
@@ -422,23 +536,30 @@ func _command(action: String, argument: String) -> void:
 			if not world.can_land(selected):
 				_notice(world.unlock_hint(selected))
 				return
-			if pilot.mode == "shuttle" and pilot.dispatch_to(selected):
+			if pilot.mode == "shuttle" and pilot.transfer_active():
+				_notice("Transfer in progress. Plot the next route after arrival.")
+			elif pilot.mode == "shuttle" and pilot.dispatch_to(selected):
 				_play()
-			else:
+			elif pilot.mode != "shuttle":
 				_notice("Board the shuttle with F to start a transfer.")
 		"fracture":
 			if not confirm_core:
 				confirm_core = true
 				_draw_chart()
-			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and world.fracture(selected):
+			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and not world.is_fractured(selected):
+				# Every state change happens now; the sequence that follows is only a picture.
+				var dug: float = world.progress(selected)
+				if not world.fracture(selected): return
+				excavated[selected] = dug
 				outposts.retire_body(selected)
+				fauna.clear_body(selected)
 				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
 				spoil.retire_body(selected)
 				confirm_core = false
-				_draw_chart()
-				_sound("split")
-				_notice("Expedition complete. All worlds reclaimed." if _fractured_count() == world.body_count() else "%s fractured. Debris field recorded." % world.body_name(selected))
+				if _fractured_count() == world.body_count():
+					_begin_finale()
+				_play_breakup(selected)
 				_save()
 		"tab": _desk(argument)
 		"equip":
@@ -488,7 +609,12 @@ func _input(event: InputEvent) -> void:
 	if focus is LineEdit:
 		if key == KEY_ESCAPE: focus.release_focus()
 		return
-	if ui.screen == "library":
+	if ui.screen == "breakup":
+		# The sequence holds every key; Esc skips to its end.
+		if key == KEY_ESCAPE and is_instance_valid(breakup): breakup.skip()
+	elif ui.screen == "complete" and key == KEY_ESCAPE:
+		_command("keep_exploring","")
+	elif ui.screen == "library":
 		if key != KEY_ESCAPE: return
 		_command("library_back","")
 	elif key == KEY_F1:
@@ -501,7 +627,7 @@ func _input(event: InputEvent) -> void:
 		_command("checkpoint","")
 	elif ui.screen == "play":
 		match key:
-			KEY_ESCAPE: _title()
+			KEY_ESCAPE: _pause()
 			KEY_M: _open_chart()
 			KEY_TAB:
 				if pilot.at_station(): _home()
@@ -512,13 +638,16 @@ func _input(event: InputEvent) -> void:
 			KEY_R: turns += 1
 			KEY_E:
 				if not _station_terminal(): _reclaim()
+			KEY_Q:
+				if pilot.mode != "foot" or pilot.at_station(): return
+				if pistol_left <= 0.0: _fire_pistol()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				if pilot.mode != "foot":
 					return
 				slot = key - KEY_1
 				turns = 0
 			_: return
-	elif ui.screen in ["chart", "desk", "station", "help","industry"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
+	elif ui.screen in ["chart", "desk", "station", "help","industry","pause","settings"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
 		_command("close", "")
 	else:
 		return
@@ -535,6 +664,7 @@ func _physics_process(delta: float) -> void:
 	extractors.follow_worlds(previous)
 	outposts.network.follow_worlds(previous,world.centers,extractors._sites)
 	pilot.follow_worlds(previous)
+	fauna.follow_worlds(previous)
 
 
 func _process(delta: float) -> void:
@@ -543,14 +673,23 @@ func _process(delta: float) -> void:
 	if ui.screen != "chart" or not overview or world.layout_version < 2:
 		chart_tracks.hide()
 	strike_left = maxf(0, strike_left - delta)
+	pistol_left = maxf(0.0, pistol_left - delta)
+	var in_field: bool = started and ui.screen == "play" and pilot.active
+	fauna.set_active(in_field)
+	if in_field:
+		ui.heading(_heading())
+		suit.tick(delta, economy)
+		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and Input.is_physical_key_pressed(KEY_Q):
+			_fire_pistol()
 	if ui.screen == "title":
 		yaw += delta * 0.026
 		_update_orbit()
-	elif ui.screen == "chart":
+	elif ui.screen == "chart" or ui.screen == "complete":
 		_update_orbit()
 	if started and ui.screen != "library":
 		economy.recharge(delta)
-		play_seconds += delta
+		if not ui.screen in CLOCK_STOPPED:
+			play_seconds += delta
 		autosave_left -= delta
 		if autosave_left <= 0:
 			autosave_left = 12.0
@@ -558,6 +697,7 @@ func _process(delta: float) -> void:
 	refresh_left -= delta
 	if refresh_left <= 0:
 		refresh_left = 0.10
+		_update_music()
 		if started and ui.screen != "library":
 			_check_routes()
 			_update_shift()
@@ -565,6 +705,22 @@ func _process(delta: float) -> void:
 			_update_instruments()
 		else:
 			outposts.show_preview({})
+
+## Compass heading of the view in degrees from the world's north pole, or NAN
+## when there is no ground to take a bearing on (station, shuttle, the poles).
+func _heading() -> float:
+	if pilot.at_station() or pilot.mode == "shuttle":
+		return NAN
+	var up: Vector3 = (pilot.camera.global_position - world.center_of(pilot.body_id)).normalized()
+	var north := Vector3.UP.slide(up)
+	if north.length() < .05:
+		return NAN
+	north = north.normalized()
+	var east := north.cross(up)
+	var ahead: Vector3 = (-pilot.camera.global_basis.z).slide(up)
+	if ahead.length() < .01:
+		ahead = pilot.camera.global_basis.y.slide(up)
+	return fposmod(rad_to_deg(atan2(ahead.dot(east), ahead.dot(north))), 360.0)
 
 func _target() -> Dictionary:
 	var reach: float = economy.stat("reach")
@@ -773,7 +929,7 @@ func _primary(at_contact := false) -> void:
 			var dropped := "%d loose ore dropped" % Spoil.units(excess)
 			message = dropped if pickup.is_empty() else message + "   ·   " + dropped
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
-			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
+			message += "   ·   First core sample ready! Tab → Contracts to claim %d cr." % economy.contract_pay("first_cut")
 		if previous_level != economy.level:
 			message += "   ·   Reached level %d" % economy.level
 		if not core_seen[id] and report.get("core",false):
@@ -813,6 +969,108 @@ func _station_terminal() -> bool:
 		"build": _command("build","")
 		_: return false
 	return true
+
+## One arc pistol shot along the view. Q fires; holding Q repeats at pistol_rate.
+func _fire_pistol() -> void:
+	if ui.screen != "play" or pilot.mode != "foot" or pilot.at_station() or not pilot.active:
+		return
+	pistol_left = 1.0 / maxf(0.2, economy.stat("pistol_rate"))
+	var origin: Vector3 = pilot.camera.global_position
+	var aim: Vector3 = -pilot.camera.global_basis.z
+	var shot: Dictionary = fauna.fire(origin, aim, economy.stat("pistol_damage"), economy.stat("pistol_range"))
+	var muzzle: Vector3 = origin + pilot.camera.global_basis * Vector3(.2,-.17,-.45)
+	_tracer(muzzle, shot.position, bool(shot.hit))
+	_sound("shoot")
+	pilot.add_shake(.06)
+	if shot.hit:
+		ui.strike_feedback([])
+
+## A brief arc of light from the muzzle to whatever the shot struck.
+func _tracer(from: Vector3, to: Vector3, struck: bool) -> void:
+	var length := from.distance_to(to)
+	if length < .05 or not is_inside_tree():
+		return
+	var beam := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = .018
+	mesh.bottom_radius = .018
+	mesh.height = length
+	mesh.radial_segments = 6
+	mesh.rings = 1
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color(Console.MINT, .9)
+	glow.emission_enabled = true
+	glow.emission = Console.MINT
+	glow.emission_energy_multiplier = 3.0
+	mesh.material = glow
+	beam.mesh = mesh
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(beam)
+	var axis := (to - from) / length
+	var side := axis.cross(Vector3.UP if absf(axis.y) < .95 else Vector3.RIGHT).normalized()
+	beam.global_transform = Transform3D(Basis(side, axis, side.cross(axis)), (from + to) * .5)
+	var spark := OmniLight3D.new()
+	spark.light_color = Color("#ff9a6b") if struck else Console.MINT
+	spark.light_energy = 2.2
+	spark.omni_range = 3.5
+	add_child(spark)
+	spark.global_position = to - axis * .2
+	var fade := beam.create_tween()
+	fade.tween_property(glow, "albedo_color:a", 0.0, .09)
+	fade.parallel().tween_property(spark, "light_energy", 0.0, .12)
+	fade.tween_callback(beam.queue_free)
+	fade.tween_callback(spark.queue_free)
+
+func _pilot_hurt(amount: float) -> void:
+	if not started or ui.screen != "play" or pilot.at_station() or suit.is_down():
+		return
+	var taken := suit.hurt(amount, economy)
+	if taken <= 0.0:
+		return
+	ui.hurt_flash(clampf(taken / 20.0, .35, 1.0))
+	pilot.add_shake(clampf(taken / 40.0, .12, .45))
+	_sound("hurt")
+	if suit.is_down():
+		_knockout()
+	else:
+		ui.vitals(suit.integrity, suit.max_integrity(economy), fauna.underground_depth())
+
+## The suit failed: a recovery drone carries the pilot home, and the hold loses
+## a share of every carried ore. Credits, kits and the Skimrunner pod are kept.
+func _knockout() -> void:
+	fauna.clear_all()
+	pick_contact = null
+	_cancel_fuse()
+	var lost := 0
+	for ore in economy.cargo.keys():
+		var carried := int(economy.cargo[ore])
+		var dropped := floori(carried * KNOCKOUT_LOSS)
+		lost += dropped
+		if carried - dropped > 0:
+			economy.cargo[ore] = carried - dropped
+		else:
+			economy.cargo.erase(ore)
+	pilot.dock_station()
+	_cut_in(1.2)
+	_home()
+	suit.repair(economy)
+	_sound("deny")
+	_notice("Suit failure. Recovery drone returned you to the station. " + ("Lost %d ore." % lost if lost > 0 else "Your cargo came through intact."))
+	_save()
+
+func _creature_killed(kind: String, bounty: int) -> void:
+	var previous_level: int = economy.level
+	economy.credits += bounty
+	economy.lifetime_credits += bounty
+	economy.gain_xp(bounty * 2)
+	var line := "+%d cr · %s repelled" % [bounty, str(Fauna.KINDS[kind].name) if Fauna.KINDS.has(kind) else "Creature"]
+	if previous_level != economy.level:
+		line += "   ·   Reached level %d" % economy.level
+	_notice(line)
+	_sound("goal" if previous_level != economy.level else "sell")
+	_update_instruments()
 
 func _interact() -> void:
 	if ui.screen != "play" or pilot.mode == "shuttle" or _station_terminal():
@@ -865,7 +1123,7 @@ func _update_instruments() -> void:
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   B for construction kits"
 	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
-		cue = "Mine 8 ore, then claim First sample in Contracts"
+		cue = "Mine 8 ore, then claim First core sample in Contracts"
 	if pilot.at_station():
 		var hit: Dictionary = pilot.target_hit(5.0)
 		if not hit.is_empty():
@@ -884,6 +1142,9 @@ func _update_instruments() -> void:
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
 	ui.metrics(loc, tool, stock, cue)
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
+	var depth: float = fauna.underground_depth()
+	ui.vitals(suit.integrity, suit.max_integrity(economy), depth)
+	pilot.set_cave_dust(depth > 0.0)
 	_update_aim(plan)
 	outposts.show_preview(plan)
 
@@ -925,6 +1186,11 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		else:
 			ui.aim("none")
 		return
+	if pilot.mode == "foot":
+		var prey = fauna.aimed_creature(pilot.camera.global_position, -pilot.camera.global_basis.z, economy.stat("pistol_range"))
+		if prey != null:
+			ui.aim("creature", str(fauna.KINDS[prey.kind].name))
+			return
 	if pilot.mode == "foot" and spoil.has_piles():
 		var near: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,1 | Spoil.LAYER)
 		if not near.is_empty() and spoil.amount(near.collider) > 0:
@@ -1057,6 +1323,8 @@ func _soft_dot() -> GradientTexture2D:
 
 func _mode_changed(value: String) -> void:
 	economy.vehicle_access = value == "hovercraft"
+	if value == "shuttle":
+		fauna.clear_all()
 	if value == "hovercraft":
 		slot = 0
 		latched = false
@@ -1094,13 +1362,106 @@ func _fractured_count() -> int:
 			count += 1
 	return count
 
+## The last world has given way: the campaign's ending starts here. Later
+## systems (music) hook in at this one place.
+func _begin_finale() -> void:
+	finale_pending = true
+	score.set_context("finale")
+
+## The soundtrack follows the screen and where the pilot is. Overlays (pause,
+## settings, handbook, library) keep whatever was playing.
+func _update_music() -> void:
+	score.set_world(pilot.body_id)
+	score.set_threat(fauna.threat() if ui.screen == "play" else 0.0)
+	score.set_context(_music_place())
+
+func _music_place() -> String:
+	if not started:
+		return "title"
+	match ui.screen:
+		"complete": return "finale"
+		"breakup": return "finale" if finale_pending else "flight"
+		"station": return "station"
+		# Desk and industry menus opened in the field keep the field music.
+		"desk", "industry": return "station" if pilot.at_station() else ""
+		"chart": return "station" if pilot.at_station() else "flight"
+		"play":
+			if pilot.at_station(): return "station"
+			if pilot.mode == "shuttle": return "flight"
+			# Hysteresis keeps the score from flapping at a cave mouth.
+			var depth: float = fauna.underground_depth()
+			if deep_music and depth < DEEP_MUSIC_LEAVE:
+				deep_music = false
+			elif not deep_music and depth > DEEP_MUSIC_ENTER:
+				deep_music = true
+			return "deep" if deep_music else "surface"
+	return ""
+
+func _play_breakup(id: int) -> void:
+	_stop_breakup()
+	pilot.set_active(false)
+	ui.breakup(world.body_name(id), finale_pending)
+	orbit.make_current()
+	var sequence := Breakup.new()
+	sequence.name = "CoreBreakup"
+	breakup = sequence
+	add_child(sequence)
+	sequence.finished.connect(_breakup_done.bind(sequence, id))
+	sequence.play(world, id, orbit)
+
+## End a running sequence without its follow-up page (leaving the chart, loading).
+func _stop_breakup() -> void:
+	var running := breakup
+	breakup = null
+	if is_instance_valid(running):
+		running.skip()
+
+func _breakup_done(sequence: Node3D, id: int) -> void:
+	if sequence != breakup:
+		return
+	breakup = null
+	if ui.screen != "breakup":
+		return
+	if finale_pending:
+		_show_expedition_complete()
+	else:
+		_draw_chart()
+		_notice("%s fractured. Debris field recorded." % world.body_name(id))
+
+## The once-per-expedition summary after the last breakup.
+func _show_expedition_complete() -> void:
+	finale_pending = false
+	finale_seen = true
+	_show_record("station" if pilot.at_station() else "play")
+	_sound("goal")
+	_save()
+
+func _show_record(origin: String) -> void:
+	record_origin = origin
+	pilot.set_active(false)
+	orbit.make_current()
+	ui.expedition_complete(_expedition_stats())
+	_update_orbit()
+
+func _expedition_stats() -> Dictionary:
+	var total := 0.0
+	for i in world.body_count():
+		total += excavated[i] if excavated[i] >= 0.0 else float(world.progress(i))
+	return {"name": library.display_name(expedition_id) if not expedition_id.is_empty() else "",
+		"play_seconds": play_seconds, "worlds": _fractured_count(), "world_total": world.body_count(),
+		"terrain_removed": total / maxf(1.0, float(world.body_count())) * 100.0,
+		"credits_earned": int(economy.lifetime_credits), "credits": int(economy.credits),
+		"research": int(economy.research_count()), "creatures": int(fauna.kills), "level": int(economy.level)}
+
 func snapshot() -> Dictionary:
 	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
-		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot]}
+		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot],
+		"suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
 
 func _load_state(data: Dictionary) -> void:
 	pick_contact = null
+	_stop_breakup()
 	_cancel_fuse()
 	world.restore(data.world)
 	if int(data.get("version",1)) == 1:
@@ -1119,6 +1480,12 @@ func _load_state(data: Dictionary) -> void:
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	economy.vehicle_access = pilot.mode == "hovercraft"
+	fauna.clear_all()
+	var killed: Variant = data.get("fauna_kills", 0)
+	fauna.kills = maxi(0, int(killed)) if (killed is int or killed is float) else 0
+	var worn: Variant = data.get("suit", {})
+	suit.restore(worn if worn is Dictionary else {})
+	suit.tick(0.0, economy)
 	_remember_routes()
 	shift = FirstShift.new()
 	if data.has("shift"):
@@ -1130,6 +1497,14 @@ func _load_state(data: Dictionary) -> void:
 	for i in mini(world.body_count(),cores.size()):
 		core_seen[i] = bool(cores[i])
 	survey_on = bool(data.get("survey",true))
+	finale_seen = data.get("finale_seen",false) == true
+	finale_pending = false
+	excavated.fill(-1.0)
+	var dug: Variant = data.get("excavated",[])
+	if dug is Array:
+		for i in mini(excavated.size(),dug.size()):
+			var share: Variant = dug[i]
+			if share is float or share is int: excavated[i] = clampf(float(share),0.0,1.0)
 	if data.has("slot_kind"):
 		slot = maxi(0,SLOTS.find(data.slot_kind))
 	else:
@@ -1160,9 +1535,11 @@ func _conveyor_trial() -> void:
 	_notice("Follow a rock from the bore to the stockpile. Right-click the stockpile to collect it.")
 
 func _new_expedition() -> void:
+	_stop_breakup()
 	var previous := snapshot()
 	spoil.restore(world,[])
 	var veteran: bool = shift.status == "complete" or shift.hidden
+	fauna.clear_all()
 	if not fresh_system:
 		var next_seed := randi_range(1,2000000000)
 		world.regenerate(next_seed if next_seed != world.expedition_seed else next_seed + 1)
@@ -1176,10 +1553,16 @@ func _new_expedition() -> void:
 	extractors.setup(world,economy)
 	economy.set_world_count(world.body_count())
 	ui.eco = economy
+	fauna.kills = 0
+	suit.restore({})
+	suit.tick(0.0, economy)
 	pilot.set_stats(economy)
 	pilot.configure(world)
 	pilot.dock_station()
 	core_seen.fill(false)
+	excavated.fill(-1.0)
+	finale_seen = false
+	finale_pending = false
 	slot = 0
 	survey_on = true
 	turns = 0

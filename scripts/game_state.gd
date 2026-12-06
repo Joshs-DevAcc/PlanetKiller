@@ -98,12 +98,18 @@ func apply_settings() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		cam.fov = settings["fov"]
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not solar_owns_window(get_tree().current_scene):
 		var full: bool = settings["fullscreen"]
 		var mode := DisplayServer.window_get_mode()
 		var is_full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 		if full != is_full:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## Solar Frontier keeps its own settings file; while its scene runs, the legacy
+## settings must not fight it over the window mode.
+static func solar_owns_window(scene: Node) -> bool:
+	return scene != null and scene.scene_file_path.begins_with("res://solar/")
 
 
 # --- Upgrades -------------------------------------------------------------------

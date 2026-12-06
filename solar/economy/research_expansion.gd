@@ -51,6 +51,14 @@ const RESEARCH := {
 	"stable_flux": {"name": "Stabilized flux", "branch": "Weapons and Destruction", "level": 3, "cost": 260, "requires": ["charge"], "desc": "+0.4 m flux charge radius.", "bonus": {"blast_radius": 0.4}},
 	"tamping_rods": {"name": "Tamping rods", "branch": "Weapons and Destruction", "level": 5, "cost": 640, "requires": ["shaped_charge"], "desc": "Drive blasts 0.4 m farther into rock.", "bonus": {"blast_depth": 0.4}},
 	"fuse_sequencer": {"name": "Delay-fuse sequencer", "branch": "Weapons and Destruction", "level": 16, "cost": 4600, "requires": ["resonant_blasting"], "desc": "Drive blasts another 0.8 m into rock.", "bonus": {"blast_depth": 0.8}},
+	# The arc pistol and suit, for the fauna in deep caves. "capacitor_bank" was
+	# already a bore upgrade, so the pistol's capacitor node is "arc_capacitor".
+	"arc_pistol_tuning": {"name": "Arc pistol tuning", "branch": "Weapons and Destruction", "level": 2, "cost": 120, "desc": "Arc pistol shots deal 8 more damage.", "bonus": {"pistol_damage": 8.0}},
+	"suit_plating": {"name": "Suit plating", "branch": "Weapons and Destruction", "level": 3, "cost": 200, "desc": "+40 suit integrity.", "bonus": {"suit_integrity": 40.0}},
+	"arc_capacitor": {"name": "Arc capacitor bank", "branch": "Weapons and Destruction", "level": 5, "cost": 520, "requires": ["arc_pistol_tuning"], "desc": "The arc pistol fires 1.5 more shots per second.", "bonus": {"pistol_rate": 1.5}},
+	"medical_weave": {"name": "Medical weave", "branch": "Weapons and Destruction", "level": 6, "cost": 700, "requires": ["suit_plating"], "desc": "The suit repairs 6 more integrity per second and starts 2 s sooner after a hit.", "bonus": {"suit_regen": 6.0, "suit_regen_delay": -2.0}},
+	"ceramic_carapace": {"name": "Ceramic carapace", "branch": "Weapons and Destruction", "level": 9, "cost": 1600, "requires": ["medical_weave"], "desc": "+80 suit integrity, and the suit shrugs off a quarter of every hit.", "bonus": {"suit_integrity": 80.0, "suit_armor": 0.25}},
+	"arc_lance": {"name": "Arc lance", "branch": "Weapons and Destruction", "level": 11, "cost": 2400, "requires": ["arc_capacitor"], "desc": "Arc pistol shots deal 26 more damage and reach 10 m farther.", "bonus": {"pistol_damage": 26.0, "pistol_range": 10.0}},
 
 	# Cargo and Inventory.
 	"load_harness": {"name": "Load-bearing harness", "branch": "Cargo and Inventory", "level": 3, "cost": 210, "requires": ["pannier"], "desc": "+40 cargo units.", "bonus": {"cargo_capacity": 40.0}},

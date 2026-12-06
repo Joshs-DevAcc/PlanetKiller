@@ -4,7 +4,7 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated December 4, 2026.
+roadmap. Last updated December 6, 2026.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
@@ -86,6 +86,44 @@ It never grants credits or XP. The state saves under "shift"; saves from before 
 guide load with it hidden. Code: solar/guide/first_shift.gd, checks in
 solar/guide/shift_checks.gd.
 
+PAUSE AND SETTINGS. Escape in play opens a pause page (Resume, Settings, Save point, Expeditions, Main
+menu); the expedition clock stops on pause, settings, the breakup and the summary.
+Settings (title or pause) has Video, Audio and Controls tabs: mouse sensitivity,
+invert Y, field of view, fullscreen, vsync, render scale, shadows, ambient occlusion,
+glow, the per-category sound gains and Music. They save to user://solar-settings.cfg
+(solar/ui/settings.gd) and win over the legacy quarry settings at boot.
+
+CAVES, SUIT AND ARC PISTOL. Cave fauna (solar/fauna/) lives only underground on
+intact planets: burrow mites, shale lurkers (rear up, then lunge) and, deeper or from
+the fourth world out, ember wisps that spit from range. They spawn 5-10 m from a pilot
+on foot under 3 m or more of rock (up to 4-7 at once by depth), slide along the
+terrain without pathfinding and bite only with a clear line (walls and doors block
+them). Under open sky they stop attacking and leave within 2 s; mounting the
+Skimrunner or shuttle sends them away at once. Q fires the arc pistol anywhere on foot
+(hold to keep firing); rock blocks shots and the reticle rings a creature in range and
+names it. Kills pay a bounty in credits and twice that in XP. The suit (solar/fauna/
+suit.gd) has integrity that repairs after a delay; at zero a recovery drone docks the
+pilot and 35% of each carried ore is lost (never credits or the vehicle pod). Six
+Weapons-and-Destruction research nodes cover defense: arc_pistol_tuning, suit_plating,
+arc_capacitor (Arc capacitor bank), medical_weave, ceramic_carapace and arc_lance.
+
+FINALE. Each confirmed core breakup plays a short cinematic (solar/world/breakup.gd:
+seams, core flare, burst into a debris field; Escape skips). The last one switches to
+the finale music and opens an Expedition complete summary (time played, worlds
+fractured, terrain removed, credits earned, research, creatures, level). After that the
+star chart offers Expedition record to see the summary again.
+
+MUSIC. solar/audio/score.gd synthesises a looping stem per context (title, station,
+surface, deep, flight, finale) in each world's own key on a worker thread and
+cross-fades them; a heartbeat stem rises with creature threat. Deep caves start past
+3.5 m of rock and end above 2 m. Field menus keep the field music; Settings · Audio ·
+Music sets the level.
+
+SAVES. Optional keys added in the finishing pass load with defaults when missing:
+"suit", "fauna_kills", "finale_seen", "excavated", economy "lifetime_credits" and the
+bore entries' "route". Checks: solar/fauna/fauna_checks.gd, solar/ui/settings_checks.gd,
+solar/world/breakup_checks.gd and solar/audio/score_checks.gd.
+
 solar/station owns the deck, collision and terminals. solar/pilot owns locomotion
 and docking. The jetpack thrusts along the camera aim. X brakes and, once researched,
 holds position. The hovercraft keeps a stable frame when crossing the core and
@@ -101,12 +139,12 @@ progression values. See docs/FIELD_GUIDE.md for examples and the stat formulas.
 solar/saves manages expeditions. The legacy quarry retains its own save system.
 solar/ui/skill_map.gd lays out the connected research graph from catalog prerequisites.
 solar/ui/hud_fx.gd draws the field reticle (rock / ore with price / terminal / build
-spot), floating pickups and the jet fuel arc; frontier.gd tells it what is under the
+spot / creature target ring), the hurt vignette, floating pickups and the jet fuel arc; frontier.gd tells it what is under the
 aim. solar/pilot/rig.gd animates the tool swing and vehicle lean; pilot.gd adds camera
 bob, landing dip and shake. ART_DIRECTION.md "Feel and feedback" lists the rules.
 solar/console.gd handles menus and inspectors. solar/frontier.gd integrates the
 campaign, survey, building and save recovery. The atlas needs all nine worlds and
-a prism. Confirming every exposed-core breakup completes the campaign. The original
+a prism. Confirming every exposed-core breakup completes the campaign (see FINALE). The original
 quarry and its own saves remain accessible from the title. See GAMEPLAY_ROADMAP.md
 for the next playtest questions. The root smoke suite exercises both games.
 
@@ -135,7 +173,7 @@ Core pillars the creator (Joshua) asked for:
 
 2. TECH STACK AND HOW TO RUN
 ----------------------------
-- Engine: Godot 4.3 (standard build, not .NET). Language: plain GDScript. No plugins or
+- Engine: Godot 4.4 (standard build, not .NET). Language: plain GDScript. No plugins or
   engine modules, so it opens in a stock Godot install.
 - Repo: https://github.com/Joshs-DevAcc/PlanetKiller (work happens on a branch with an open
   pull request; the creator plays it on Windows).
@@ -426,7 +464,8 @@ Physics layers: 1 = terrain and solid build pieces, 8 = monster hitboxes (layer 
 - Act I ideas from docs/GAMEPLAY_ROADMAP.md not built yet: distinct pick responses for
   hollow rock. (Seam splitter and contracts are done.)
 - The spherical planet has a protected core. A core-break sequence and win screen are future work.
-- No music yet (sound effects only). No 3D positional audio for monsters yet.
+- Solar Frontier has procedural music (solar/audio/score.gd). No 3D positional audio
+  for creatures yet. Chitin drops and a stun field for the pistol are future work.
 - No day/night cycle, weather, or water/lava fluids.
 - Physics: dug terrain does not collapse; felled trees don't leave physical logs; build
   pieces don't need support.
@@ -452,11 +491,11 @@ Physics layers: 1 = terrain and solid build pieces, 8 = monster hitboxes (layer 
 9. HOW TO ASK FOR HELP WITH THIS BRIEF
 -------------------------------------
 Good prompts to give another AI along with this file:
-- "Design the drill tank vehicle for this Godot 4.3 GDScript game: controls, upgrades
+- "Design the drill tank vehicle for this Godot 4.4 GDScript game: controls, upgrades
   (with numbers in the same style as scripts/data/upgrades.gd), and the scripts to add."
 - "Propose a balanced price/value table for all upgrades so the game takes about 3 hours
   to reach the core."
 - "Plan the automation tier: what robots, machines and recipes to add, and how they
   connect to the existing storage and crafting system."
-When asking for code, mention: Godot 4.3, GDScript with static typing, no plugins,
+When asking for code, mention: Godot 4.4, GDScript with static typing, no plugins,
 everything built from code, data in scripts/data/*.gd, and the Game autoload API above.

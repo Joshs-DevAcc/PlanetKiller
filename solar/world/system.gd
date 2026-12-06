@@ -290,6 +290,9 @@ func restore(data: Dictionary) -> void:
 			bodies[i].reset_volume()
 
 
+var environment: Environment
+var sun: DirectionalLight3D
+
 func _environment() -> void:
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
@@ -303,10 +306,12 @@ func _environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#aabed8")
-	env.ambient_light_energy = 0.40
+	env.ambient_light_energy = 0.36
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_white = 3.9
+	# AgX keeps bright ore and lamps from clipping while the rock beds hold contrast.
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_white = 4.0
+	env.tonemap_exposure = 1.1
 	# Emissive lamps, ore glints and exhaust bloom softly; contact shadows ground the cuts.
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
@@ -315,8 +320,8 @@ func _environment() -> void:
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 0.85
-	env.ssao_intensity = 1.5
+	env.ssao_radius = 1.0
+	env.ssao_intensity = 1.8
 	env.ssao_light_affect = 0.20
 	# A short bounce picks up warm ledges around cave mouths and equipment.
 	var renderer := str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method"))
@@ -328,15 +333,17 @@ func _environment() -> void:
 		env.ssil_intensity = 0.60
 		env.ssil_normal_rejection = 0.88
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.2
 	env_node.environment = env
+	environment = env
 	add_child(env_node)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.light_color = Color("#ffdfb5")
-	sun.light_energy = 1.52
+	# A slightly firmer sun with softer shadow edges rakes across the bedding.
+	sun.light_energy = 1.62
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.18
+	sun.shadow_blur = 1.5
 	sun.shadow_bias = .035
 	sun.shadow_normal_bias = .65
 	sun.directional_shadow_split_1 = .065

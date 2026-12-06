@@ -8,7 +8,8 @@ const AMBER := Ink.COPPER
 const TEXT := Ink.PAPER
 const INK := Ink.INK
 
-## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper) or "vehicle".
+## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper),
+## "vehicle" or "creature" (a cave creature in arc pistol range).
 var aim := "none"
 var aim_label := ""
 var fuel := 1.0
@@ -18,6 +19,10 @@ var _pulse := 0.0
 var _aim_blend := 0.0
 var _fuel_alpha := 0.0
 var _pickups: Array[Dictionary] = []
+var _hurt := 0.0
+const HURT := Color("#ff4a3a")
+## Target ring for a creature under the reticle: copper running to red.
+const PREY := Color("#ff6a3d")
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -28,6 +33,10 @@ func _ready() -> void:
 ## A short kick of the reticle when a strike lands.
 func pulse(strength := 1.0) -> void:
 	_pulse = maxf(_pulse, strength)
+
+## A red vignette at the screen edges when the suit takes a hit.
+func hurt(strength := 1.0) -> void:
+	_hurt = clampf(maxf(_hurt, strength), 0.0, 1.0)
 
 ## Rising "+3 Iron" labels that drift up from the reticle and fade.
 func pickup(text: String, color: Color) -> void:
@@ -42,6 +51,7 @@ func pickup(text: String, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	_pulse = maxf(0.0, _pulse - delta*5.5)
+	_hurt = maxf(0.0, _hurt - delta*2.2)
 	_aim_blend = lerpf(_aim_blend, 0.0 if aim == "none" else 1.0, 1.0-exp(-delta*14.0))
 	_fuel_alpha = lerpf(_fuel_alpha, 1.0 if show_fuel and fuel < .995 else 0.0, 1.0-exp(-delta*6.0))
 	for p in _pickups:
@@ -54,10 +64,13 @@ func _aim_color() -> Color:
 		"ore": return AMBER
 		"rock", "vehicle": return TEXT
 		"build", "use": return MINT
+		"creature": return PREY
 	return Color(TEXT, .45)
 
 func _draw() -> void:
 	var c := size*0.5
+	if _hurt > .01:
+		_vignette(_hurt)
 	var color := _aim_color()
 	# Four ticks open up when something is in reach and spring out on each hit.
 	var gap := lerpf(3.0, 7.0, _aim_blend) + _pulse*7.0
@@ -73,6 +86,10 @@ func _draw() -> void:
 		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
 			var elbow := c + Vector2(corner)*r
 			draw_polyline(PackedVector2Array([elbow-Vector2(corner.x*4,0),elbow,elbow-Vector2(0,corner.y*4)]), Color(color,.86*_aim_blend),1.5,true)
+	if aim == "creature" and _aim_blend > .05:
+		var ring := gap+length+6.0
+		draw_arc(c, ring, 0.0, TAU, 40, Color(INK, .5*_aim_blend), 4.0, true)
+		draw_arc(c, ring, 0.0, TAU, 40, Color(color, .9*_aim_blend), 2.0, true)
 	if not aim_label.is_empty() and _aim_blend > .05 and font:
 		_text(aim_label, c + Vector2(0, 38), 15, Color(color, _aim_blend))
 	# Jet fuel: a thin arc left of the reticle, only while it is being used or refilling.
@@ -93,6 +110,18 @@ func _draw() -> void:
 		var rise := 70.0*ease(t, .4)
 		var pop := 1.0 + .25*maxf(0.0, 1.0 - p.age*8.0)
 		_text(p.text, c + Vector2(0, -40.0 - rise - p.y), int(19*pop), Color(p.color, alpha))
+
+func _vignette(strength: float) -> void:
+	# Four bands that fade from red at each edge to clear toward the middle.
+	var band := minf(size.x, size.y) * .16
+	var edge := Color(HURT, .55*strength)
+	var clear := Color(HURT, 0.0)
+	var w := size.x
+	var h := size.y
+	draw_polygon(PackedVector2Array([Vector2(0,0), Vector2(w,0), Vector2(w-band,band), Vector2(band,band)]), PackedColorArray([edge,edge,clear,clear]))
+	draw_polygon(PackedVector2Array([Vector2(0,h), Vector2(band,h-band), Vector2(w-band,h-band), Vector2(w,h)]), PackedColorArray([edge,clear,clear,edge]))
+	draw_polygon(PackedVector2Array([Vector2(0,0), Vector2(band,band), Vector2(band,h-band), Vector2(0,h)]), PackedColorArray([edge,clear,clear,edge]))
+	draw_polygon(PackedVector2Array([Vector2(w,0), Vector2(w,h), Vector2(w-band,h-band), Vector2(w-band,band)]), PackedColorArray([edge,edge,clear,clear]))
 
 func _text(line: String, at: Vector2, pt: int, color: Color) -> void:
 	var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x

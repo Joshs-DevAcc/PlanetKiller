@@ -36,6 +36,8 @@ const BASE_STATS := {
 	"hover_radius": 1.05, "hover_reach": 4.4, "hover_cycle": 0.82, "ship_speed": 48.0, "blast_radius": 4.8, "sale_bonus": 0.0,
 	"bore_interval": 3.6, "bore_capacity": 16.0, "bore_width": 8.0,
 	"xp_bonus": 0.0, "stock_discount": 0.0, "contract_bonus": 0.0, "rare_recovery": 0.0, "rare_sale": 0.0,
+	"suit_integrity": 100.0, "suit_regen": 6.0, "suit_regen_delay": 5.0, "suit_armor": 0.0,
+	"pistol_damage": 14.0, "pistol_rate": 3.0, "pistol_range": 22.0,
 }
 
 const TOOL_ORDER := ["pick", "alloy_pick", "auger_drill", "bore_drill", "prism_drill", "industrial_drill", "laser_drill", "plasma_drill", "resonance_drill"]

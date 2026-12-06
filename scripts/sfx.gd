@@ -15,6 +15,7 @@ const ROUTES := {
 	"drill": "Machinery", "auger": "Machinery", "engine": "Vehicles", "jet": "Vehicles",
 	"laser": "Machinery", "plasma": "Machinery", "resonance": "Machinery",
 	"hit": "Tools", "dig": "Tools", "swing": "Tools", "shoot": "Tools", "split": "Tools",
+	"breakup": "World",
 	"sell": "Interface", "buy": "Interface", "goal": "Interface", "craft": "Interface",
 	"deny": "Interface", "ping": "Interface"
 }
@@ -30,6 +31,7 @@ var _players: Array[AudioStreamPlayer] = []
 var _loops := {}
 var _next := 0
 var _rng := RandomNumberGenerator.new()
+var _fades := {}
 
 
 func _ready() -> void:
@@ -114,7 +116,7 @@ func _apply_level(index: int, v: float) -> void:
 ## One-shot and continuous versions have separate envelopes. A finite strike
 ## cannot leave a looping stream running after the button is released.
 func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
-	if not _streams.has(sound):
+	if not _streams.has(sound) and not _build_lazy(sound):
 		return
 	var category: String = ROUTES.get(sound, "World")
 	var voices := 0
@@ -126,14 +128,52 @@ func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 		return
 	var p := _players[_next]
 	_next = (_next + 1) % VOICES
+	_cancel_fade(p)
 	p.bus = category
 	p.stream = _one_shots.get(sound, _streams[sound])
 	p.volume_db = volume_db + float(TRIM_DB.get(sound, -2.0))
 	p.pitch_scale = pitch * _rng.randf_range(.96, 1.04)
 	p.play()
 
-func play_loop(sound: String, volume_db := -6.0) -> void:
+## Build a lazy sound ahead of time (at a quiet moment, never at boot), so its
+## first play does not stall a frame.
+func prewarm(sound: String) -> void:
 	if not _streams.has(sound):
+		_build_lazy(sound)
+
+## Fade out every one-shot voice playing this sound.
+func stop(sound: String, fade := 0.3) -> void:
+	if not _streams.has(sound):
+		return
+	var clip: AudioStream = _one_shots.get(sound, _streams[sound])
+	for voice in _players:
+		if not voice.playing or voice.stream != clip:
+			continue
+		_cancel_fade(voice)
+		var tween := voice.create_tween()
+		tween.tween_property(voice, "volume_db", -60.0, fade)
+		tween.tween_callback(voice.stop)
+		_fades[voice] = tween
+
+func _cancel_fade(voice: AudioStreamPlayer) -> void:
+	if _fades.has(voice):
+		var tween: Tween = _fades[voice]
+		if tween.is_valid():
+			tween.kill()
+		_fades.erase(voice)
+
+## Long, rarely heard sounds are synthesized on first use so boot stays quick.
+func _build_lazy(sound: String) -> bool:
+	match sound:
+		"breakup":
+			var noise := RandomNumberGenerator.new()
+			noise.seed = 11
+			_streams[sound] = _breakup(6.0, 3.0, noise)
+			return true
+	return false
+
+func play_loop(sound: String, volume_db := -6.0) -> void:
+	if not _streams.has(sound) and not _build_lazy(sound):
 		return
 	if not _loops.has(sound):
 		var p := AudioStreamPlayer.new()
@@ -282,6 +322,33 @@ func _zap(length: float) -> AudioStreamWAV:
 		var t := float(i) / n
 		phase += lerpf(1400.0, 200.0, t) / RATE
 		out[i] = (signf(sin(phase * TAU)) * 0.25 + _rng.randf_range(-1, 1) * 0.1) * (1.0 - t)
+	return _wav(out)
+
+
+## A world's core giving way: a deep rumble that swells for `crack` seconds,
+## a sharp split, then a long falling boom.
+func _breakup(length: float, crack: float, noise: RandomNumberGenerator) -> AudioStreamWAV:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var deep := 0.0
+	var bright := 0.0
+	var grain := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var rise := minf(t / crack, 1.0)
+		deep += (noise.randf_range(-1, 1) - deep) * 0.018
+		bright += (noise.randf_range(-1, 1) - bright) * 0.4
+		if t < crack and noise.randf() < 0.0006 + rise * 0.004:
+			grain = noise.randf_range(0.4, 1.0)
+		grain *= 0.994
+		var swell := rise * rise if t < crack else exp(-(t - crack) * 0.9)
+		var tremor := sin(t * TAU * (34.0 + rise * 26.0)) * 0.3
+		var sample := (deep * 5.0 + tremor) * swell * 0.6 + bright * grain * 0.3 * rise * float(t < crack)
+		var after := t - crack
+		if after >= 0.0:
+			sample += bright * exp(-after * 8.0) * 0.9 + sin(after * TAU * (58.0 - after * 9.0)) * exp(-after * 1.4) * 0.75
+		out[i] = sample * minf(1.0, (length - t) / 0.4)
 	return _wav(out)
 
 

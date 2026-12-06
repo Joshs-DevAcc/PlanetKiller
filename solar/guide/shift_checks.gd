@@ -22,7 +22,8 @@ static func _ledger(check: Callable) -> void:
 	shift.observe(eco, false, "foot", 0)
 	eco.collect({"stone": 5}, 0)
 	var line: String = shift.guide(eco, "surface", 0.0).text
-	check.call(shift.current(eco) == 1 and "5 / 8" in line, "the mining step counts live ore (%s)" % line)
+	check.call(shift.current(eco) == 1 and "5\u00a0/\u00a08\u00a0ore" in line, "the mining step counts live ore (%s)" % line)
+	check.call(line.split("\n").has("5\u00a0/\u00a08\u00a0ore"), "the ore counter sits on its own unbreakable line")
 	eco.collect({"stone": 4, "iron": 1}, 0)
 	shift.observe(eco, false, "foot", 0)
 	check.call(shift.current(eco) == 2, "eight units of ore finish the mining step")
@@ -39,6 +40,13 @@ static func _ledger(check: Callable) -> void:
 	veteran.adopt_existing_save()
 	check.call(veteran.hidden and veteran.status == "active", "saves from before the guide keep it out of the way")
 	var copy := FirstShift.new()
+	var rover := Progress.new()
+	rover.credits = 5000
+	rover.level = 5
+	rover.perform("market", "buy_hovercraft")
+	var early: String = shift.next_goal(rover, 0.2)
+	var later: String = shift.next_goal(rover, 0.62)
+	check.call("20.0% cleared" in early and not ("excavate 50%" in later) and "Rime is open" in later, "after half of Vesper is dug the next goal points to Rime instead of more digging (%s)" % later)
 	copy.restore(shift.serialize())
 	check.call(copy.serialize() == shift.serialize() and copy.current(eco) == 3, "the guide state round-trips")
 	copy.restore("garbage")

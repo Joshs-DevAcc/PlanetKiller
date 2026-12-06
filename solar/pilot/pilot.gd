@@ -9,7 +9,7 @@ signal mode_changed(mode_name: String)
 const Rig := preload("res://solar/pilot/rig.gd")
 const Sound := preload("res://solar/pilot/sound.gd")
 const START_UP := Vector3(0.0, 0.92, 0.38)
-const LOOK_SPEED := 0.00225
+const LOOK_SPEED := 0.00225  # radians per pixel at sensitivity 1
 const BOOTS := 0.87
 const STAND_SPEED := 5.4
 
@@ -18,6 +18,9 @@ var mode := "foot"
 var body_id := 0
 var fuel := 100.0
 var active := false
+var look_speed := LOOK_SPEED
+var invert_y := false
+var base_fov := 76.0
 
 var _system: Node3D
 var _economy: Object
@@ -140,6 +143,11 @@ func _stat(key: String, fallback: float) -> float:
 	if _economy:
 		return float(_economy.call("stat", key))
 	return fallback
+
+func configure_view(sensitivity: float, invert: bool, fov: float) -> void:
+	look_speed = LOOK_SPEED * sensitivity
+	invert_y = invert
+	base_fov = fov
 
 func set_active(value: bool) -> void:
 	active = value
@@ -358,7 +366,7 @@ func launch_shuttle() -> bool:
 	basis = _heading(up,-basis.z)
 	_pitch = -.12
 	_change_mode("shuttle")
-	notice.emit("Shuttle airborne. Open the atlas to plot an approach.")
+	notice.emit("Shuttle airborne. Press M to plot an approach on the star chart.")
 	return true
 
 func engage_hovercraft() -> bool:
@@ -399,7 +407,7 @@ func _toggle_flight() -> void:
 			notice.emit("Docked at the station.")
 		return
 	if altitude() > float(_system.call("radius_of",body_id))*.9 + 14.0:
-		notice.emit("Approach a planet or plot a route in the atlas to land.")
+		notice.emit("Approach a planet or press M to plot a route on the star chart.")
 		return
 	var label: String = _system.call("body_name", body_id)
 	if land_at(body_id):
@@ -525,15 +533,16 @@ func _axes() -> Vector2:
 func _apply_mouse() -> void:
 	var motion := _look_pending
 	_look_pending = Vector2.ZERO
+	if invert_y: motion.y = -motion.y
 	_turn = lerpf(_turn, clampf(motion.x*.02,-1.0,1.0), .35)
 	if mode == "hovercraft":
-		_pitch = wrapf(_pitch-motion.y*LOOK_SPEED,-PI,PI)
-		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)).orthonormalized()
+		_pitch = wrapf(_pitch-motion.y*look_speed,-PI,PI)
+		basis = (basis*Basis(Vector3.UP,-motion.x*look_speed)).orthonormalized()
 	elif mode == "shuttle":
-		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)*Basis(Vector3.RIGHT,-motion.y*LOOK_SPEED)).orthonormalized()
+		basis = (basis*Basis(Vector3.UP,-motion.x*look_speed)*Basis(Vector3.RIGHT,-motion.y*look_speed)).orthonormalized()
 	else:
-		_pitch = clampf(_pitch-motion.y*LOOK_SPEED,-1.53,1.53)
-		basis = (basis*Basis(Vector3.UP,-motion.x*LOOK_SPEED)).orthonormalized()
+		_pitch = clampf(_pitch-motion.y*look_speed,-1.53,1.53)
+		basis = (basis*Basis(Vector3.UP,-motion.x*look_speed)).orthonormalized()
 	if mode != "shuttle":
 		camera.rotation.x = _pitch
 
@@ -783,7 +792,7 @@ func _update_camera(delta: float) -> void:
 	var t := Time.get_ticks_msec()*.001
 	camera.h_offset = shake*.09*sin(t*47.0)*cos(t*13.0)
 	camera.v_offset = shake*.09*sin(t*53.0+1.3)
-	var target_fov := 76.0
+	var target_fov := base_fov
 	if mode == "shuttle":
 		target_fov += minf(velocity.length()*.16,12.0)
 	elif mode == "foot":
@@ -845,6 +854,10 @@ func play_strike(heavy := false) -> void:
 	_rig.swing(heavy)
 	strike_feedback(heavy)
 
+## Drifting dust motes around the camera while the pilot is under rock.
+func set_cave_dust(underground: bool) -> void:
+	_rig.set_dust(underground and mode == "foot" and not _on_station)
+
 func show_charge(selected: bool, available: bool) -> void:
 	_rig.held_charge.visible = mode == "foot" and not _on_station and selected and available
 	_rig.tool.visible = mode == "foot" and not _on_station and not selected
@@ -862,7 +875,7 @@ func strike_feedback(heavy := false) -> void:
 func serialize() -> Dictionary:
 	var p := global_position
 	var q := basis.get_rotation_quaternion()
-	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id,"station":_on_station}
+	return {"position":[p.x,p.y,p.z],"rotation":[q.x,q.y,q.z,q.w],"velocity":[velocity.x,velocity.y,velocity.z],"pitch":_pitch,"fuel":fuel,"mode":mode,"body":body_id,"station":_on_station,"route":_travel_body}
 
 func restore(data: Dictionary) -> void:
 	if _system == null or data.is_empty():
@@ -904,3 +917,11 @@ func restore(data: Dictionary) -> void:
 		return
 	up_direction = _outward()
 	_change_mode(saved_mode)
+	# A save taken mid-transfer resumes the same approach instead of leaving the shuttle adrift.
+	var route: Variant = data.get("route", -1)
+	if saved_mode == "shuttle" and (route is int or route is float):
+		var target := int(route)
+		if target == STATION_ROUTE:
+			dispatch_station()
+		elif target >= 0 and target < int(_system.call("body_count")) and _system.call("can_land", target):
+			dispatch_to(target)

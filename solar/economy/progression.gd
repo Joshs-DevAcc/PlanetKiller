@@ -3,6 +3,8 @@ extends RefCounted
 const Catalog = preload("res://solar/economy/catalog.gd")
 
 var credits: int = 18
+## Every credit ever paid to this expedition (sales, contracts, bounties).
+var lifetime_credits: int = 0
 var xp: int = 0
 var level: int = 1
 var cargo: Dictionary = {}
@@ -179,6 +181,10 @@ func consume(id: String) -> bool:
 
 func xp_next() -> int:
 	return 24 + 18 * level
+
+## Experience earned outside mining, such as a creature bounty.
+func gain_xp(amount: int) -> void:
+	_gain_xp(amount)
 
 func _gain_xp(amount: int) -> void:
 	xp += maxi(0, amount)
@@ -478,6 +484,7 @@ func perform(tab: String, id: String) -> String:
 						earned += _sale_value(ore)
 						_remove_ore(ore, amount_of(ore))
 				credits += earned
+				lifetime_credits += earned
 				return "Sold cargo for %d cr" % earned
 			var purchase := id.trim_prefix("buy_")
 			var article: Dictionary = Catalog.STOCK[purchase]
@@ -495,6 +502,7 @@ func perform(tab: String, id: String) -> String:
 				items[kit] = int(items.get(kit,0)) + int(quest.kits[kit])
 			_stats.clear()
 			credits += pay
+			lifetime_credits += pay
 			_gain_xp(int(quest.xp))
 			if id == "atlas":
 				return "System atlas complete! Awarded %d cr." % pay
@@ -512,6 +520,7 @@ func serialize() -> Dictionary:
 		"items": items.duplicate(), "equipment": _equipment.duplicate(), "research": _research.duplicate(),
 		"claimed": _claimed.duplicate(), "landings": _landings.duplicate(), "samples": _samples.duplicate(),
 		"best_cut": _best_cut.duplicate(), "lifetime_ores": _lifetime_ores.duplicate(), "batches": _batches,
+		"lifetime_credits": lifetime_credits,
 	}
 
 func _counts(raw: Variant, allowed: Array) -> Dictionary:
@@ -549,6 +558,9 @@ func _restore_specialist(raw: Variant) -> void:
 
 func restore(data: Dictionary) -> void:
 	credits = maxi(0, int(data.get("credits", 18)))
+	# Saves from before the counter began start it at the credits on hand.
+	var paid: Variant = data.get("lifetime_credits", credits)
+	lifetime_credits = maxi(0, int(paid)) if (paid is int or paid is float) else credits
 	level = maxi(1, int(data.get("level", 1)))
 	xp = maxi(0, int(data.get("xp", 0)))
 	_gain_xp(0)
