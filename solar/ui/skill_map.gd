@@ -8,7 +8,9 @@ const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "
 const DEPARTMENTS := {
 	"Excavation": "Mining Tools", "Demolition": "Weapons and Destruction",
 	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Trade and Commerce",
-	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel"
+	"Flight": "Jetpack Technology", "Vehicles": "Flight and Space Travel",
+	# The arc pistol tree. Shown with Destruction until the Weapons tab lands.
+	"Weapons": "Weapons and Destruction"
 }
 const Ink = preload("res://solar/ui/field_ink.gd")
 const BLUE := Ink.INK
