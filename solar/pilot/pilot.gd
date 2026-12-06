@@ -8,6 +8,7 @@ signal mode_changed(mode_name: String)
 
 const Rig := preload("res://solar/pilot/rig.gd")
 const Sound := preload("res://solar/pilot/sound.gd")
+const Grapple := preload("res://solar/pilot/grapple.gd")
 const START_UP := Vector3(0.0, 0.92, 0.38)
 const LOOK_SPEED := 0.00225  # radians per pixel at sensitivity 1
 const BOOTS := 0.87
@@ -30,6 +31,8 @@ var _suit_ceiling_message := false
 var _last_denied := -1
 const STATION_ROUTE := -2
 var _rig
+## The grappling hook (G). While attached it owns the pilot's movement.
+var grapple
 var _sound
 var _collider: CollisionShape3D
 var _capsule: CapsuleShape3D
@@ -91,6 +94,9 @@ func _ready() -> void:
 	_rig.build(camera)
 	_sound = Sound.new()
 	add_child(_sound)
+	grapple = Grapple.new()
+	add_child(grapple)
+	grapple.setup(self)
 	_reset_camera()
 
 func set_station(station: Node3D) -> void:
@@ -210,6 +216,8 @@ func _orient_to_up(up: Vector3) -> void:
 	up_direction = up
 
 func _change_mode(next: String) -> void:
+	if grapple:
+		grapple.release()
 	mode = next
 	_primary_held = false
 	_hover_speed = 0.0
@@ -564,7 +572,15 @@ func _physics_process(delta: float) -> void:
 		else:
 			var up := _surface_up(delta)
 			_orient_to_up(up)
-			if mode == "foot":
+			if mode == "foot" and grapple.attached and not _on_station:
+				var space := Input.is_physical_key_pressed(KEY_SPACE)
+				if space and not _jump_held:
+					grapple.release(true)
+				else:
+					grapple.step(delta)
+				_jump_held = space
+				_confine_suit(up)
+			elif mode == "foot":
 				_walk(delta,axes,-up*14.0 if _on_station else gravity,up)
 				if _on_station:
 					var deck_offset := global_position-Vector3(_station.call("spawn_point"))
@@ -857,6 +873,16 @@ func play_strike(heavy := false) -> void:
 ## Drifting dust motes around the camera while the pilot is under rock.
 func set_cave_dust(underground: bool) -> void:
 	_rig.set_dust(underground and mode == "foot" and not _on_station)
+
+## Call after show_charge: the pistol replaces the mining tool while drawn.
+func show_pistol(drawn: bool) -> void:
+	if drawn and mode == "foot" and not _on_station:
+		_rig.show_pistol(true)
+	else:
+		_rig.pistol.hide()
+
+func pistol_kick() -> void:
+	_rig.kick()
 
 func show_charge(selected: bool, available: bool) -> void:
 	_rig.held_charge.visible = mode == "foot" and not _on_station and selected and available

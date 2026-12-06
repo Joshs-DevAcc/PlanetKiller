@@ -17,6 +17,8 @@ var body_id := 0
 var age := 0.0
 ## Set by step() when a wisp wants to spit; fauna.gd launches the projectile.
 var wants_spit := false
+## Seconds left frozen by an arc pistol's stun coils. A stunned creature neither moves nor attacks.
+var stunned := 0.0
 
 var _system
 var _stats: Dictionary = {}
@@ -207,8 +209,14 @@ func flashing() -> bool:
 func step(delta: float, target: Vector3) -> float:
 	age += delta
 	wants_spit = false
-	_attack_left = maxf(0.0, _attack_left - delta)
 	_flash = maxf(0.0, _flash - delta)
+	if stunned > 0.0:
+		stunned = maxf(0.0, stunned - delta)
+		velocity = Vector3.ZERO
+		_windup = 0.0
+		_lunge = 0.0
+		return 0.0
+	_attack_left = maxf(0.0, _attack_left - delta)
 	var center: Vector3 = _system.center_of(body_id) if _system != null else Vector3.ZERO
 	var radial := global_position - center
 	var up := radial.normalized() if radial.length_squared() > 0.0001 else Vector3.UP

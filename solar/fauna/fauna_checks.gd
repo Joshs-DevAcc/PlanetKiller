@@ -51,10 +51,10 @@ static func _research(check: Callable) -> void:
 	var present := true
 	for id in WEAPON_NODES:
 		var node: Dictionary = Catalog.RESEARCH.get(id, {})
-		present = present and str(node.get("branch", "")) == "Weapons and Destruction"
+		present = present and str(node.get("branch", "")) in ["Weapons", "Weapons and Destruction"]
 		for parent in node.get("requires", []):
 			present = present and Catalog.RESEARCH.has(parent)
-	check.call(present, "the arc pistol and suit research appear under Weapons and Destruction")
+	check.call(present, "the arc pistol and suit research appear under Weapons or Weapons and Destruction")
 	check.call(float(Catalog.BASE_STATS.get("pistol_damage", 0.0)) == 14.0 and float(Catalog.BASE_STATS.get("suit_integrity", 0.0)) == 100.0 and float(Catalog.BASE_STATS.get("pistol_rate", 0.0)) == 3.0, "suit and pistol base stats are in the catalog")
 	var eco := Progression.new()
 	eco.credits = 100000

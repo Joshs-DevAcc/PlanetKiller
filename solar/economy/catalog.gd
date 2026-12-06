@@ -4,6 +4,7 @@ extends RefCounted
 const Technology = preload("res://solar/economy/technology.gd")
 const Blueprints = preload("res://solar/industry/blueprints.gd")
 const Expansion = preload("res://solar/economy/research_expansion.gd")
+const Arsenal = preload("res://solar/economy/arsenal.gd")
 
 ## Ores at or above this price count as rare for Geology and Trade research.
 const RARE_PRICE := 30
@@ -38,6 +39,8 @@ const BASE_STATS := {
 	"xp_bonus": 0.0, "stock_discount": 0.0, "contract_bonus": 0.0, "rare_recovery": 0.0, "rare_sale": 0.0,
 	"suit_integrity": 100.0, "suit_regen": 6.0, "suit_regen_delay": 5.0, "suit_armor": 0.0,
 	"pistol_damage": 14.0, "pistol_rate": 3.0, "pistol_range": 22.0,
+	"pistol_capacity": 10.0, "pistol_reload": 1.4, "pistol_chain": 0.0, "pistol_stun": 0.0,
+	"pistol_bore": 0.0, "pistol_bounty": 0.0, "grapple_range": 0.0, "grapple_speed": 0.0,
 }
 
 const TOOL_ORDER := ["pick", "alloy_pick", "auger_drill", "bore_drill", "prism_drill", "industrial_drill", "laser_drill", "plasma_drill", "resonance_drill"]
@@ -57,7 +60,7 @@ const STARTER_RECIPES := {
 	"dynamite": {"name": "Flux dynamite", "desc": "Single-use mining charge", "cost": {"stone": 2, "copper": 1}, "count": 1},
 	"alloy_pick": {"name": "Alloy pickaxe", "desc": "Wider cut and longer reach", "cost": {"stone": 8, "iron": 3}, "equipment": true},
 	"hovercraft": {"name": "Skimrunner hovercraft", "desc": "A surface skimmer with independent lift and a light cutter. V deploys it.", "cost": {"stone": 20, "iron": 12, "copper": 8, "quartz": 4}, "level": 3, "equipment": true},
-	"extractor": {"name": "Automatic bore", "desc": "Slot 7 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
+	"extractor": {"name": "Automatic bore", "desc": "Key 8 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
 	"bore_drill": {"name": "Bore drill", "desc": "Faster excavation with a broad cutter", "cost": {"iron": 12, "copper": 8, "quartz": 4}, "level": 4, "requires": "auger_drill", "equipment": true},
 	"prism_drill": {"name": "Prism drill", "desc": "A broad, fast cutter powered by its prism core", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
 }
@@ -111,8 +114,8 @@ const STARTER_RESEARCH := {
 	"syndicate": {"name": "Prospectors' syndicate", "branch": "Trade", "desc": "+15% ore sale value", "level": 7, "cost": 4200, "requires": ["exchange", "freight"], "bonus": {"sale_bonus": 0.15}},
 }
 
-static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES])
-static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH, Expansion.RESEARCH])
+static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES, Arsenal.RECIPES])
+static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH, Expansion.RESEARCH, Arsenal.RESEARCH])
 static var TOOLS := _combined([STARTER_TOOLS, Technology.TOOLS])
 static var ASSAY_PRIORITY := _assay_priority()
 
