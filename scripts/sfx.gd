@@ -15,6 +15,7 @@ const ROUTES := {
 	"drill": "Machinery", "auger": "Machinery", "engine": "Vehicles", "jet": "Vehicles",
 	"laser": "Machinery", "plasma": "Machinery", "resonance": "Machinery",
 	"hit": "Tools", "dig": "Tools", "swing": "Tools", "shoot": "Tools", "split": "Tools",
+	"breakup": "World",
 	"sell": "Interface", "buy": "Interface", "goal": "Interface", "craft": "Interface",
 	"deny": "Interface", "ping": "Interface"
 }
@@ -67,6 +68,7 @@ func _ready() -> void:
 	_streams["ping"] = _mix(_tone(0.9, 1760.0, 0.35, 4.0), _tone(0.9, 2637.0, 0.2, 5.0))
 	_streams["split"] = _mix(_mix(_noise_burst(0.5, 2600.0, 0.55), _tone(0.5, 95.0, 0.6, 7.0, -40.0)), _tone(0.25, 1250.0, 0.25, 16.0))
 	_streams["teleport"] = _tone(0.4, 300.0, 0.4, 4.0, 1600.0)
+	_streams["breakup"] = _breakup(6.0, 3.0)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -282,6 +284,33 @@ func _zap(length: float) -> AudioStreamWAV:
 		var t := float(i) / n
 		phase += lerpf(1400.0, 200.0, t) / RATE
 		out[i] = (signf(sin(phase * TAU)) * 0.25 + _rng.randf_range(-1, 1) * 0.1) * (1.0 - t)
+	return _wav(out)
+
+
+## A world's core giving way: a deep rumble that swells for `crack` seconds,
+## a sharp split, then a long falling boom.
+func _breakup(length: float, crack: float) -> AudioStreamWAV:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var deep := 0.0
+	var bright := 0.0
+	var grain := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var rise := minf(t / crack, 1.0)
+		deep += (_rng.randf_range(-1, 1) - deep) * 0.018
+		bright += (_rng.randf_range(-1, 1) - bright) * 0.4
+		if t < crack and _rng.randf() < 0.0006 + rise * 0.004:
+			grain = _rng.randf_range(0.4, 1.0)
+		grain *= 0.994
+		var swell := rise * rise if t < crack else exp(-(t - crack) * 0.9)
+		var tremor := sin(t * TAU * (34.0 + rise * 26.0)) * 0.3
+		var sample := (deep * 5.0 + tremor) * swell * 0.6 + bright * grain * 0.3 * rise * float(t < crack)
+		var after := t - crack
+		if after >= 0.0:
+			sample += bright * exp(-after * 8.0) * 0.9 + sin(after * TAU * (58.0 - after * 9.0)) * exp(-after * 1.4) * 0.75
+		out[i] = sample * minf(1.0, (length - t) / 0.4)
 	return _wav(out)
 
 

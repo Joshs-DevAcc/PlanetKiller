@@ -18,6 +18,7 @@ const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
 const Fauna = preload("res://solar/fauna/fauna.gd")
 const Suit = preload("res://solar/fauna/suit.gd")
+const Breakup = preload("res://solar/world/breakup.gd")
 ## Share of each carried ore the recovery drone leaves behind when the suit fails.
 const KNOCKOUT_LOSS := 0.35
 const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
@@ -62,6 +63,14 @@ var help_origin := "play"
 var core_seen: Array[bool] = []
 var known_routes: Array[bool] = []
 var confirm_core := false
+## The core breakup sequence now playing, if any. State changes never wait for it.
+var breakup: Node3D
+## Set once the expedition summary has been shown (saved as "finale_seen").
+var finale_seen := false
+var finale_pending := false
+var record_origin := "play"
+## Share of each world dug out before its breakup, or -1 when not recorded.
+var excavated: Array[float] = []
 
 var yaw := 0.24
 var pitch := 0.29
@@ -114,6 +123,8 @@ func _ready() -> void:
 	economy.set_world_count(world.body_count())
 	core_seen.resize(world.body_count())
 	core_seen.fill(false)
+	excavated.resize(world.body_count())
+	excavated.fill(-1.0)
 	station = Station.new()
 	add_child(station)
 	outposts = Outposts.new()
@@ -187,6 +198,7 @@ func _cancel_fuse() -> void:
 
 func _title() -> void:
 	pick_contact = null
+	_stop_breakup()
 	_cancel_fuse()
 	if started and not _save():
 		return
@@ -215,6 +227,8 @@ func _resume() -> void:
 		if station_introduction:
 			_notice("Your station is in orbit. Board the shuttle with F, then choose Fly home in the star chart.")
 	station_introduction = false
+	if _fractured_count() == world.body_count() and not finale_seen:
+		_show_expedition_complete()
 	_save()
 
 func _home() -> void:
@@ -320,10 +334,11 @@ func _update_orbit() -> void:
 	var focus: Vector3 = world.center_of(selected)
 	var rad: float = world.radius_of(selected)
 	var eye := Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))
-	orbit.global_position = focus + eye * rad * zoom
+	orbit.global_position = focus + eye * rad * (zoom if ui.screen == "chart" else maxf(zoom, 5.2))
 	orbit.look_at(focus, Vector3.UP)
+	if ui.screen != "chart" and ui.screen != "complete": return
 	var width: float = get_viewport().get_visible_rect().size.aspect()
-	var offset := rad * zoom * tan(deg_to_rad(orbit.fov * 0.5)) * width * 0.32
+	var offset := orbit.global_position.distance_to(focus) * tan(deg_to_rad(orbit.fov * 0.5)) * width * (0.32 if ui.screen == "chart" else 0.36)
 	orbit.look_at(focus - orbit.global_basis.x * offset, Vector3.UP)
 
 func _desk(topic: String) -> void:
@@ -399,6 +414,18 @@ func _command(action: String, argument: String) -> void:
 		"restart":
 			if ui.screen == "title":
 				_new_expedition()
+		"finale_new":
+			if ui.screen == "complete" and _save():
+				_new_expedition()
+		"keep_exploring":
+			if ui.screen != "complete": return
+			match record_origin:
+				"station": _home()
+				"chart": _draw_chart()
+				_: _play()
+		"record":
+			if started and _fractured_count() == world.body_count() and ui.screen != "complete":
+				_show_record(ui.screen if ui.screen in ["station", "chart"] else "play")
 		"title": _title()
 		"pause":
 			if ui.screen == "play": _pause()
@@ -490,16 +517,20 @@ func _command(action: String, argument: String) -> void:
 			if not confirm_core:
 				confirm_core = true
 				_draw_chart()
-			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and world.fracture(selected):
+			elif pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and not world.is_fractured(selected):
+				# Every state change happens now; the sequence that follows is only a picture.
+				var dug: float = world.progress(selected)
+				if not world.fracture(selected): return
+				excavated[selected] = dug
 				outposts.retire_body(selected)
 				fauna.clear_body(selected)
 				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
 				spoil.retire_body(selected)
 				confirm_core = false
-				_draw_chart()
-				_sound("split")
-				_notice("Expedition complete. All worlds reclaimed." if _fractured_count() == world.body_count() else "%s fractured. Debris field recorded." % world.body_name(selected))
+				if _fractured_count() == world.body_count():
+					_begin_finale()
+				_play_breakup(selected)
 				_save()
 		"tab": _desk(argument)
 		"equip":
@@ -549,7 +580,12 @@ func _input(event: InputEvent) -> void:
 	if focus is LineEdit:
 		if key == KEY_ESCAPE: focus.release_focus()
 		return
-	if ui.screen == "library":
+	if ui.screen == "breakup":
+		# The sequence holds every key; Esc skips to its end.
+		if key == KEY_ESCAPE and is_instance_valid(breakup): breakup.skip()
+	elif ui.screen == "complete" and key == KEY_ESCAPE:
+		_command("keep_exploring","")
+	elif ui.screen == "library":
 		if key != KEY_ESCAPE: return
 		_command("library_back","")
 	elif key == KEY_F1:
@@ -618,7 +654,7 @@ func _process(delta: float) -> void:
 	if ui.screen == "title":
 		yaw += delta * 0.026
 		_update_orbit()
-	elif ui.screen == "chart":
+	elif ui.screen == "chart" or ui.screen == "complete":
 		_update_orbit()
 	if started and ui.screen != "library":
 		economy.recharge(delta)
@@ -979,6 +1015,7 @@ func _knockout() -> void:
 func _creature_killed(kind: String, bounty: int) -> void:
 	var previous_level: int = economy.level
 	economy.credits += bounty
+	economy.lifetime_credits += bounty
 	economy.gain_xp(bounty * 2)
 	var line := "+%d cr · %s repelled" % [bounty, str(Fauna.KINDS[kind].name) if Fauna.KINDS.has(kind) else "Creature"]
 	if previous_level != economy.level:
@@ -1270,14 +1307,76 @@ func _fractured_count() -> int:
 			count += 1
 	return count
 
+## The last world has given way: the campaign's ending starts here. Later
+## systems (music) hook in at this one place.
+func _begin_finale() -> void:
+	finale_pending = true
+
+func _play_breakup(id: int) -> void:
+	_stop_breakup()
+	pilot.set_active(false)
+	ui.breakup(world.body_name(id), finale_pending)
+	orbit.make_current()
+	var sequence := Breakup.new()
+	sequence.name = "CoreBreakup"
+	breakup = sequence
+	add_child(sequence)
+	sequence.finished.connect(_breakup_done.bind(sequence, id))
+	sequence.play(world, id, orbit)
+
+## End a running sequence without its follow-up page (leaving the chart, loading).
+func _stop_breakup() -> void:
+	var running := breakup
+	breakup = null
+	if is_instance_valid(running):
+		running.skip()
+
+func _breakup_done(sequence: Node3D, id: int) -> void:
+	if sequence != breakup:
+		return
+	breakup = null
+	if ui.screen != "breakup":
+		return
+	if finale_pending:
+		_show_expedition_complete()
+	else:
+		_draw_chart()
+		_notice("%s fractured. Debris field recorded." % world.body_name(id))
+
+## The once-per-expedition summary after the last breakup.
+func _show_expedition_complete() -> void:
+	finale_pending = false
+	finale_seen = true
+	_show_record("station" if pilot.at_station() else "play")
+	_sound("goal")
+	_save()
+
+func _show_record(origin: String) -> void:
+	record_origin = origin
+	pilot.set_active(false)
+	orbit.make_current()
+	ui.expedition_complete(_expedition_stats())
+	_update_orbit()
+
+func _expedition_stats() -> Dictionary:
+	var total := 0.0
+	for i in world.body_count():
+		total += excavated[i] if excavated[i] >= 0.0 else float(world.progress(i))
+	return {"name": library.display_name(expedition_id) if not expedition_id.is_empty() else "",
+		"play_seconds": play_seconds, "worlds": _fractured_count(), "world_total": world.body_count(),
+		"terrain_removed": total / maxf(1.0, float(world.body_count())) * 100.0,
+		"credits_earned": int(economy.lifetime_credits), "credits": int(economy.credits),
+		"research": int(economy.research_count()), "creatures": int(fauna.kills), "level": int(economy.level)}
+
 func snapshot() -> Dictionary:
 	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
 		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot],
-		"suit":suit.serialize(), "fauna_kills":fauna.kills}
+		"suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
 
 func _load_state(data: Dictionary) -> void:
 	pick_contact = null
+	_stop_breakup()
 	_cancel_fuse()
 	world.restore(data.world)
 	if int(data.get("version",1)) == 1:
@@ -1313,6 +1412,14 @@ func _load_state(data: Dictionary) -> void:
 	for i in mini(world.body_count(),cores.size()):
 		core_seen[i] = bool(cores[i])
 	survey_on = bool(data.get("survey",true))
+	finale_seen = data.get("finale_seen",false) == true
+	finale_pending = false
+	excavated.fill(-1.0)
+	var dug: Variant = data.get("excavated",[])
+	if dug is Array:
+		for i in mini(excavated.size(),dug.size()):
+			var share: Variant = dug[i]
+			if share is float or share is int: excavated[i] = clampf(float(share),0.0,1.0)
 	if data.has("slot_kind"):
 		slot = maxi(0,SLOTS.find(data.slot_kind))
 	else:
@@ -1343,6 +1450,7 @@ func _conveyor_trial() -> void:
 	_notice("Follow a rock from the bore to the stockpile. Right-click the stockpile to collect it.")
 
 func _new_expedition() -> void:
+	_stop_breakup()
 	var previous := snapshot()
 	spoil.restore(world,[])
 	var veteran: bool = shift.status == "complete" or shift.hidden
@@ -1367,6 +1475,9 @@ func _new_expedition() -> void:
 	pilot.configure(world)
 	pilot.dock_station()
 	core_seen.fill(false)
+	excavated.fill(-1.0)
+	finale_seen = false
+	finale_pending = false
 	slot = 0
 	survey_on = true
 	turns = 0

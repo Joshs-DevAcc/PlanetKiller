@@ -56,6 +56,7 @@ var recipe_to_show := ""
 var chart_sidebar: PanelContainer
 var settings_values: Dictionary = Settings.DEFAULTS.duplicate()
 var settings_tab := "controls"
+var complete_stats: Dictionary = {}
 ## The row whose facts the workshop or market inspector shows, per tab.
 var inspected := {"craft": "", "market": ""}
 var fact_box: VBoxContainer
@@ -363,6 +364,8 @@ func station_home() -> void:
 				break
 	else:
 		_txt(v,"Survey complete. Explore the debris fields from your shuttle.",18,MUTED,false,true)
+		if _all_fractured():
+			_cmd(v,"Expedition record","record","",false,true)
 	_rule(v)
 	var deck_actions := _row(v,6)
 	for pair in [["Build on station","build"],["Walk the deck","close"]]:
@@ -551,6 +554,99 @@ func pause() -> void:
 		_cmd(leave,"Quit","quit","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toasts()
 
+## A cinematic frame for a core breakup: letterbox bars and the world's name.
+func breakup(world_name: String, final := false) -> void:
+	_clear("breakup")
+	for edge in [Vector4(0,0,1,0), Vector4(0,1,1,1)]:
+		var bar := ColorRect.new()
+		bar.color = INK
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bar)
+		var top: bool = edge.y == 0.0
+		_anchor(bar,edge,Vector4(0,0,0,0))
+		var reach := 74.0
+		bar.create_tween().tween_property(bar,"offset_bottom" if top else "offset_top",reach if top else -reach,.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var caption := _stack(self,2)
+	_anchor(caption,Vector4(0,1,0,1),Vector4(48,-196,560,-86))
+	caption.modulate.a = 0.0
+	caption.create_tween().tween_property(caption,"modulate:a",1.0,.8).set_delay(.4)
+	var head := _row(caption,8)
+	_glyph(head,"insignia",22,AMBER)
+	_readout(head,"F I N A L   C O R E   B R E A K U P" if final else "C O R E   B R E A K U P",13,AMBER)
+	_txt(caption,world_name,44,TEXT,true)
+	var skip := _readout(self,"ESC  SKIP",11,MUTED)
+	_anchor(skip,Vector4(1,1,1,1),Vector4(-130,-52,-40,-30))
+	skip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+static func _played(seconds: float) -> String:
+	var minutes := floori(maxf(0.0,seconds) / 60.0)
+	return "%dh %02dm" % [minutes / 60, minutes % 60]
+
+## The campaign summary after the last world gives way, and the expedition record.
+func expedition_complete(stats: Dictionary) -> void:
+	complete_stats = stats.duplicate()
+	_clear("complete")
+	var dim := ColorRect.new()
+	dim.color = Color(INK,.35)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The panel sits left so the last debris field drifts in view on the right.
+	var panel := _panel(self,false,26)
+	_anchor(panel,Vector4(0,.5,0,.5),Vector4(58,0,630,0))
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := _stack(panel,10)
+	v.custom_minimum_size.x = 520
+	var head := _row(v,8)
+	_glyph(head,"insignia",28)
+	_readout(head,"E X P E D I T I O N   R E C O R D",13,MINT)
+	_txt(v,"Expedition complete",46,TEXT,true)
+	var total := int(stats.get("world_total",world.body_count()))
+	var named := str(stats.get("name",""))
+	var line := "Every world in the system has been mined out and broken up."
+	_txt(v,(named + "  ·  " + line) if not named.is_empty() else line,16,MUTED,false,true)
+	_rule(v)
+	var sheet := _stack(v,0)
+	var rows := [
+		["Time played", _played(float(stats.get("play_seconds",0.0)))],
+		["Worlds reclaimed", "%d / %d" % [int(stats.get("worlds",0)), total]],
+		["Terrain excavated", "%.1f%%  avg" % float(stats.get("terrain_removed",0.0))],
+		["Credits earned", "%s cr" % _grouped(int(stats.get("credits_earned",0)))],
+		["Research owned", str(int(stats.get("research",0)))],
+		["Creatures repelled", str(int(stats.get("creatures",0)))],
+		["Pilot level", str(int(stats.get("level",1)))],
+	]
+	for entry: Array in rows:
+		var row := _row(sheet,12)
+		row.custom_minimum_size.y = 38
+		var label := _txt(row,str(entry[0]),16,TEXT)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var value := _readout(row,str(entry[1]),22,MINT)
+		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_rule(sheet)
+	var actions := _row(v,8)
+	actions.add_theme_constant_override("separation",8)
+	var fresh := _cmd(actions,"New expedition","finale_new","",true)
+	fresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fresh.tooltip_text = "Save this expedition and chart a new star system."
+	_cmd(actions,"Keep exploring","keep_exploring").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_slide_in(panel)
+	_toasts()
+
+static func _grouped(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	while digits.length() > 3:
+		out = "," + digits.substr(digits.length()-3) + out
+		digits = digits.substr(0,digits.length()-3)
+	return ("-" if value < 0 else "") + digits + out
+
+func _all_fractured() -> bool:
+	for i in world.body_count():
+		if not world.is_fractured(i): return false
+	return true
+
 func _setting(key: String, value: Variant, save := true) -> void:
 	settings_values[key] = value
 	command.emit("setting" if save else "setting_preview","%s=%s" % [key,str(value)])
@@ -712,6 +808,8 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 			_txt(v,core_status,14,MUTED,false,true)
 		if can_fracture:
 			_cmd(v,"Confirm permanent breakup" if confirming else "Fracture exposed core","fracture",str(selected))
+	if not at_title and _all_fractured():
+		_cmd(all,"Expedition record","record","",false,true)
 	if flying and not at_title:
 		_cmd(all,"Fly home to the station","station","",false,true)
 	_cmd(all,"Back to title" if at_title else ("Back to station" if at_station else "Return to flight" if flying else "Close chart"),"close","",false,true)
