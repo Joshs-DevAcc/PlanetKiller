@@ -115,6 +115,17 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	var side_panel: Control = ui.inspector.get_parent().get_parent()
 	var side_rect: Rect2 = side_panel.get_global_rect()
 	check.call(not side_rect.intersects(ui.guide_card.get_global_rect()) and side_rect.end.y > viewport.size.y - 60 and not ui.toast_label.get_global_rect().intersects(ui.guide_card.get_global_rect()), "the research inspector keeps the full page height beside the guide card (%s)" % side_rect)
+	var shown: Dictionary = ui.guide.duplicate()
+	var hidden_guide: Dictionary = ui.guide.duplicate()
+	hidden_guide.hidden = true
+	ui.set_guide(hidden_guide)
+	ui.desk("research")
+	await tree.process_frame
+	ui.set_guide(shown)
+	await tree.process_frame
+	await tree.process_frame
+	var map_rect: Rect2 = ui.tree_map.get_global_rect()
+	check.call(ui.guide_card.visible and not map_rect.intersects(ui.guide_card.get_global_rect()), "showing the guide again on the skill tree keeps the card clear of the map (%s)" % map_rect)
 	ui.play()
 	ui.gauges(1.0,.4,true)
 	ui.aim("ore","Iron  ·  5 cr")

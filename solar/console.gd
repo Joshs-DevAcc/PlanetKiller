@@ -1287,6 +1287,9 @@ func set_guide(next: Dictionary) -> void:
 		_mark_buttons(self)
 	if (rows_changed or restyle) and screen == "desk" and tab != "research":
 		desk(tab,true)
+	elif restyle and screen == "desk" and tab == "research":
+		# The skill tree makes room for the guide card under the map; rebuild when it shows or hides.
+		desk("research")
 
 func _refresh_guide() -> void:
 	if not is_instance_valid(guide_card):
