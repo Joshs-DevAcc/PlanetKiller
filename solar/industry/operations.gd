@@ -148,6 +148,8 @@ func _service(game, part: StaticBody3D, kind: String) -> bool:
 			if not goods.is_empty(): ui._txt(list," / ".join(goods),16,ui.MUTED,false,true)
 			ui._cmd(list,"Deposit backpack","locker_move","deposit",true)
 			ui._cmd(list,"Take ore","locker_move","take")
+			var loose: int = game.outposts.network.salvage_count(part.get_meta("home_body"))
+			if loose > 0: ui._cmd(list,"Recover loose freight · %d units" % loose,"locker_move","salvage")
 		"medbay":
 			ui._txt(list,"Suit integrity %d / %d" % [roundi(game.suit.integrity),roundi(game.suit.max_integrity(game.economy))],18,ui.TEXT,true)
 			ui._cmd(list,"Repair suit","medbay_heal","",true)
@@ -252,10 +254,11 @@ func command(game, action: String, arg: String) -> bool:
 		"palette_craft":
 			if arg in Plans.KITS:
 				var result: String = game.economy.perform("craft",arg)
-				game.shift.note_action("craft",arg,result)
 				game._notice(result)
-				game._sound("craft")
-				game._save()
+				if result != "Unavailable":
+					game.shift.note_action("craft",arg,result)
+					game._sound("craft")
+					game._save()
 			palette(game)
 		"kit_info":
 			if arg in Plans.KITS: game.ui.show_recipe(arg)
@@ -278,7 +281,11 @@ func command(game, action: String, arg: String) -> bool:
 				return true
 			var result := ""
 			match action:
-				"locker_move": result = Services.locker_move(part,game.economy,arg=="deposit")
+				"locker_move":
+					if arg == "salvage":
+						var taken: int = game.outposts.network.recover_salvage(part.get_meta("home_body"))
+						result = "Recovered %d units" % taken if taken > 0 else "Backpack full or nothing to recover"
+					else: result = Services.locker_move(part,game.economy,arg=="deposit")
 				"medbay_heal":
 					game.suit.repair(game.economy)
 					result = "Suit repaired to full integrity"

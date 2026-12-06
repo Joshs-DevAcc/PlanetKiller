@@ -16,6 +16,8 @@ const PATCH_THRESHOLD := 0.3
 const PATCH_REPAIR := 50.0
 
 var _pad_wait := 0.0
+## A pad rearms only after the pilot has stepped off every pad.
+var _pad_armed := true
 var _turret_wait := {}
 var _lamp: SpotLight3D
 
@@ -63,14 +65,17 @@ static func locker_move(part: Node, eco, deposit: bool) -> String:
 	return "Took %d units · locker %d/%d" % [moved, stored(part), Kits.LOCKER_CAPACITY] if moved else "Locker empty or backpack full"
 
 ## Uses at most one of each supply when its emergency is happening now.
-## pilot needs mode, fuel and is_on_floor(). Returns the ids that were used.
-static func apply_supplies(eco, suit, pilot, cutting: bool) -> PackedStringArray:
+## pilot needs mode, fuel and is_on_floor(). A fuel cell only burns while the
+## pilot is asking for thrust. Returns the ids that were used.
+static func apply_supplies(eco, suit, pilot, cutting: bool, thrusting: bool) -> PackedStringArray:
 	var used := PackedStringArray()
 	if suit != null and not suit.is_down() and is_finite(suit.integrity) and suit.integrity < suit.max_integrity(eco) * PATCH_THRESHOLD and eco.consume("repair_patch"):
-		suit.integrity = minf(suit.max_integrity(eco), suit.integrity + PATCH_REPAIR)
+		# Always clear the threshold so one emergency spends one patch.
+		var cap: float = suit.max_integrity(eco)
+		suit.integrity = minf(cap, maxf(suit.integrity + PATCH_REPAIR, cap * PATCH_THRESHOLD + 1.0))
 		used.append("repair_patch")
 	if pilot != null and pilot.mode == "foot":
-		if pilot.fuel <= 0.5 and not pilot.is_on_floor() and eco.consume("fuel_cell"):
+		if thrusting and pilot.fuel <= 0.5 and not pilot.is_on_floor() and eco.consume("fuel_cell"):
 			pilot.fuel = 100.0
 			used.append("fuel_cell")
 		if cutting and eco.tool_energy_cost() > 0.0 and eco.tool_energy < eco.tool_energy_cost() and eco.consume("power_cell"):
@@ -84,7 +89,7 @@ static func headlamp_on(eco, depth: float) -> bool:
 ## True when a pilot at this position stands on the pad's top face.
 static func on_pad(pad: Transform3D, position_at: Vector3) -> bool:
 	var local := pad.affine_inverse() * position_at
-	return absf(local.x) < 0.95 and absf(local.z) < 0.95 and local.y > -0.1 and local.y < 1.2
+	return absf(local.x) < 0.95 and absf(local.z) < 0.95 and local.y > -0.1 and local.y < 1.7
 
 # ------------------------------------------------------------ live ticking
 
@@ -102,21 +107,28 @@ func _physics_process(delta: float) -> void:
 	if pilot.mode == "foot" and not pilot.at_station():
 		_jump_pads(game, pilot)
 		var cutting: bool = game.slot == 0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-		for id in apply_supplies(eco, game.suit, pilot, cutting):
+		var thrusting := Input.is_physical_key_pressed(KEY_SPACE)
+		for id in apply_supplies(eco, game.suit, pilot, cutting, thrusting):
 			game._notice({"repair_patch": "Suit repair patch applied · +%d integrity" % int(PATCH_REPAIR), "fuel_cell": "Jet fuel cell burned · tank full", "power_cell": "Tool power cell swapped in · cell full"}[id])
 			game._sound("craft")
 	_headlamp(game, pilot, eco)
 	_turrets(game, delta)
 
 func _jump_pads(game, pilot) -> void:
-	if _pad_wait > 0.0 or not pilot.is_on_floor(): return
+	var standing_on: StaticBody3D = null
 	for part in get_parent().pieces:
-		if part.get_meta("kit") != "jump_pad" or not on_pad(part.global_transform, pilot.global_position): continue
-		var up: Vector3 = part.global_basis.y
-		pilot.velocity = pilot.velocity.slide(up) + up * LAUNCH_SPEED
-		_pad_wait = PAD_COOLDOWN
-		game._sound("place")
+		if part.get_meta("kit") == "jump_pad" and on_pad(part.global_transform, pilot.global_position):
+			standing_on = part
+			break
+	if standing_on == null:
+		_pad_armed = true
 		return
+	if _pad_wait > 0.0 or not _pad_armed or not pilot.is_on_floor(): return
+	var up: Vector3 = standing_on.global_basis.y
+	pilot.velocity = pilot.velocity.slide(up) + up * LAUNCH_SPEED
+	_pad_wait = PAD_COOLDOWN
+	_pad_armed = false
+	game._sound("place")
 
 func _headlamp(game, pilot, eco) -> void:
 	var want: bool = pilot.mode == "foot" and headlamp_on(eco, game.fauna.underground_depth())
@@ -145,12 +157,14 @@ func _turrets(game, delta: float) -> void:
 		for c in fauna.creatures:
 			if not is_instance_valid(c): continue
 			var gap: float = c.global_position.distance_squared_to(origin)
-			if gap < best:
+			# Only creatures in clear line of sight; rock hides the rest.
+			if gap < best and gap > 0.01 and fauna.aimed_creature(origin, c.global_position - origin, TURRET_RANGE) == c:
 				best = gap
 				target = c
 		if target == null: continue
 		var aim: Vector3 = (target.global_position - origin).normalized()
-		head.look_at(target.global_position, part.global_basis.y)
+		var up_axis: Vector3 = part.global_basis.y
+		if absf(aim.dot(up_axis)) < 0.98: head.look_at(target.global_position, up_axis)
 		if _turret_wait[id] > 0.0: continue
 		_turret_wait[id] = TURRET_INTERVAL
 		var shot: Dictionary = fauna.fire(origin + aim * 0.7, aim, TURRET_DAMAGE, TURRET_RANGE)

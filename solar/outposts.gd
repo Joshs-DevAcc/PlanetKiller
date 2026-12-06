@@ -400,6 +400,11 @@ func _stock(raw: Variant) -> Dictionary:
 
 func _remove_piece(part: StaticBody3D) -> void:
 	if part.get_meta("kit") == "depot": network.salvage_depot(part)
+	if part.get_meta("kit") == "locker":
+		# A collapsed locker spills into the base's loose-freight bin.
+		var stock: Dictionary = part.get_meta("locker",{})
+		for ore in stock: network._salvage(part.get_meta("home_body"),"assayed",ore,int(stock[ore]))
+		stock.clear()
 	sites.erase(part.get_meta("site"))
 	pieces.erase(part)
 	part.collision_layer = 0

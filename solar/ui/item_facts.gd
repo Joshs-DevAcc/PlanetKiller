@@ -138,7 +138,7 @@ const ADVICE := {
 	"medbay": ["Right-click to repair your suit to full.", "Build one beside your cave entrance and top up between creature fights."],
 	"jump_pad": ["Walk onto the pad to be thrown about 12 m straight up. It saves jet fuel on cliffs and tall bases.", "Put a jump pad at the foot of a cliff, or under a skylight-free upper deck to reach it without stairs."],
 	"turret": ["Fires arc bolts at cave creatures within 18 m. It never shoots through rock or at you.", "Guard a cave entrance or your bore with a sentry so creatures stop wearing down your suit."],
-	"crusher": ["Right-click to turn every 10 basalt in your pack into 2 iron. Basalt sells for very little, so this turns spoil into building metal.", "Crush 40 basalt into 8 iron: enough for four lockers' worth of steel instead of 80 cr at the exchange."],
+	"crusher": ["Right-click to turn every 10 basalt in your pack into 2 iron. It saves a trip when a recipe is short of iron and you are carrying basalt.", "Crush 40 basalt into 8 iron: the steel for two storage lockers, without leaving the base."],
 	"flag": ["Pure decoration. Plant it to mark a world you have claimed.", "Plant one at every landing site."],
 	"planter": ["Decoration: a trough of greens under a grow strip.", "Line a base corridor with planters."],
 	"crates": ["Decoration: a strapped stack of cargo crates.", "Stack crates in a loading bay."],

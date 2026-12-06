@@ -104,6 +104,11 @@ static func _placement(tree: SceneTree, Kits, check: Callable) -> bool:
 	var locker: StaticBody3D = placed.locker
 	locker.set_meta("locker", {"iron": 5, "gold": 2})
 	check.call(not build.reclaim_hint(locker).is_empty(), "a locker holding ore cannot be reclaimed")
+	var spare = build.place({"kind": "locker", "pose": Transform3D(Basis.IDENTITY, start + Vector3(0, 0, 9)), "body": 0})
+	spare.set_meta("locker", {"copper": 12})
+	var loose: int = build.network.salvage_count(0)
+	build._remove_piece(spare)
+	check.call(build.network.salvage_count(0) == loose + 12, "a locker that collapses leaves its ore as recoverable loose freight")
 	var saved: Array = build.serialize()
 	build.restore(saved)
 	var again: Array = build.serialize()
@@ -161,26 +166,37 @@ static func _services(Kits, check: Callable) -> bool:
 	eco.items["repair_patch"] = 3
 	suit.tick(0.0, eco)
 	suit.hurt(75.0, eco)
-	var used: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false)
+	var used: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false, true)
 	var after := float(suit.integrity)
-	var again: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false)
+	var again: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false, true)
 	check.call("repair_patch" in used and is_equal_approx(after, 75.0) and again.is_empty() and int(eco.items.repair_patch) == 2, "one repair patch fires when the suit drops below 30%% (now %.0f)" % after)
+	eco._stats.clear()
+	eco.stat("suit_integrity")
+	eco._stats.suit_integrity = 245.0
+	eco.items["repair_patch"] = 2
+	suit.integrity = 15.0
+	Services.apply_supplies(eco, suit, pilot, false, true)
+	var second: PackedStringArray = Services.apply_supplies(eco, suit, pilot, false, true)
+	check.call(second.is_empty() and int(eco.items.repair_patch) == 1, "a single patch lifts the suit clear of the threshold even with a bigger suit")
+	eco._stats.clear()
 	eco.items["fuel_cell"] = 2
 	pilot.fuel = 0.0
-	check.call(Services.apply_supplies(eco, suit, pilot, false).is_empty(), "a fuel cell is not wasted while standing on the ground")
+	check.call(Services.apply_supplies(eco, suit, pilot, false, true).is_empty(), "a fuel cell is not wasted while standing on the ground")
 	pilot.grounded = false
-	used = Services.apply_supplies(eco, suit, pilot, false)
+	check.call(Services.apply_supplies(eco, suit, pilot, false, false).is_empty(), "walking off a ledge with an empty tank does not burn a fuel cell")
+	used = Services.apply_supplies(eco, suit, pilot, false, true)
 	check.call("fuel_cell" in used and pilot.fuel == 100.0 and int(eco.items.fuel_cell) == 1, "an empty jetpack in mid-air burns one fuel cell")
 	eco.items["power_cell"] = 1
 	eco._equipment["auger_drill"] = true
 	eco.equip("auger_drill")
 	eco.tool_energy = 0.0
-	check.call(Services.apply_supplies(eco, suit, pilot, false).is_empty() and Services.apply_supplies(eco, suit, pilot, true) == PackedStringArray(["power_cell"]) and is_equal_approx(eco.tool_energy, eco.stat("tool_capacity")), "a power cell refills a dry powered tool only while cutting")
+	check.call(Services.apply_supplies(eco, suit, pilot, false, true).is_empty() and Services.apply_supplies(eco, suit, pilot, true, false) == PackedStringArray(["power_cell"]) and is_equal_approx(eco.tool_energy, eco.stat("tool_capacity")), "a power cell refills a dry powered tool only while cutting")
 	check.call(not Services.headlamp_on(eco, 4.0), "no headlamp without the equipment")
 	eco._equipment["headlamp"] = true
 	check.call(Services.headlamp_on(eco, 4.0) and not Services.headlamp_on(eco, 0.0), "the headlamp lights underground and switches off at the surface")
 	var pad := Transform3D(Basis.IDENTITY, Vector3(0, 10, 0))
-	check.call(Services.on_pad(pad, Vector3(0.4, 10.3, -0.3)) and not Services.on_pad(pad, Vector3(1.6, 10.3, 0)) and not Services.on_pad(pad, Vector3(0, 12.5, 0)), "a jump pad triggers only for a pilot standing on it")
+	# A standing pilot's origin is its capsule centre: pad top 0.32 + 0.87 boots.
+	check.call(Services.on_pad(pad, Vector3(0.4, 11.19, -0.3)) and Services.on_pad(pad, Vector3(0.0, 11.3, 0.0)) and not Services.on_pad(pad, Vector3(1.6, 11.19, 0)) and not Services.on_pad(pad, Vector3(0, 12.5, 0)), "a jump pad triggers for a pilot standing on it, with margin")
 	check.call(Services.LAUNCH_SPEED > 12.0 and Services.LAUNCH_SPEED < 18.0, "a jump pad launch reaches about 12 m")
 	return true
 
