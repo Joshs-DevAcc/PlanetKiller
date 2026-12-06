@@ -175,6 +175,8 @@ func _ready() -> void:
 	score.name = "Score"
 	add_child(score)
 	_apply_settings()
+	# Autoloads queue their own deferred settings at boot; apply ours again after them.
+	_apply_settings.call_deferred()
 	# A black veil above every menu covers the cut between station, orbit and surface.
 	var veil := CanvasLayer.new()
 	veil.layer = 20

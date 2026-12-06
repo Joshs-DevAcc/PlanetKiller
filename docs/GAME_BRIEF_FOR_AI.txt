@@ -135,7 +135,7 @@ Core pillars the creator (Joshua) asked for:
 
 2. TECH STACK AND HOW TO RUN
 ----------------------------
-- Engine: Godot 4.3 (standard build, not .NET). Language: plain GDScript. No plugins or
+- Engine: Godot 4.4 (standard build, not .NET). Language: plain GDScript. No plugins or
   engine modules, so it opens in a stock Godot install.
 - Repo: https://github.com/Joshs-DevAcc/PlanetKiller (work happens on a branch with an open
   pull request; the creator plays it on Windows).
@@ -452,11 +452,11 @@ Physics layers: 1 = terrain and solid build pieces, 8 = monster hitboxes (layer 
 9. HOW TO ASK FOR HELP WITH THIS BRIEF
 -------------------------------------
 Good prompts to give another AI along with this file:
-- "Design the drill tank vehicle for this Godot 4.3 GDScript game: controls, upgrades
+- "Design the drill tank vehicle for this Godot 4.4 GDScript game: controls, upgrades
   (with numbers in the same style as scripts/data/upgrades.gd), and the scripts to add."
 - "Propose a balanced price/value table for all upgrades so the game takes about 3 hours
   to reach the core."
 - "Plan the automation tier: what robots, machines and recipes to add, and how they
   connect to the existing storage and crafting system."
-When asking for code, mention: Godot 4.3, GDScript with static typing, no plugins,
+When asking for code, mention: Godot 4.4, GDScript with static typing, no plugins,
 everything built from code, data in scripts/data/*.gd, and the Game autoload API above.

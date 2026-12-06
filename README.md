@@ -43,7 +43,7 @@ Choose **Original quarry** on the title screen for the previous expedition, its 
 
 ## Play it
 
-1. Install **Godot 4.3** or newer 4.x (the standard build, not .NET): https://godotengine.org/download
+1. Install **Godot 4.4** or newer 4.x (the standard build, not .NET): https://godotengine.org/download
 2. Open Godot, click **Import**, and pick the `project.godot` file in this folder.
 3. Press **F5** (or the ▶ button at the top right) to play.
 

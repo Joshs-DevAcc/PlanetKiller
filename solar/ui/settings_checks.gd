@@ -48,6 +48,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	tree.root.add_child(viewport)
 	var game = Scene.instantiate()
 	viewport.add_child(game)
+	var Legacy = load("res://scripts/game_state.gd")
+	check.call(Legacy.solar_owns_window(game) and not Legacy.solar_owns_window(null), "the legacy settings leave the window mode alone while Solar Frontier runs")
 	var pilot = game.pilot
 	game._command("play", "")
 	game._command("close", "")
