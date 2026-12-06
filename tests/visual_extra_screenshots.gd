@@ -77,7 +77,8 @@ func _capture() -> void:
 	quit()
 
 func shot(path: String) -> void:
-	for i in 4:
+	# Long enough for page fades and the title's slide-in to settle.
+	for i in 16:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	_save(path)
