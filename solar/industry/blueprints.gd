@@ -1,11 +1,15 @@
 extends RefCounted
 ## Shared between the workshop, construction palette, snap solver and freight graph.
-const PANELS := ["floor", "grate", "platform", "ceiling", "roof", "mount"]
-const WALLS := ["wall", "door", "window", "bulkhead", "support"]
+const PANELS := ["floor", "grate", "platform", "ceiling", "roof", "mount", "foundation", "skylight"]
+const WALLS := ["wall", "door", "window", "bulkhead", "support", "glass_wall", "archway", "shutter", "railing"]
 const LINKS := ["inlet", "belt", "splitter", "merger", "junction", "filter", "outlet", "collector", "depot"]
 const MACHINES := ["inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
-const KITS := ["floor","grate","platform","ceiling","roof","mount","wall","door","window","bulkhead","support","stairs","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
-const STRUCTURES := ["floor","wall","window","door","grate","platform","stairs","support","ceiling","roof","bulkhead","mount"]
+const KITS := ["floor","grate","platform","ceiling","roof","mount","wall","door","window","bulkhead","support","stairs","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
+## Base-building fixtures (base_kits.gd): stand on a deck centre or on open ground.
+const FIXTURES := ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
+## Fixtures you right-click to use.
+const SERVICES := ["locker","medbay","crusher"]
+const STRUCTURES := ["floor","wall","window","door","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","foundation","glass_wall","archway","shutter","railing","skylight","ramp"]
 const RECIPES := {
 	"first_line":{"name":"First conveyor line","desc":"Build one complete line. Place the bore with 7, then use B to connect an intake, up to four belts and a stockpile.","group":"Industry","cost":{"stone":16,"iron":10,"copper":6},"outputs":{"extractor":1,"inlet":1,"belt":4,"depot":1},"tech":"freight_network"},
 	"grate":{"name":"Grated flooring","desc":"Open steel footing for industrial decks","group":"Construction","cost":{"stone":2,"iron":1},"count":2},
@@ -31,4 +35,11 @@ const RECIPES := {
 }
 
 static func label(kind: String) -> String:
+	if not RECIPES.has(kind):
+		var kit: Dictionary = preload("res://solar/industry/base_kits.gd").RECIPES.get(kind,{})
+		if kit.has("name"): return str(kit.name)
 	return str(RECIPES.get(kind,{}).get("name",kind.capitalize()))
+
+## Pieces that sit on a deck centre or open ground instead of an edge socket.
+static func free_standing(kind: String) -> bool:
+	return kind in MACHINES or kind in FIXTURES or kind == "ramp"

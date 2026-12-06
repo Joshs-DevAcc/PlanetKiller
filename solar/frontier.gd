@@ -22,7 +22,7 @@ const Score = preload("res://solar/audio/score.gd")
 const Breakup = preload("res://solar/world/breakup.gd")
 ## Share of each carried ore the recovery drone leaves behind when the suit fails.
 const KNOCKOUT_LOSS := 0.35
-const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
+const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
 var industry := Industry.new()
 static var use_saves := true
 static var settings_path := Settings.PATH
