@@ -420,6 +420,7 @@ func _command(action: String, argument: String) -> void:
 			if pilot.at_station() and pilot.launch_shuttle(): _play()
 		"station":
 			if pilot.at_station(): _home()
+			elif pilot.mode == "shuttle" and pilot.transfer_active(): _notice("Transfer in progress. Plot the next route after arrival.")
 			elif pilot.dispatch_station(): _play()
 		"conveyor_trial":
 			if ui.screen == "title": _conveyor_trial()
@@ -522,9 +523,11 @@ func _command(action: String, argument: String) -> void:
 			if not world.can_land(selected):
 				_notice(world.unlock_hint(selected))
 				return
-			if pilot.mode == "shuttle" and pilot.dispatch_to(selected):
+			if pilot.mode == "shuttle" and pilot.transfer_active():
+				_notice("Transfer in progress. Plot the next route after arrival.")
+			elif pilot.mode == "shuttle" and pilot.dispatch_to(selected):
 				_play()
-			else:
+			elif pilot.mode != "shuttle":
 				_notice("Board the shuttle with F to start a transfer.")
 		"fracture":
 			if not confirm_core:
@@ -895,7 +898,7 @@ func _primary(at_contact := false) -> void:
 			var dropped := "%d loose ore dropped" % Spoil.units(excess)
 			message = dropped if pickup.is_empty() else message + "   ·   " + dropped
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
-			message += "   ·   First sample ready! Tab → Contracts to claim 35 cr."
+			message += "   ·   First core sample ready! Tab → Contracts to claim %d cr." % economy.contract_pay("first_cut")
 		if previous_level != economy.level:
 			message += "   ·   Reached level %d" % economy.level
 		if not core_seen[id] and report.get("core",false):
@@ -1089,7 +1092,7 @@ func _update_instruments() -> void:
 	elif pilot.at_station():
 		cue = "Tab for station services   ·   B for construction kits"
 	elif economy.level == 1 and economy.cargo_used() == 0 and (shift.hidden or shift.status == "complete"):
-		cue = "Mine 8 ore, then claim First sample in Contracts"
+		cue = "Mine 8 ore, then claim First core sample in Contracts"
 	if pilot.at_station():
 		var hit: Dictionary = pilot.target_hit(5.0)
 		if not hit.is_empty():

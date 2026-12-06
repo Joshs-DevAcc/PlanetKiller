@@ -118,6 +118,11 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	system.mine(0,system.center_of(0),system.radius_of(0)*0.86)
 	check.call(system.progress(0) >= 0.5 and system.can_land(1) and not system.can_land(2), "real excavation licenses Rime and leaves the next gate closed")
 	game._command("transfer","1")
+	game._open_chart()
+	game._command("select","0")
+	game._command("transfer","0")
+	check.call(pilot.transfer_active() and "Transfer in progress" in game.ui.toast_label.text and not "Board the shuttle" in game.ui.toast_label.text, "re-plotting during a transfer explains the shuttle is already under way (%s)" % game.ui.toast_label.text)
+	game._play()
 	for i in 480:
 		await tree.physics_frame
 		if not pilot.transfer_active():
