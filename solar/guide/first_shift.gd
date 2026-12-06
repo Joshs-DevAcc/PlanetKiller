@@ -97,12 +97,14 @@ func guide(eco, place: String, vesper_cleared: float) -> Dictionary:
 				result.text = "Land on Vesper. Press M and pick Vesper, or fly back and deploy from the station."
 		"mine":
 			var mined: int = mini(eco.metric("mined"), SAMPLE)
+			# The counter keeps its own line and non-breaking spaces so it never wraps as "0 /" + "8 ore".
+			var counter := "\n%d\u00a0/\u00a0%d\u00a0ore" % [mined, SAMPLE]
 			if place == "surface":
-				result.text = "Left-click rock to cut it. Ore lands in your cargo.   %d / %d ore" % [mined, SAMPLE]
+				result.text = "Left-click rock to cut it. Ore lands in your cargo." + counter
 				if mined == 0:
 					result.text += "\nRight-click a rock face to scan what it is worth."
 			else:
-				result.text = "Get back to Vesper's surface and mine.   %d / %d ore" % [mined, SAMPLE]
+				result.text = "Get back to Vesper's surface and mine." + counter
 		"claim":
 			result.buttons = ["Contracts"]
 			result.rows = ["first_cut"]

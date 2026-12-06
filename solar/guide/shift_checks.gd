@@ -22,7 +22,8 @@ static func _ledger(check: Callable) -> void:
 	shift.observe(eco, false, "foot", 0)
 	eco.collect({"stone": 5}, 0)
 	var line: String = shift.guide(eco, "surface", 0.0).text
-	check.call(shift.current(eco) == 1 and "5 / 8" in line, "the mining step counts live ore (%s)" % line)
+	check.call(shift.current(eco) == 1 and "5\u00a0/\u00a08\u00a0ore" in line, "the mining step counts live ore (%s)" % line)
+	check.call(line.split("\n").has("5\u00a0/\u00a08\u00a0ore"), "the ore counter sits on its own unbreakable line")
 	eco.collect({"stone": 4, "iron": 1}, 0)
 	shift.observe(eco, false, "foot", 0)
 	check.call(shift.current(eco) == 2, "eight units of ore finish the mining step")

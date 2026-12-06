@@ -503,8 +503,15 @@ func strike_feedback(pickups: Array) -> void:
 
 func _toasts() -> void:
 	toast_label = _txt(self,"",17,AMBER,true,true)
-	_anchor(toast_label,Vector4(0.5,1,0.5,1),Vector4(-380,-143,380,-98))
-	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Notices live on the left, clear of the guide card in the bottom-right corner.
+	# In the field they stack above the prompt panel; on menus they sit in the bottom-left margin.
+	if screen == "play":
+		_anchor(toast_label,Vector4(0,1,0,1),Vector4(20,-160,528,-108))
+	else:
+		_anchor(toast_label,Vector4(0,1,0,1),Vector4(40,-66,560,-14))
+	toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	toast_label.add_theme_constant_override("outline_size",5)
 	toast_label.add_theme_color_override("font_outline_color",INK)
 
@@ -517,8 +524,19 @@ func message(line: String) -> void:
 		toast_label.scale = Vector2.ONE*1.08
 		toast_label.create_tween().tween_property(toast_label,"scale",Vector2.ONE,.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+## If the guide card has grown into the notice's corner, lift the notice above it.
+func _keep_toast_clear() -> void:
+	if not is_instance_valid(toast_label) or not is_instance_valid(guide_card) or not guide_card.visible:
+		return
+	var card := guide_card.get_global_rect()
+	var notice := toast_label.get_global_rect()
+	if notice.intersects(card):
+		toast_label.offset_top -= notice.end.y - card.position.y + 8
+		toast_label.offset_bottom -= notice.end.y - card.position.y + 8
+
 func _process(delta: float) -> void:
 	if toast_left > 0:
+		_keep_toast_clear()
 		toast_left -= delta
 		if is_instance_valid(toast_label):
 			toast_label.modulate.a = clampf(toast_left/0.6,0.0,1.0)
@@ -847,7 +865,7 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_clear("desk")
 	tab = topic if TABS.has(topic) else "research"
 	var page := _page_parent()
-	if _guiding():
+	if _guiding() and tab != "research":
 		# Leave room for the guide card under the list.
 		page.offset_bottom = -170
 	var header := _row(page,10)
@@ -869,7 +887,13 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_toasts()
 
 func _research(page: VBoxContainer) -> void:
-	var content := _row(page,9)
+	# The inspector keeps the full page height; while the guide is showing, its card
+	# sits under the rail and map instead, so the comparison rows are not squeezed.
+	var outer := _row(page,9)
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var left := _stack(outer,6)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var content := _row(left,9)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var rail := _panel(content,true,8)
 	rail.custom_minimum_size.x = 151
@@ -901,7 +925,7 @@ func _research(page: VBoxContainer) -> void:
 	tree_map.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	tree_map.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	drawing.add_child(tree_map)
-	var side := _panel(content,true,15)
+	var side := _panel(outer,true,15)
 	side.custom_minimum_size.x=clampf(size.x*0.25,239,330)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -914,7 +938,12 @@ func _research(page: VBoxContainer) -> void:
 	tree_map.view_changed.connect(_scale_text)
 	_describe_skill(tree_map.selected)
 	_scale_text()
-	_txt(page,"Drag to pan   ·   Scroll to zoom   ·   Select a skill to inspect its upgrades",15,MUTED)
+	_txt(left,"Drag to pan   ·   Scroll to zoom   ·   Select a skill to inspect its upgrades",15,MUTED)
+	if _guiding():
+		var room := Control.new()
+		room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		room.custom_minimum_size.y = 150
+		left.add_child(room)
 
 func _choose_group(branch: String) -> void:
 	tree_map.select_group(branch)
@@ -1237,6 +1266,8 @@ func _guide_card() -> void:
 	add_child(guide_card)
 	if screen == "play":
 		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-426,-102,-18,-18))
+	elif screen == "desk" and tab == "research":
+		_anchor(guide_card,Vector4(0,1,0,1),Vector4(36,-140,600,-28))
 	else:
 		_anchor(guide_card,Vector4(1,1,1,1),Vector4(-440,-140,-36,-28))
 	guide_card.grow_vertical = Control.GROW_DIRECTION_BEGIN

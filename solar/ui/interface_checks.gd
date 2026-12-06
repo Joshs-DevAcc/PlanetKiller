@@ -94,6 +94,29 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await tree.process_frame
 	var status: Control = ui.hud_stats.get_parent().get_parent()
 	check.call(status.get_global_rect().end.x <= viewport.size.x and status.get_global_rect().position.x >= 0,"long status readouts grow the HUD card inward instead of off screen")
+	ui.set_guide({"active":true,"hidden":false,"steps":[["Mine 8 ore",false]],"step":1,"total":6,"label":"FIRST SHIFT  ·  2 / 6","title":"Mine 8 ore","text":"Left-click rock to cut it. Ore lands in your cargo.\n0\u00a0/\u00a08\u00a0ore\nRight-click a rock face to scan what it is worth.","buttons":[],"rows":[]})
+	ui.message("Skimrunner online. Space rises, Ctrl or C descends, F dismounts and Q fires the arc pistol at anything that moves.")
+	await tree.process_frame
+	await tree.process_frame
+	var notice_rect: Rect2 = ui.toast_label.get_global_rect()
+	var card_rect: Rect2 = ui.guide_card.get_global_rect()
+	var prompt_rect: Rect2 = ui.hud_use.get_parent().get_parent().get_global_rect()
+	check.call(ui.guide_card.visible and not notice_rect.intersects(card_rect) and not notice_rect.intersects(prompt_rect) and notice_rect.position.y >= 0, "field notices stack clear of the guide card and prompt panel (%s vs %s)" % [notice_rect, card_rect])
+	ui.station_home()
+	ui.message("Docked. Cargo kept in the hold.")
+	await tree.process_frame
+	await tree.process_frame
+	check.call(not ui.toast_label.get_global_rect().intersects(ui.guide_card.get_global_rect()), "station notices stay clear of the guide card")
+	ui.desk("research")
+	ui.message("Research complete.")
+	await tree.process_frame
+	await tree.process_frame
+	await tree.process_frame
+	var side_panel: Control = ui.inspector.get_parent().get_parent()
+	var side_rect: Rect2 = side_panel.get_global_rect()
+	check.call(not side_rect.intersects(ui.guide_card.get_global_rect()) and side_rect.end.y > viewport.size.y - 60 and not ui.toast_label.get_global_rect().intersects(ui.guide_card.get_global_rect()), "the research inspector keeps the full page height beside the guide card (%s)" % side_rect)
+	ui.play()
+	ui.gauges(1.0,.4,true)
 	ui.aim("ore","Iron  ·  5 cr")
 	ui.strike_feedback([{"text":"+2 Iron","color":Color.ORANGE},{"text":"+1 Basalt","color":Color.GRAY}])
 	check.call(ui.hud_fx.aim=="ore" and ui.hud_fx._pickups.size()==2 and is_equal_approx(ui.hud_cargo.value,1.0),"the reticle names ore in reach and strikes float their pickups")
