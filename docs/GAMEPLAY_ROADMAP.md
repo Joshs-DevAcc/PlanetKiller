@@ -32,6 +32,10 @@ A starter line dispatches two units per second at 2.8 m/s. Bearings speed up an 
 
 A charging pedestal refills the suit and equipped tools. After researching phase transit, visit a second planet by shuttle and install a phase pad at each base. Right-click either pad to choose the destination. An obstructed landing blocks the trip, and a destroyed pad drops off the destination list.
 
+## Finishing pass playtest
+
+Press **Escape** in play: the pause page should stop the clock, and Settings changes (fullscreen, field of view, music) should survive a restart. Bore under 3 m or more of rock on Vesper and meet the cave fauna. Check that the reticle rings a creature before **Q** fires, that a mite behind a wall or closed door cannot bite, and that creatures leave within about 2 s of stepping under open sky. Let the suit fail once and read the recovery notice. Listen for the deep-cave music to start and stop without flapping at a cave mouth, and for the field music to carry on while the skill tree is open in the field. Fracture the last core, skip one cinematic with **Escape** (the rumble should fade), and read the **Expedition complete** summary, then reopen it from **Expedition record** in the chart.
+
 ## Expansion checklist and playtest notes
 
 - [x] Add independent active expeditions, legacy imports, browsable previews, checkpoints and confirmed deletion.
