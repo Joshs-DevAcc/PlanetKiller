@@ -931,7 +931,8 @@ func help() -> void:
 		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
 		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
 		["Caves","Q  Fire arc pistol (anywhere on foot; hold to keep firing). Creatures roam caves under 3 m or more of rock.\nSuit integrity shows under the cargo bar and repairs itself a few seconds after the last hit. If it fails, a recovery drone returns you to the station and 35% of the ore you carry is lost."],
-		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu.\nMusic follows the expedition: station, flight, surface, deep caves and the finale. Set its level under Settings · Audio · Music."]
+		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu.\nMusic follows the expedition: station, flight, surface, deep caves and the finale. Set its level under Settings · Audio · Music."],
+		["Skill tree and selling","S sells every ore in your backpack from any menu page (or use Sell cargo in the header).\nDouble-click a skill, or select it and press Enter, to research it. Ready lists everything you can buy now. Type in Search to find any skill."]
 	]:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)
@@ -1048,6 +1049,10 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_txt(header,TABS[tab],38,TEXT,true)
 	_flex(header)
 	_readout(header,"LV %02d   /   %d cr" % [eco.level,eco.credits],16,MINT)
+	var worth: int = eco.cargo_value()
+	var sell := _cmd(header,"Sell cargo · %d cr  (S)" % worth,"sell_cargo","",worth > 0,true)
+	sell.disabled = worth <= 0
+	sell.tooltip_text = "Sell every ore in your backpack. Shortcut: S"
 	_cmd(header,"Controls","help","",false,true)
 	_cmd(header,"Back","close","",false,true)
 	var nav := _row(page,5)

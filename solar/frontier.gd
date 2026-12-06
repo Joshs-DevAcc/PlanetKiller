@@ -579,6 +579,25 @@ func _command(action: String, argument: String) -> void:
 			_save()
 		"guide":
 			_toggle_guide()
+		"sell_cargo":
+			_sell_cargo()
+
+## S on any menu page, or the header button: sell every ore in the backpack (and the
+## pod hold when it is in reach) through the market's own sell-all.
+func _sell_cargo() -> void:
+	if economy.cargo_used() == 0 or economy.cargo_value() <= 0:
+		_notice("Nothing to sell. Your backpack is empty." if economy.cargo_used() == 0 else "Nothing in your backpack is worth credits.")
+		return
+	var result: String = economy.perform("market", "sell_all")
+	shift.note_action("market", "sell_all", result)
+	if ui.screen == "desk":
+		ui.desk(ui.tab, true)
+	elif ui.screen == "station":
+		ui.station_home()
+	_notice(result)
+	_sound("buy")
+	_update_shift()
+	_save()
 
 func _input(event: InputEvent) -> void:
 	if ui == null:
@@ -647,6 +666,8 @@ func _input(event: InputEvent) -> void:
 				slot = key - KEY_1
 				turns = 0
 			_: return
+	elif ui.screen in ["desk", "station"] and key == KEY_S:
+		_command("sell_cargo", "")
 	elif ui.screen in ["chart", "desk", "station", "help","industry","pause","settings"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
 		_command("close", "")
 	else:
