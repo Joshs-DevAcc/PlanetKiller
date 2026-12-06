@@ -376,7 +376,11 @@ func _close_menu() -> void:
 			"station": _home()
 			"desk": ui.desk(ui.tab, true)
 			"chart": _draw_chart()
-			_: _play()
+			"settings": ui.settings(ui.settings_tab)
+			"complete": _show_record(record_origin)
+			_:
+				if started: _play()
+				else: _title()
 	elif ui.screen == "station":
 		_play()
 	elif chart_from_title:
@@ -395,7 +399,9 @@ func _command(action: String, argument: String) -> void:
 		"home":
 			if pilot.at_station(): _home()
 		"help":
-			help_origin = ui.screen
+			# Settings opened from the handbook goes back to it without forgetting where the handbook came from.
+			if not (ui.screen == "settings" and settings_origin == "help"):
+				help_origin = ui.screen
 			pilot.set_active(false)
 			ui.help()
 		"research": _desk("research")
@@ -438,7 +444,8 @@ func _command(action: String, argument: String) -> void:
 		"resume":
 			if ui.screen == "pause": _play()
 		"settings":
-			if ui.screen != "settings": settings_origin = ui.screen
+			if ui.screen != "settings" and not (ui.screen == "help" and help_origin == "settings"):
+				settings_origin = ui.screen
 			pilot.set_active(false)
 			ui.settings(argument if not argument.is_empty() else "controls")
 		"settings_tab":
