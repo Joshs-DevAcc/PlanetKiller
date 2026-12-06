@@ -1,7 +1,7 @@
 extends RefCounted
 ## Camera-local motion consumes the rig's existing strike clock and mount.
 const PICK_TIP := preload("res://solar/pilot/fieldworks/tool_model.gd").PICK_TIP
-const READY_TIP := Vector3(.12,-.035,-.82)
+const READY_TIP := Vector3(.135,-.205,-.95)
 const LIFT_TIP := Vector3(.105,.115,-.66)
 const CONTACT_TIP := Vector3(0,0,-1.10)
 const PICK_ANGLE := Vector3(.27,.52,-.025)
