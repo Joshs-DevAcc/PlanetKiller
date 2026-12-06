@@ -218,7 +218,9 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 		await tree.physics_frame
 	var mounted: bool = pilot.engage_hovercraft()
 	eco.vehicle_cargo = {"gold": 4}
+	eco.cargo = {}
 	fauna.pilot_hurt.emit(1000.0)
+	check.call(not ("Lost 0" in game.ui.toast_label.text) and "intact" in game.ui.toast_label.text, "a knockout with an empty pack does not report losing 0 ore (%s)" % game.ui.toast_label.text)
 	check.call(mounted and pilot.at_station() and pilot.mode == "foot" and eco.has_vehicle("hovercraft") and int(eco.vehicle_cargo.get("gold", 0)) == 4, "a hovercraft knockout returns the pilot on foot and keeps the hovercraft and its pod (%s, %s)" % [pilot.mode, str(eco.vehicle_cargo)])
 	var old_save: Dictionary = game.snapshot()
 	old_save.erase("suit")

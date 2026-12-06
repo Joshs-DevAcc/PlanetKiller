@@ -1026,7 +1026,7 @@ func _knockout() -> void:
 	_home()
 	suit.repair(economy)
 	_sound("deny")
-	_notice("Suit failure. Recovery drone returned you to the station. Lost %d ore." % lost)
+	_notice("Suit failure. Recovery drone returned you to the station. " + ("Lost %d ore." % lost if lost > 0 else "Your cargo came through intact."))
 	_save()
 
 func _creature_killed(kind: String, bounty: int) -> void:
