@@ -738,7 +738,7 @@ func help() -> void:
 		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
 		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
 		["Caves","Q fires the arc pistol (underground). Hold Q to keep firing. Creatures roam caves under 3 m or more of rock.\nSuit integrity shows under the cargo bar and repairs itself a few seconds after the last hit. If it fails, a recovery drone returns you to the station and 35% of the ore you carry is lost."],
-		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu."]
+		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu.\nMusic follows the expedition: station, flight, surface, deep caves and the finale. Set its level under Settings · Audio · Music."]
 	]:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)

@@ -638,6 +638,8 @@ func _run() -> void:
 	_check(fauna_ok == true, "suit, cave fauna and arc pistol checks completed")
 	var finale_ok = await load("res://solar/world/breakup_checks.gd").run(self, _check)
 	_check(finale_ok == true, "core breakup and expedition summary checks completed")
+	var score_ok = await load("res://solar/audio/score_checks.gd").run(self, _check)
+	_check(score_ok == true, "procedural soundtrack checks completed")
 	var solar_complete = await load("res://tests/solar_checks.gd").run(self, _check)
 	_check(solar_complete == true, "the complete solar campaign integration suite ran")
 	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)

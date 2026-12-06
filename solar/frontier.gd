@@ -18,6 +18,7 @@ const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
 const Fauna = preload("res://solar/fauna/fauna.gd")
 const Suit = preload("res://solar/fauna/suit.gd")
+const Score = preload("res://solar/audio/score.gd")
 const Breakup = preload("res://solar/world/breakup.gd")
 ## Share of each carried ore the recovery drone leaves behind when the suit fails.
 const KNOCKOUT_LOSS := 0.35
@@ -84,6 +85,7 @@ var strike_left := 0.0
 var latched := false
 var fader: ColorRect
 var fauna
+var score
 var suit := Suit.new()
 var pistol_left := 0.0
 var manages_window_quit := false
@@ -169,6 +171,9 @@ func _ready() -> void:
 	ui.command.connect(_command)
 	settings = Settings.read(settings_path)
 	ui.settings_values = settings
+	score = Score.new()
+	score.name = "Score"
+	add_child(score)
 	_apply_settings()
 	# A black veil above every menu covers the cut between station, orbit and surface.
 	var veil := CanvasLayer.new()
@@ -350,6 +355,7 @@ func _desk(topic: String) -> void:
 func _apply_settings() -> void:
 	pilot.configure_view(float(settings["mouse_sensitivity"]),bool(settings["invert_y"]),float(settings["fov"]))
 	Settings.apply(settings,get_viewport(),world.environment,world.sun)
+	if score != null: score.set_volume(float(settings["music"]))
 
 func _pause() -> void:
 	pilot.set_active(false)
@@ -666,6 +672,7 @@ func _process(delta: float) -> void:
 	refresh_left -= delta
 	if refresh_left <= 0:
 		refresh_left = 0.10
+		_update_music()
 		if started and ui.screen != "library":
 			_check_routes()
 			_update_shift()
@@ -1311,6 +1318,28 @@ func _fractured_count() -> int:
 ## systems (music) hook in at this one place.
 func _begin_finale() -> void:
 	finale_pending = true
+	score.set_context("finale")
+
+## The soundtrack follows the screen and where the pilot is. Overlays (pause,
+## settings, handbook, library) keep whatever was playing.
+func _update_music() -> void:
+	score.set_world(pilot.body_id)
+	score.set_threat(fauna.threat() if ui.screen == "play" else 0.0)
+	score.set_context(_music_place())
+
+func _music_place() -> String:
+	if not started:
+		return "title"
+	match ui.screen:
+		"complete": return "finale"
+		"breakup": return "finale" if finale_pending else "flight"
+		"station", "desk", "industry": return "station"
+		"chart": return "station" if pilot.at_station() else "flight"
+		"play":
+			if pilot.at_station(): return "station"
+			if pilot.mode == "shuttle": return "flight"
+			return "deep" if fauna.underground_depth() > 3.0 else "surface"
+	return ""
 
 func _play_breakup(id: int) -> void:
 	_stop_breakup()
