@@ -4,6 +4,7 @@ extends RefCounted
 const Technology = preload("res://solar/economy/technology.gd")
 const Blueprints = preload("res://solar/industry/blueprints.gd")
 const Expansion = preload("res://solar/economy/research_expansion.gd")
+const BaseKits = preload("res://solar/industry/base_kits.gd")
 
 ## Ores at or above this price count as rare for Geology and Trade research.
 const RARE_PRICE := 30
@@ -63,7 +64,7 @@ const STARTER_RECIPES := {
 }
 
 # Shop equipment and consumables. Ore prices and purchases intentionally use different markets.
-const STOCK := {
+const STARTER_STOCK := {
 	"dynamite": {"name": "Flux dynamite", "price": 22},
 	"floor": {"name": "Deck panel", "price": 12},
 	"wall": {"name": "Bulkhead", "price": 15},
@@ -111,7 +112,8 @@ const STARTER_RESEARCH := {
 	"syndicate": {"name": "Prospectors' syndicate", "branch": "Trade", "desc": "+15% ore sale value", "level": 7, "cost": 4200, "requires": ["exchange", "freight"], "bonus": {"sale_bonus": 0.15}},
 }
 
-static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES])
+static var STOCK := _combined([STARTER_STOCK, BaseKits.STOCK])
+static var RECIPES := _combined([STARTER_RECIPES, Technology.RECIPES, Blueprints.RECIPES, BaseKits.RECIPES])
 static var RESEARCH := _combined([STARTER_RESEARCH, Technology.RESEARCH, Expansion.RESEARCH])
 static var TOOLS := _combined([STARTER_TOOLS, Technology.TOOLS])
 static var ASSAY_PRIORITY := _assay_priority()

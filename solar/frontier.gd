@@ -22,7 +22,7 @@ const Score = preload("res://solar/audio/score.gd")
 const Breakup = preload("res://solar/world/breakup.gd")
 ## Share of each carried ore the recovery drone leaves behind when the suit fails.
 const KNOCKOUT_LOSS := 0.35
-const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
+const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
 var industry := Industry.new()
 static var use_saves := true
 static var settings_path := Settings.PATH
@@ -585,6 +585,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		latched = false
+	# While holding a build kit, the wheel steps through the other kits you own.
+	if ui.screen == "play" and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and pilot.mode == "foot" and slot >= 2 and slot != 6:
+		var next: int = industry.cycle_kit(SLOTS, slot, economy.items, -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+		if next != slot:
+			slot = next
+			turns = 0
+			_update_instruments()
+		get_viewport().set_input_as_handled()
+		return
 	if ui.screen == "chart":
 		if event is InputEventMouseButton:
 			var right_of_menu: bool = event.position.x > 410
@@ -1102,7 +1111,7 @@ func _update_instruments() -> void:
 	pilot.show_charge(slot == 1, not is_instance_valid(fuse_marker) and int(economy.items.get("dynamite",0)) > 0)
 	var id: int = pilot.body_id
 	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
-	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
+	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [Plans.label(SLOTS[slot]) if slot >= 2 else SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
 	var cue := "Mine with left click   ·   Tab opens skills"
 	var building: bool = pilot.mode == "foot" and slot >= 2
 	var plan := _plan(_target()) if building else {}
@@ -1113,7 +1122,7 @@ func _update_instruments() -> void:
 		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
 		cue = "Space rise   ·   Ctrl descend   ·   X brake   ·   Click to cut   ·   V stow"
 	elif slot >= 2 and slot != 6:
-		cue = "Aim at an open socket or clear footing" if plan.is_empty() else str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim"))
+		cue = "Aim at an open socket or clear footing   ·   Wheel switches kit" if plan.is_empty() else str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim   ·   Wheel switches kit"))
 	elif slot == 6:
 		var route: int = extractors.route_for(turns)
 		cue = "%s bore   ·   R change path   ·   Click to place" % extractors.ROUTES[route]
@@ -1205,10 +1214,10 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		return
 	if not hit.collider.has_meta("solar_body"):
 		var kit := str(hit.collider.get_meta("kit",""))
-		if kit in Plans.MACHINES:
+		if kit in Plans.MACHINES or kit in Plans.SERVICES:
 			ui.aim("use","Right click · "+Plans.label(kit))
 		else:
-			ui.aim("use" if hit.collider.has_meta("solar_bore") or kit == "door" else "none")
+			ui.aim("use" if hit.collider.has_meta("solar_bore") or kit in ["door","shutter"] else "none")
 		return
 	if slot == 6:
 		ui.aim("build")

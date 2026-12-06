@@ -2,6 +2,7 @@ extends RefCounted
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Machinery = preload("res://solar/industry/field_machinery.gd")
 const Sample = preload("res://solar/industry/mineral_sample.gd")
+const Kits = preload("res://solar/industry/base_kits.gd")
 
 static func set_flow(part: StaticBody3D, active: bool) -> void:
 	if not part.has_meta("moving_deck"): return
@@ -48,6 +49,7 @@ static func set_bin_fill(part: StaticBody3D, total: int, capacity: int) -> void:
 		for i in range(index,gauge.get_child_count()): gauge.get_child(i).hide()
 
 static func dimensions(kind: String) -> Vector3:
+	if Kits.SIZES.has(kind): return Kits.SIZES[kind]
 	if kind in Plans.PANELS: return Vector3(2.8,0.18 if kind != "roof" else 0.42,2.8)
 	if kind == "stairs": return Vector3(2.8,2.45,2.8)
 	if kind == "support": return Vector3(.38,2.45,.38)
@@ -124,6 +126,9 @@ static func _furnish(builder, body: StaticBody3D, kind: String, bend: int) -> vo
 	var steel: Material = builder.steel
 	var trim: Material = builder.trim
 	var accent: Material = builder.signal_paint
+	if Kits.SIZES.has(kind):
+		Kits.furnish(builder, body, kind)
+		return
 	if kind in Plans.PANELS:
 		builder._box(body, Vector3(2.8,.13,2.8),Vector3(0,.065,0),trim)
 		match kind:

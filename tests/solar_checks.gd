@@ -251,6 +251,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(migrated.version == 3 and system.can_land(2), "grandfathered landing permits survive subsequent saves")
 	var industry_ok = await preload("res://tests/fieldworks_industry_checks.gd").run(game,tree,check)
 	check.call(industry_ok == true, "the Fieldworks industry integration suite completed")
+	var kits_ok = await preload("res://solar/industry/kit_checks.gd").in_game(game,tree,check)
+	check.call(kits_ok == true, "the base-building integration checks completed")
 	await _check_drill_overflow(game,tree,check)
 	viewport.queue_free()
 	await tree.process_frame

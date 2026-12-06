@@ -6,6 +6,7 @@ const BeltSnap = preload("res://solar/industry/belt_snap.gd")
 const BeltPreview = preload("res://solar/industry/belt_preview.gd")
 const Freight = preload("res://solar/industry/freight.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Kits = preload("res://solar/industry/base_kits.gd")
 const KITS := Plans.KITS
 const BAY := 2.8
 const HEIGHT := 2.45
@@ -27,6 +28,7 @@ var pit_rim := MeshInstance3D.new()
 var rim_shape := Vector2.ZERO
 var guide_arrow: MeshInstance3D
 var preview: MeshInstance3D
+var ghost: StandardMaterial3D
 var steel: StandardMaterial3D
 var trim: StandardMaterial3D
 var signal_paint: StandardMaterial3D
@@ -47,17 +49,20 @@ func _ready() -> void:
 	network.online = online
 	network.standby = standby
 	network.busy = warning
+	var services := preload("res://solar/industry/base_services.gd").new()
+	services.name = "Services"
+	add_child(services)
 	var freight_display := preload("res://solar/industry/freight_display.gd").new()
 	freight_display.name = "FreightLoads"
 	freight_display.network = network
 	add_child(freight_display)
 	preview = MeshInstance3D.new()
-	var ghost := _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
+	ghost = _material(Color(0.35, 0.92, 0.78, 0.38), 0.1)
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var ghost_mesh := BoxMesh.new()
-	ghost_mesh.material = ghost
-	preview.mesh = ghost_mesh
+	var ghost_box := BoxMesh.new()
+	ghost_box.material = ghost
+	preview.mesh = ghost_box
 	preview.visible = false
 	add_child(preview)
 	var arrow_mesh := PrismMesh.new()
@@ -108,12 +113,12 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 			if kind not in Plans.PANELS: return {}
 			point = base * Vector3(0,HEIGHT,-BAY)
 		elif host in Plans.WALLS:
-			if kind in Plans.MACHINES or kind == "stairs": return {}
+			if Plans.free_standing(kind) or kind == "stairs" or host == "railing": return {}
 			point = base * Vector3(0,HEIGHT,0)
 			if kind in Plans.PANELS:
 				point += base.basis.z*(BAY/2 if relative.z >= 0 else -BAY/2)
 		elif host in Plans.PANELS:
-			if kind in Plans.MACHINES or kind == "stairs":
+			if Plans.free_standing(kind) or kind == "stairs":
 				point = base.origin + base.basis.y*(.24 if host == "mount" else .18)
 			elif kind in Plans.WALLS:
 				point = base*(edge*BAY/2)
@@ -122,7 +127,7 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 			else:
 				point = base*(edge*BAY)
 		else:
-			if kind not in Plans.MACHINES: return {}
+			if not Plans.free_standing(kind): return {}
 			point = base*(edge*BAY)
 			parent_id = 0
 			ground_socket = deck_up.is_zero_approx()
@@ -203,10 +208,26 @@ func show_preview(plan: Dictionary) -> void:
 	if belt: belt_preview.update_shape(self, plan)
 	if not preview.visible: return
 	var size := Fittings.dimensions(plan.kind)
-	(preview.mesh as BoxMesh).size = size
-	preview.global_transform = plan.pose.translated_local(Vector3.UP*size.y*.5)
+	var shape := ghost_mesh(plan.kind)
+	preview.mesh = shape
+	preview.material_override = ghost
+	# Real models sit on their base; the fallback box is centred.
+	preview.global_transform = plan.pose if not shape is BoxMesh else plan.pose.translated_local(Vector3.UP*size.y*.5)
 	guide_arrow.visible = plan.kind in Plans.MACHINES or plan.kind == "stairs"
 	guide_arrow.position = Vector3(0,size.y*.5+.10,-size.z*.25)
+
+var _ghost_box := BoxMesh.new()
+
+## The real merged model of a kit for the placement ghost. Pieces drawn the
+## old way (floor, wall, door, window) fall back to their bounding box.
+func ghost_mesh(kind: String) -> Mesh:
+	if not fitting_models.has(kind) and (Plans.RECIPES.has(kind) or Kits.RECIPES.has(kind)):
+		var sample := StaticBody3D.new()
+		Fittings.install(self,sample,kind)
+		sample.free()
+	if fitting_models.has(kind): return fitting_models[kind].mesh
+	_ghost_box.size = Fittings.dimensions(kind)
+	return _ghost_box
 
 func _show_bore(plan: Dictionary) -> void:
 	var art = preload("res://solar/industry/bore_model.gd")
@@ -259,6 +280,8 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	if kind == "depot":
 		body.set_meta("freight",_stock(plan.get("freight",{})))
 		body.set_meta("deposited",_stock(plan.get("deposited",{})))
+	if kind == "locker":
+		body.set_meta("locker",_stock(plan.get("locker",{})))
 	if kind == "filter":
 		var filter := str(plan.get("filter",""))
 		body.set_meta("filter",filter if Catalog.ORES.has(filter) else "")
@@ -267,8 +290,10 @@ func place(plan: Dictionary, opened := false) -> StaticBody3D:
 	add_child(body)
 	body.global_transform = plan.pose
 	pieces.append(body)
-	if Plans.RECIPES.has(kind):
+	if Plans.RECIPES.has(kind) or Kits.RECIPES.has(kind):
 		Fittings.install(self,body,kind)
+		Kits.decorate(self,body,kind)
+		if kind == "shutter" and opened: Kits.roll(body,true)
 		var lift := float(plan.get("lift", 0.0))
 		if kind in Plans.LINKS and lift >= BeltSnap.LEG_MIN and lift <= BeltSnap.MAX_LIFT:
 			body.set_meta("lift", lift)
@@ -340,6 +365,9 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material, solid := tr
 	return part
 
 func operate(collider: Object) -> bool:
+	if collider is StaticBody3D and collider in pieces and collider.get_meta("kit", "") == "shutter":
+		Kits.roll(collider, not collider.get_meta("open"))
+		return true
 	if not collider is StaticBody3D or collider.get_meta("kit", "") != "door":
 		return false
 	_door(collider, not collider.get_meta("open"))
@@ -372,6 +400,11 @@ func _stock(raw: Variant) -> Dictionary:
 
 func _remove_piece(part: StaticBody3D) -> void:
 	if part.get_meta("kit") == "depot": network.salvage_depot(part)
+	if part.get_meta("kit") == "locker":
+		# A collapsed locker spills into the base's loose-freight bin.
+		var stock: Dictionary = part.get_meta("locker",{})
+		for ore in stock: network._salvage(part.get_meta("home_body"),"assayed",ore,int(stock[ore]))
+		stock.clear()
 	sites.erase(part.get_meta("site"))
 	pieces.erase(part)
 	part.collision_layer = 0
@@ -382,6 +415,8 @@ func reclaim_hint(part: Object) -> String:
 	if part not in pieces: return ""
 	if part.get_meta("kit") == "depot" and (not part.get_meta("freight").is_empty() or not part.get_meta("deposited").is_empty()):
 		return "Empty this stockpile before reclaiming it."
+	if part.get_meta("kit") == "locker" and not part.get_meta("locker",{}).is_empty():
+		return "Empty this locker before reclaiming it."
 	for piece in pieces:
 		if piece.get_meta("parent") == part.get_meta("site"):
 			return "Reclaim the attached construction first."
@@ -436,7 +471,7 @@ func serialize() -> Array:
 	for p in pieces:
 		var record := {"kind":p.get_meta("kit"), "pose":p.global_transform, "open":p.get_meta("open"),
 			"body":p.get_meta("home_body"),"site":p.get_meta("site"),"parent":p.get_meta("parent"),"anchored":p.get_meta("anchored")}
-		for key in ["freight","deposited","filter","port_version","bend","lift","coupled"]:
+		for key in ["freight","deposited","filter","port_version","bend","lift","coupled","locker"]:
 			if p.has_meta(key):
 				var value: Variant = p.get_meta(key)
 				record[key] = value.duplicate() if value is Dictionary else value

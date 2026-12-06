@@ -1191,7 +1191,7 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		for id in ["sell","buy"]:
 			_act(toolbar,"Sell cargo" if id=="sell" else "Buy supplies",_market_filter.bind(id),market_mode==id,true)
 	elif tab == "craft":
-		for id in ["Equipment","Components","Construction","Industry","Charges"]:
+		for id in ["Equipment","Supplies","Components","Construction","Utility","Decor","Industry","Charges"]:
 			_act(toolbar,id,_work_filter.bind(id),work_mode==id,true)
 	if tab != "contracts":
 		_txt(page,eco.inventory_text(),15,MINT,false,true)
@@ -1250,7 +1250,7 @@ func _catalog_page(page: VBoxContainer, previous: int) -> void:
 		var line:=_row(panel,10)
 		var symbol := "contract" if tab == "contracts" else "crystal"
 		if tab == "craft":
-			symbol = {"Components":"components","Construction":"construction","Industry":"machinery","Charges":"charges"}.get(work_mode,"drill")
+			symbol = {"Components":"components","Construction":"construction","Utility":"machinery","Decor":"construction","Supplies":"cargo","Industry":"machinery","Charges":"charges"}.get(work_mode,"drill")
 			if work_mode == "Equipment":
 				if entry.id == "extractor": symbol = "machinery"
 				elif "hover" in entry.id: symbol = "vehicle"

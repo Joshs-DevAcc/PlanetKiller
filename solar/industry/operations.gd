@@ -1,8 +1,28 @@
 extends RefCounted
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Kits = preload("res://solar/industry/base_kits.gd")
+const Services = preload("res://solar/industry/base_services.gd")
 var target_id := 0
 var group := "Construction"
+## Build palette tabs. Every kit appears in exactly one.
+const GROUPS := {
+	"Construction": Plans.STRUCTURES,
+	"Utility": ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher"],
+	"Decor": ["flag","planter","crates","mess_table","bench","antenna"],
+	"Industry": ["inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"],
+}
+
+## The next owned kit after slot `current` in hotbar order (step +1 or -1),
+## wrapping around. The tool, the dynamite and the bore slot are skipped.
+static func cycle_kit(slots: Array, current: int, items: Dictionary, step: int) -> int:
+	var kits: Array = []
+	for i in slots.size():
+		if i >= 2 and slots[i] != "extractor" and int(items.get(slots[i],0)) > 0: kits.append(i)
+	if kits.is_empty(): return current
+	var at := kits.find(current)
+	if at < 0: return kits[0] if step > 0 else kits[-1]
+	return kits[posmod(at+signi(step),kits.size())]
 
 func _page(game, title: String, hint: String, back := "close") -> VBoxContainer:
 	game.pilot.set_active(false)
@@ -28,21 +48,25 @@ func _list(ui,page) -> VBoxContainer:
 
 func palette(game) -> void:
 	var ui = game.ui
-	var page := _page(game,"Construction","Select a kit name for its Workshop guide. Equip a kit, aim at a socket and click to place. R changes the preview.")
+	var page := _page(game,"Build","Equip a kit, aim and click to place. R rotates, E reclaims, the mouse wheel switches between kits you own. Fabricate makes more right here.")
 	var tabs = ui._row(page)
-	for category in ["Construction","Industry"]:
+	for category in GROUPS:
 		ui._cmd(tabs,category,"palette_group",category,group==category,true)
 	ui._cmd(tabs,"Workshop","tab","craft")
 	var list := _list(ui,page)
-	var kinds: Array = Plans.STRUCTURES if group == "Construction" else Plans.MACHINES
-	for kind in kinds:
-		var count := int(game.economy.items.get(kind,0))
+	var eco = game.economy
+	for kind in GROUPS[group]:
+		var count := int(eco.items.get(kind,0))
+		var recipe: Dictionary = eco._recipe_row(kind)
 		var row = ui._row(list)
 		ui._cmd(row,Plans.label(kind),"kit_info",kind,false,true)
 		ui._flex(row)
+		var craft = ui._cmd(row,"Fabricate" if recipe.enabled else str(recipe.action),"palette_craft",kind,false,true)
+		craft.disabled = not recipe.enabled
 		var button = ui._cmd(row,"Equip · %d owned" % count if count else "No kits","equip_build",kind,count>0,true)
 		button.disabled = count <= 0
-		ui._txt(list,Catalog.RECIPES[kind].desc,14,ui.MUTED,false,true)
+		var made := int(Catalog.RECIPES[kind].get("count",1))
+		ui._txt(list,"%s  ·  Cost: %s%s" % [Catalog.RECIPES[kind].desc,eco._cost_text(Catalog.RECIPES[kind].cost),"  (makes %d)" % made if made > 1 else ""],14,ui.MUTED,false,true)
 		ui._rule(list)
 
 func _target(game) -> StaticBody3D:
@@ -53,6 +77,7 @@ func _target(game) -> StaticBody3D:
 
 func open(game, part: StaticBody3D) -> bool:
 	var kind: String = part.get_meta("kit","")
+	if kind in Plans.SERVICES: return _service(game, part, kind)
 	if kind not in Plans.MACHINES: return false
 	target_id = int(part.get_meta("site"))
 	var ui = game.ui
@@ -105,6 +130,33 @@ func open(game, part: StaticBody3D) -> bool:
 		list.add_child(timer)
 		timer.timeout.connect(_refresh_readouts.bind(game,target_id,displays))
 		timer.start()
+	return true
+
+## Right-click pages for base-building fixtures (lockers, med stations, crushers).
+func _service(game, part: StaticBody3D, kind: String) -> bool:
+	target_id = int(part.get_meta("site"))
+	var ui = game.ui
+	var page := _page(game,Plans.label(kind),Catalog.RECIPES[kind].desc)
+	var list := _list(ui,page)
+	match kind:
+		"locker":
+			var goods := PackedStringArray()
+			var stock: Dictionary = part.get_meta("locker",{})
+			for ore in Catalog.ORES:
+				if int(stock.get(ore,0)) > 0: goods.append("%s ×%d" % [Catalog.ORES[ore].name,stock[ore]])
+			ui._txt(list,"%d / %d units stored" % [Services.stored(part),Kits.LOCKER_CAPACITY],18,ui.TEXT,true)
+			if not goods.is_empty(): ui._txt(list," / ".join(goods),16,ui.MUTED,false,true)
+			ui._cmd(list,"Deposit backpack","locker_move","deposit",true)
+			ui._cmd(list,"Take ore","locker_move","take")
+			var loose: int = game.outposts.network.salvage_count(part.get_meta("home_body"))
+			if loose > 0: ui._cmd(list,"Recover loose freight · %d units" % loose,"locker_move","salvage")
+		"medbay":
+			ui._txt(list,"Suit integrity %d / %d" % [roundi(game.suit.integrity),roundi(game.suit.max_integrity(game.economy))],18,ui.TEXT,true)
+			ui._cmd(list,"Repair suit","medbay_heal","",true)
+		"crusher":
+			var stone := int(game.economy.cargo.get("stone",0))
+			ui._txt(list,"%d basalt in your pack → %d iron" % [stone,stone/10*2],18,ui.TEXT,true)
+			ui._cmd(list,"Crush basalt","crush","",true)
 	return true
 
 func _refresh_readouts(game, id: int, displays: Dictionary) -> void:
@@ -197,7 +249,16 @@ func bench_craft(economy, depots: Array, id: String) -> String:
 func command(game, action: String, arg: String) -> bool:
 	match action:
 		"palette_group":
-			group = "Industry" if arg=="Industry" else "Construction"
+			group = arg if GROUPS.has(arg) else "Construction"
+			palette(game)
+		"palette_craft":
+			if arg in Plans.KITS:
+				var result: String = game.economy.perform("craft",arg)
+				game._notice(result)
+				if result != "Unavailable":
+					game.shift.note_action("craft",arg,result)
+					game._sound("craft")
+					game._save()
 			palette(game)
 		"kit_info":
 			if arg in Plans.KITS: game.ui.show_recipe(arg)
@@ -212,6 +273,29 @@ func command(game, action: String, arg: String) -> bool:
 				game.slot = game.SLOTS.find(arg)
 				game.turns = 0
 				game._play()
+		"locker_move","medbay_heal","crush":
+			var part := _target(game)
+			if not part or part.get_meta("kit") not in Plans.SERVICES:
+				game._play()
+				game._notice("This installation is no longer available.")
+				return true
+			var result := ""
+			match action:
+				"locker_move":
+					if arg == "salvage":
+						var taken: int = game.outposts.network.recover_salvage(part.get_meta("home_body"))
+						result = "Recovered %d units" % taken if taken > 0 else "Backpack full or nothing to recover"
+					else: result = Services.locker_move(part,game.economy,arg=="deposit")
+				"medbay_heal":
+					game.suit.repair(game.economy)
+					result = "Suit repaired to full integrity"
+				"crush":
+					var iron: int = Services.crush(game.economy)
+					result = "Crushed basalt into %d iron" % iron if iron > 0 else "Carry at least 10 basalt to crush"
+			game._sound("craft")
+			open(game,part)
+			game._notice(result)
+			game._save()
 		"stock_move","set_filter","charge_suit","pad_jump","field_craft","recover_freight","feed_backpack":
 			var part := _target(game)
 			if not part:
