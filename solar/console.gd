@@ -16,6 +16,7 @@ const MUTED := Ink.QUIET
 const MINT := Ink.ICE
 const AMBER := Ink.COPPER
 const BORDER := Ink.LINE
+const Settings = preload("res://solar/ui/settings.gd")
 const TABS := {"research":"Skill tree", "craft":"Workshop", "market":"Market", "contracts":"Contracts"}
 var eco
 var world
@@ -50,6 +51,8 @@ var market_mode := "sell"
 var work_mode := "Equipment"
 var recipe_to_show := ""
 var chart_sidebar: PanelContainer
+var settings_values: Dictionary = Settings.DEFAULTS.duplicate()
+var settings_tab := "controls"
 ## The row whose facts the workshop or market inspector shows, per tab.
 var inspected := {"craft": "", "market": ""}
 var fact_box: VBoxContainer
@@ -311,7 +314,7 @@ func title(has_save: bool, expedition_name := "") -> void:
 	if has_save:
 		_cmd(v,"Create manual save point","checkpoint","",false,true)
 	var other := _row(v,6)
-	_act(other,"Audio settings",show_audio_settings,false,true)
+	_cmd(other,"Settings","settings","",false,true)
 	_cmd(other,"Original quarry","legacy","",false,true)
 	if supports_quit():
 		_cmd(other,"Exit game","quit","",false,true)
@@ -509,19 +512,120 @@ func show_audio_settings() -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(420, 310))
 
+func pause() -> void:
+	_clear("pause")
+	var dim := ColorRect.new()
+	dim.color = Color(INK,.62)
+	add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := _panel(center,true,22)
+	var v := _stack(panel,9)
+	v.custom_minimum_size.x = 340
+	var head := _row(v,8)
+	_glyph(head,"insignia",28)
+	_readout(head,"F I E L D   P A U S E",13,MINT)
+	_txt(v,"Paused",40,TEXT,true)
+	_rule(v)
+	_entry(v,"Resume","resume","",true)
+	_cmd(v,"Settings","settings")
+	_cmd(v,"Pilot handbook","help")
+	_cmd(v,"Save point (F5)","checkpoint")
+	_cmd(v,"Expeditions","library")
+	_rule(v)
+	var leave := _row(v,6)
+	_cmd(leave,"Main menu","title","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if supports_quit():
+		_cmd(leave,"Quit","quit","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_toasts()
+
+func _setting(key: String, value: Variant) -> void:
+	settings_values[key] = value
+	command.emit("setting","%s=%s" % [key,str(value)])
+
+func _slider(parent: Control, caption: String, low: float, high: float, step: float, value: float, show: Callable, change: Callable) -> void:
+	var line := _row(parent,10)
+	_txt(line,caption,16).custom_minimum_size.x = 150
+	var slider := HSlider.new()
+	slider.custom_minimum_size.x = 240
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = step
+	slider.value = value
+	line.add_child(slider)
+	var readout := _txt(line,str(show.call(value)),16,MINT)
+	readout.custom_minimum_size.x = 64
+	slider.value_changed.connect(func(next: float) -> void:
+		readout.text = str(show.call(next))
+		change.call(next))
+
+func _toggle(parent: Control, caption: String, key: String) -> void:
+	var line := _row(parent,10)
+	_txt(line,caption,16).custom_minimum_size.x = 150
+	var held := []
+	var show := func() -> void: held[0].text = "On" if settings_values[key] else "Off"
+	held.append(_act(line,"",func() -> void:
+		_setting(key,not bool(settings_values[key]))
+		show.call(),false,true))
+	show.call()
+
+func settings(tab := "controls") -> void:
+	_clear("settings")
+	settings_tab = tab if tab in ["controls","video","audio"] else "controls"
+	var v := _page_parent()
+	var header := _row(v)
+	_txt(header,"Settings",34,TEXT,true)
+	_flex(header)
+	_cmd(header,"Back","close")
+	var tabs := _row(v,6)
+	for pair in [["Controls","controls"],["Video","video"],["Audio","audio"]]:
+		var button := _cmd(tabs,pair[0],"settings_tab",pair[1],settings_tab == pair[1])
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rule(v)
+	var body := _stack(_panel(v,false,18),12)
+	body.custom_minimum_size.x = 560
+	match settings_tab:
+		"controls":
+			_slider(body,"Mouse sensitivity",0.2,3.0,0.05,float(settings_values["mouse_sensitivity"]),func(x: float) -> String: return "%.2fx" % x,func(x: float) -> void: _setting("mouse_sensitivity",snappedf(x,0.01)))
+			_toggle(body,"Invert vertical look","invert_y")
+			_slider(body,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float) -> void: _setting("fov",x))
+		"video":
+			_toggle(body,"Fullscreen","fullscreen")
+			_toggle(body,"Vertical sync","vsync")
+			_slider(body,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: _setting("render_scale",snappedf(x*.01,0.01)))
+			var shadow_line := _row(body,10)
+			_txt(shadow_line,"Shadows",16).custom_minimum_size.x = 150
+			for pair in [["Off",0],["Low",1],["High",2]]:
+				_act(shadow_line,pair[0],func() -> void:
+					_setting("shadows",pair[1])
+					settings("video"),int(settings_values["shadows"]) == pair[1],true)
+			_toggle(body,"Ambient occlusion","ambient_occlusion")
+			_toggle(body,"Glow","glow")
+		_:
+			var mixer := get_node_or_null("/root/Sfx")
+			if mixer != null:
+				for category: String in ["Master","Tools","Machinery","Vehicles","World","Interface"]:
+					_slider(body,category,0,100,1,roundf(float(mixer.call("volume_for",category))*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: mixer.call("change_volume",category,x*.01))
+			_slider(body,"Music",0,100,1,roundf(float(settings_values["music"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: _setting("music",snappedf(x*.01,0.01)))
+	_toasts()
+
 func help() -> void:
 	_clear("help")
 	var v := _page_parent()
 	var header := _row(v)
 	_txt(header,"Pilot handbook",34,TEXT,true)
 	_flex(header)
-	_act(header,"Audio settings",show_audio_settings,false,true)
+	_cmd(header,"Settings","settings","",false,true)
 	_cmd(header,"Back","close")
 	for category in [
 		["On foot","Tap Space to jump. Hold Space to jet where you aim. WASD steers and X brakes. Research Hover assist to hold position with X.\nLeft click mines. Right click scans, opens doors or collects machinery."],
 		["Construction","B opens all construction and industrial kits. 3–6 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 selects a charge, and 7 deploys an automatic bore."],
 		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
-		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape returns from field play to the main menu."]
+		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu."]
 	]:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)

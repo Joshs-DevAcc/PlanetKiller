@@ -12,12 +12,16 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 const Body = preload("res://solar/world/body.gd")
 const FirstShift = preload("res://solar/guide/first_shift.gd")
 const SAVE := "user://solar-frontier-v1.save"
+const Settings = preload("res://solar/ui/settings.gd")
 const Industry = preload("res://solar/industry/operations.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Fittings = preload("res://solar/industry/fittings.gd")
 const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
 var industry := Industry.new()
 static var use_saves := true
+static var settings_path := Settings.PATH
+var settings: Dictionary = {}
+var settings_origin := "title"
 var save_path := SAVE
 const Library = preload("res://solar/saves/expeditions.gd")
 const SaveBrowser = preload("res://solar/saves/browser.gd")
@@ -138,6 +142,9 @@ func _ready() -> void:
 	layer.add_child(ui)
 	ui.configure(economy, world)
 	ui.command.connect(_command)
+	settings = Settings.read(settings_path)
+	ui.settings_values = settings
+	_apply_settings()
 	# A black veil above every menu covers the cut between station, orbit and surface.
 	var veil := CanvasLayer.new()
 	veil.layer = 20
@@ -309,9 +316,26 @@ func _desk(topic: String) -> void:
 	pilot.set_active(false)
 	ui.desk(topic)
 
+func _apply_settings() -> void:
+	pilot.configure_view(float(settings["mouse_sensitivity"]),bool(settings["invert_y"]),float(settings["fov"]))
+	Settings.apply(settings,get_viewport(),world.environment,world.sun)
+
+func _pause() -> void:
+	started = true
+	pilot.set_active(false)
+	ui.pause()
+
 func _close_menu() -> void:
-	if ui.screen == "help":
+	if ui.screen == "pause":
+		_play()
+	elif ui.screen == "settings":
+		match settings_origin:
+			"pause": _pause()
+			"help": ui.help()
+			_: ui.title(has_save,library.display_name(expedition_id))
+	elif ui.screen == "help":
 		match help_origin:
+			"pause": _pause()
 			"title": _title()
 			"station": _home()
 			"desk": ui.desk(ui.tab, true)
@@ -360,6 +384,25 @@ func _command(action: String, argument: String) -> void:
 			if ui.screen == "title":
 				_new_expedition()
 		"title": _title()
+		"pause":
+			if ui.screen == "play": _pause()
+		"resume":
+			if ui.screen == "pause": _play()
+		"settings":
+			if ui.screen != "settings": settings_origin = ui.screen
+			pilot.set_active(false)
+			ui.settings(argument if not argument.is_empty() else "controls")
+		"settings_tab":
+			if ui.screen == "settings": ui.settings(argument)
+		"setting":
+			var change := Settings.parse(argument)
+			if change.is_empty(): return
+			var merged := settings.duplicate()
+			merged.merge(change,true)
+			var clean := Settings.sanitize(merged)
+			for key: String in clean: settings[key] = clean[key]
+			Settings.write(settings,settings_path)
+			_apply_settings()
 		"quit":
 			if Console.supports_quit() and _save():
 				get_tree().quit()
@@ -371,6 +414,7 @@ func _command(action: String, argument: String) -> void:
 			_show_library()
 		"library_back":
 			if library_origin == "station" and started: _home()
+			elif library_origin == "pause" and started: _pause()
 			else: _title()
 		"library_tab":
 			library_archived = argument == "archive"
@@ -501,7 +545,7 @@ func _input(event: InputEvent) -> void:
 		_command("checkpoint","")
 	elif ui.screen == "play":
 		match key:
-			KEY_ESCAPE: _title()
+			KEY_ESCAPE: _pause()
 			KEY_M: _open_chart()
 			KEY_TAB:
 				if pilot.at_station(): _home()
@@ -518,7 +562,7 @@ func _input(event: InputEvent) -> void:
 				slot = key - KEY_1
 				turns = 0
 			_: return
-	elif ui.screen in ["chart", "desk", "station", "help","industry"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
+	elif ui.screen in ["chart", "desk", "station", "help","industry","pause","settings"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
 		_command("close", "")
 	else:
 		return

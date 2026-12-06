@@ -290,6 +290,9 @@ func restore(data: Dictionary) -> void:
 			bodies[i].reset_volume()
 
 
+var environment: Environment
+var sun: DirectionalLight3D
+
 func _environment() -> void:
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
@@ -331,8 +334,9 @@ func _environment() -> void:
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.08
 	env_node.environment = env
+	environment = env
 	add_child(env_node)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.light_color = Color("#ffdfb5")
 	sun.light_energy = 1.52
 	sun.shadow_enabled = true
