@@ -452,7 +452,7 @@ func _plate(anchors: Vector4, margins: Vector4, padding_x := 12, padding_y := 9)
 
 ## A small spaced-caps caption in the readout face: the name of an instrument reading.
 func _caption(parent: Control, caption: String, tint := MUTED) -> Label:
-	var label := _txt(parent, caption, 10, tint)
+	var label := _txt(parent, caption, 11, tint)
 	label.add_theme_font_override("font", caption_face)
 	return label
 
@@ -647,12 +647,23 @@ func _toasts() -> void:
 	toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	toast_label.add_theme_constant_override("outline_size",5)
-	toast_label.add_theme_color_override("font_outline_color",INK)
+	# A notice strip: dark plate, copper rule, so it reads over bright copper ground too.
+	var strip := StyleBoxFlat.new()
+	strip.bg_color = Color(INK,.8)
+	strip.border_color = AMBER
+	strip.border_width_left = 3
+	strip.content_margin_left = 12
+	strip.content_margin_right = 12
+	strip.content_margin_top = 6
+	strip.content_margin_bottom = 7
+	toast_label.add_theme_stylebox_override("normal",strip)
+	toast_label.add_theme_font_size_override("font_size",16)
+	toast_label.visible = false
 
 func message(line: String) -> void:
 	if is_instance_valid(toast_label):
 		toast_label.text = line
+		toast_label.visible = not line.is_empty()
 		toast_left = 4.5
 		# A small lift-and-settle draws the eye without blocking the view.
 		toast_label.pivot_offset = toast_label.size*0.5
@@ -687,6 +698,7 @@ func _process(delta: float) -> void:
 			toast_label.modulate.a = clampf(toast_left/0.6,0.0,1.0)
 		if toast_left <= 0 and is_instance_valid(toast_label):
 			toast_label.text = ""
+			toast_label.visible = false
 
 func pause() -> void:
 	_clear("pause")
