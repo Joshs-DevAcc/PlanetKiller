@@ -1,10 +1,12 @@
 extends Control
 ## A live projection of the research dependency graph. Coordinates below are in map units.
 signal chosen(id: String)
+## Double-click or Enter on a skill that can be bought now.
+signal research(id: String)
 signal view_changed
 const Catalog = preload("res://solar/economy/catalog.gd")
-const GROUPS := ["Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology", "Trade and Commerce", "Geology and Prospecting", "Power Systems"]
-const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced", "Trade", "Geology", "Power"]
+const GROUPS := ["Weapons", "Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology", "Trade and Commerce", "Geology and Prospecting", "Power Systems"]
+const SHORT_NAMES := ["Sidearm", "Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced", "Trade", "Geology", "Power"]
 const DEPARTMENTS := {
 	"Excavation": "Mining Tools", "Demolition": "Weapons and Destruction",
 	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Trade and Commerce",
@@ -17,8 +19,8 @@ const TEXT := Ink.PAPER
 const MINT := Ink.ICE
 const GOLD := Ink.COPPER
 const MUTED := Ink.QUIET
-const CARD := Vector2(176,64)
-const STEP := Vector2(223,91)
+const CARD := Vector2(176,62)
+const STEP := Vector2(206,80)
 var eco
 var font: Font
 var strong: Font
@@ -200,7 +202,13 @@ func _gui_input(event: InputEvent) -> void:
 			zoom_at(event.position, 1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/1.16)
 			accept_event()
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
-			if event.pressed:
+			if event.pressed and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+				_grab = false
+				var hit := _node_at(event.position)
+				if not hit.is_empty():
+					select_node(hit)
+					try_research(hit)
+			elif event.pressed:
 				grab_focus()
 				_press_pos = event.position
 				_moved = false
@@ -232,12 +240,20 @@ func _gui_input(event: InputEvent) -> void:
 			KEY_PLUS, KEY_EQUAL, KEY_KP_ADD: zoom_at(size*0.5, 1.2)
 			KEY_MINUS, KEY_KP_SUBTRACT: zoom_at(size*0.5, 1.0/1.2)
 			KEY_HOME, KEY_0: fit_map()
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: try_research(selected)
 			KEY_LEFT: _next_node(Vector2.LEFT)
 			KEY_RIGHT: _next_node(Vector2.RIGHT)
 			KEY_UP: _next_node(Vector2.UP)
 			KEY_DOWN: _next_node(Vector2.DOWN)
 			_: return
 		accept_event()
+
+## Asks to research a skill only when it can be bought now.
+func try_research(id: String) -> bool:
+	if not rows.has(id) or not rows[id].enabled:
+		return false
+	research.emit(id)
+	return true
 
 func _next_node(direction: Vector2) -> void:
 	if selected.is_empty():
@@ -310,6 +326,10 @@ func _node(id: String) -> void:
 	var tl := box.position
 	var br := box.end
 	var outline := PackedVector2Array([tl,Vector2(br.x-10,tl.y),Vector2(br.x,tl.y+10),br,Vector2(tl.x,br.y)])
+	if row.enabled:
+		# Buyable now: a warm halo so the next purchase is visible at any zoom.
+		var halo := PackedVector2Array([tl-Vector2(4,4),Vector2(br.x-8,tl.y-4),Vector2(br.x+4,tl.y+8),br+Vector2(4,4),Vector2(tl.x-4,br.y+4),tl-Vector2(4,4)])
+		draw_polyline(halo,Color(GOLD,.45),3.0,true)
 	draw_colored_polygon(outline,bg)
 	outline.append(tl)
 	draw_polyline(outline,GOLD if id == selected else EDGE,2.0 if id == selected else 1.0,true)
@@ -323,7 +343,7 @@ func _node(id: String) -> void:
 	elif int(entry.level) > eco.level:
 		status += "   ·   Lv %d" % entry.level
 	elif row.enabled:
-		status += "   ·   Available"
+		status += "   ·   Double-click"
 	draw_string(font,txt+Vector2(0,22),status,HORIZONTAL_ALIGNMENT_LEFT,-1,15,accent)
 	draw_circle(Vector2(box.position.x,box.get_center().y),3,accent)
 	if installed:

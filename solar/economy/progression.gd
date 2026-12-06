@@ -305,9 +305,7 @@ func _sale_value(id: String) -> int:
 
 func _market_rows() -> Array:
 	var results: Array = []
-	var total := 0
-	for id in Catalog.ORES:
-		total += _sale_value(id)
+	var total := cargo_value()
 	results.append(_row("sell_all", "Sell entire cargo", "%d units · %d cr" % [cargo_used(), total], "Sell cargo", total > 0))
 	for id in Catalog.ORES:
 		var ore: Dictionary = Catalog.ORES[id]

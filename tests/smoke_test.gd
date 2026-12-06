@@ -625,10 +625,13 @@ func _run() -> void:
 	var frontier_script = load("res://solar/frontier.gd")
 	frontier_script.settings_path = solar_settings_path
 	load("res://solar/economy/economy_checks.gd").run(_check)
+	load("res://solar/ui/skill_index_checks.gd").run(_check)
 	await load("res://solar/economy/extractor_checks.gd").run(self, _check)
 	await preload("res://solar/industry/industry_checks.gd").run(self,_check)
 	await preload("res://solar/industry/belt_snap_checks.gd").run(self,_check)
 	var ui_ok = await load("res://solar/ui/interface_checks.gd").run(self, _check)
+	await load("res://solar/ui/sell_checks.gd").run(self, _check)
+	await load("res://solar/ui/tree_checks.gd").run(self, _check)
 	_check(ui_ok == true, "station and skill interface checks completed")
 	var settings_ok = await load("res://solar/ui/settings_checks.gd").run(self, _check)
 	_check(settings_ok == true, "settings and pause checks completed")
