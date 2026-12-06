@@ -321,7 +321,6 @@ func _apply_settings() -> void:
 	Settings.apply(settings,get_viewport(),world.environment,world.sun)
 
 func _pause() -> void:
-	started = true
 	pilot.set_active(false)
 	ui.pause()
 
@@ -394,14 +393,14 @@ func _command(action: String, argument: String) -> void:
 			ui.settings(argument if not argument.is_empty() else "controls")
 		"settings_tab":
 			if ui.screen == "settings": ui.settings(argument)
-		"setting":
+		"setting","setting_preview":
 			var change := Settings.parse(argument)
 			if change.is_empty(): return
 			var merged := settings.duplicate()
 			merged.merge(change,true)
 			var clean := Settings.sanitize(merged)
 			for key: String in clean: settings[key] = clean[key]
-			Settings.write(settings,settings_path)
+			if action == "setting": Settings.write(settings,settings_path)
 			_apply_settings()
 		"quit":
 			if Console.supports_quit() and _save():

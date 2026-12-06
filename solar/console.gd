@@ -479,39 +479,6 @@ func _process(delta: float) -> void:
 		if toast_left <= 0 and is_instance_valid(toast_label):
 			toast_label.text = ""
 
-func show_audio_settings() -> void:
-	var mixer := get_node_or_null("/root/Sfx")
-	if mixer == null:
-		return
-	var dialog := AcceptDialog.new()
-	dialog.title = "Audio settings"
-	dialog.exclusive = true
-	dialog.ok_button_text = "Done"
-	add_child(dialog)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",10)
-	dialog.add_child(box)
-	for category: String in ["Master", "Tools", "Machinery", "Vehicles", "World", "Interface"]:
-		var line := _row(box)
-		var name_label := _txt(line, category, 16)
-		name_label.custom_minimum_size.x = 95
-		var slider := HSlider.new()
-		slider.custom_minimum_size.x = 164
-		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slider.min_value = 0
-		slider.max_value = 100
-		slider.step = 1
-		slider.value = roundf(float(mixer.call("volume_for", category)) * 100.0)
-		line.add_child(slider)
-		var percent := _txt(line, "%d%%" % int(slider.value), 16, MINT)
-		percent.custom_minimum_size.x = 50
-		slider.value_changed.connect(func(value: float) -> void:
-			mixer.call("change_volume", category, value * .01)
-			percent.text = "%d%%" % int(value))
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(420, 310))
-
 func pause() -> void:
 	_clear("pause")
 	var dim := ColorRect.new()
@@ -541,10 +508,11 @@ func pause() -> void:
 		_cmd(leave,"Quit","quit","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toasts()
 
-func _setting(key: String, value: Variant) -> void:
+func _setting(key: String, value: Variant, save := true) -> void:
 	settings_values[key] = value
-	command.emit("setting","%s=%s" % [key,str(value)])
+	command.emit("setting" if save else "setting_preview","%s=%s" % [key,str(value)])
 
+## `change` receives the value and whether to save it; dragging previews, releasing (or a click or key) saves.
 func _slider(parent: Control, caption: String, low: float, high: float, step: float, value: float, show: Callable, change: Callable) -> void:
 	var line := _row(parent,10)
 	_txt(line,caption,16).custom_minimum_size.x = 150
@@ -559,9 +527,14 @@ func _slider(parent: Control, caption: String, low: float, high: float, step: fl
 	line.add_child(slider)
 	var readout := _txt(line,str(show.call(value)),16,MINT)
 	readout.custom_minimum_size.x = 64
+	var dragging := [false]
+	slider.drag_started.connect(func() -> void: dragging[0] = true)
 	slider.value_changed.connect(func(next: float) -> void:
 		readout.text = str(show.call(next))
-		change.call(next))
+		change.call(next,not dragging[0]))
+	slider.drag_ended.connect(func(_moved: bool) -> void:
+		dragging[0] = false
+		change.call(slider.value,true))
 
 func _toggle(parent: Control, caption: String, key: String) -> void:
 	var line := _row(parent,10)
@@ -573,9 +546,9 @@ func _toggle(parent: Control, caption: String, key: String) -> void:
 		show.call(),false,true))
 	show.call()
 
-func settings(tab := "controls") -> void:
+func settings(page := "controls") -> void:
 	_clear("settings")
-	settings_tab = tab if tab in ["controls","video","audio"] else "controls"
+	settings_tab = page if page in ["controls","video","audio"] else "controls"
 	var v := _page_parent()
 	var header := _row(v)
 	_txt(header,"Settings",34,TEXT,true)
@@ -590,13 +563,13 @@ func settings(tab := "controls") -> void:
 	body.custom_minimum_size.x = 560
 	match settings_tab:
 		"controls":
-			_slider(body,"Mouse sensitivity",0.2,3.0,0.05,float(settings_values["mouse_sensitivity"]),func(x: float) -> String: return "%.2fx" % x,func(x: float) -> void: _setting("mouse_sensitivity",snappedf(x,0.01)))
+			_slider(body,"Mouse sensitivity",0.2,3.0,0.05,float(settings_values["mouse_sensitivity"]),func(x: float) -> String: return "%.2fx" % x,func(x: float,save: bool) -> void: _setting("mouse_sensitivity",snappedf(x,0.01),save))
 			_toggle(body,"Invert vertical look","invert_y")
-			_slider(body,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float) -> void: _setting("fov",x))
+			_slider(body,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float,save: bool) -> void: _setting("fov",x,save))
 		"video":
 			_toggle(body,"Fullscreen","fullscreen")
 			_toggle(body,"Vertical sync","vsync")
-			_slider(body,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: _setting("render_scale",snappedf(x*.01,0.01)))
+			_slider(body,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("render_scale",snappedf(x*.01,0.01),save))
 			var shadow_line := _row(body,10)
 			_txt(shadow_line,"Shadows",16).custom_minimum_size.x = 150
 			for pair in [["Off",0],["Low",1],["High",2]]:
@@ -609,8 +582,8 @@ func settings(tab := "controls") -> void:
 			var mixer := get_node_or_null("/root/Sfx")
 			if mixer != null:
 				for category: String in ["Master","Tools","Machinery","Vehicles","World","Interface"]:
-					_slider(body,category,0,100,1,roundf(float(mixer.call("volume_for",category))*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: mixer.call("change_volume",category,x*.01))
-			_slider(body,"Music",0,100,1,roundf(float(settings_values["music"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float) -> void: _setting("music",snappedf(x*.01,0.01)))
+					_slider(body,category,0,100,1,roundf(float(mixer.call("volume_for",category))*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,_save: bool) -> void: mixer.call("change_volume",category,x*.01))
+			_slider(body,"Music",0,100,1,roundf(float(settings_values["music"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("music",snappedf(x*.01,0.01),save))
 	_toasts()
 
 func help() -> void:

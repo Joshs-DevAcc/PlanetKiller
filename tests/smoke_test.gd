@@ -620,6 +620,10 @@ func _run() -> void:
 	await SurveyChecks.run(main, game, _check)
 	await PlanetChecks.underside(main, _check)
 	await GlobeChecks.run(main, game, _check)
+	var solar_settings_path := "user://smoke-test-settings.cfg"
+	DirAccess.remove_absolute(solar_settings_path)
+	var frontier_script = load("res://solar/frontier.gd")
+	frontier_script.settings_path = solar_settings_path
 	load("res://solar/economy/economy_checks.gd").run(_check)
 	await load("res://solar/economy/extractor_checks.gd").run(self, _check)
 	await preload("res://solar/industry/industry_checks.gd").run(self,_check)
@@ -634,6 +638,7 @@ func _run() -> void:
 	_check(solar_complete == true, "the complete solar campaign integration suite ran")
 	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)
 	_check(shift_complete == true, "the First Shift guide suite ran")
+	DirAccess.remove_absolute(solar_settings_path)
 	await _drain_test_audio()
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)

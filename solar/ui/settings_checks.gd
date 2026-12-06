@@ -30,6 +30,10 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	flipped["invert_y"] = true
 	Settings.write(flipped, path)
 	check.call(bool(Settings.read(path)["invert_y"]), "settings round-trip through the file")
+	var raw := ConfigFile.new()
+	raw.set_value("settings", "fov", [1, 2])
+	raw.save(path)
+	check.call(is_equal_approx(float(Settings.read(path)["fov"]), 76.0), "a field of view that is not a number reads back as the default")
 	DirAccess.remove_absolute(path)
 
 	var Scene = load("res://solar/frontier.tscn")

@@ -10,6 +10,8 @@ static func sanitize(values: Dictionary) -> Dictionary:
 	for key: String in DEFAULTS:
 		var fallback: Variant = DEFAULTS[key]
 		var value: Variant = values.get(key, fallback)
+		if typeof(value) not in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT]:
+			value = fallback
 		match typeof(fallback):
 			TYPE_BOOL: value = bool(value)
 			TYPE_INT: value = int(value)
@@ -53,8 +55,15 @@ static func write(values: Dictionary, path := PATH) -> bool:
 static func apply(values: Dictionary, viewport: Viewport, environment: Environment, sun: DirectionalLight3D) -> void:
 	var v := sanitize(values)
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if v["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED)
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if v["vsync"] else DisplayServer.VSYNC_DISABLED)
+		var mode := DisplayServer.window_get_mode()
+		var is_full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		if bool(v["fullscreen"]) and not is_full:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		elif not bool(v["fullscreen"]) and is_full:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		var wanted := DisplayServer.VSYNC_ENABLED if v["vsync"] else DisplayServer.VSYNC_DISABLED
+		if DisplayServer.window_get_vsync_mode() != wanted:
+			DisplayServer.window_set_vsync_mode(wanted)
 	if viewport != null:
 		viewport.scaling_3d_scale = v["render_scale"]
 	if environment != null:
