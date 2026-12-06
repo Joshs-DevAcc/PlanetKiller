@@ -1232,8 +1232,15 @@ func _skill_card(parent: Control, id: String, row: Dictionary) -> void:
 	var effect := _txt(v,entry.desc,13,TEXT if row.enabled else MUTED,false,true)
 	effect.custom_minimum_size.x = 186
 	var state := "Double-click to research" if row.enabled else ("Installed" if owned else str(row.action))
-	if not owned and not row.enabled and int(entry.cost) > eco.credits and row.action == "Research":
-		state = "Need %d more cr" % (int(entry.cost) - eco.credits)
+	if not owned and not row.enabled and row.action == "Research":
+		var missing := 0
+		for earlier in entry.get("requires",[]):
+			if not eco.installed(earlier):
+				missing += 1
+		if missing > 0:
+			state = "Needs %d earlier skill%s" % [missing,"" if missing == 1 else "s"]
+		else:
+			state = "Need %d more cr" % maxi(int(entry.cost) - eco.credits,0)
 	_txt(v,state,12,AMBER if row.enabled else MUTED)
 	for label in v.find_children("*","Control",true,false):
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1317,6 +1324,11 @@ func _show_in_tree(id: String) -> void:
 	chosen_skill = id
 	tree_view = {}
 	_leave_cards()
+	if is_instance_valid(tree_map):
+		# Keep _research_body from saving the old discipline over the new one.
+		tree_map.group = chosen_group
+		tree_map.selected = id
+		tree_map.fit_map()
 	_research_body()
 	if is_instance_valid(tree_map):
 		tree_map.see_skill(id)
