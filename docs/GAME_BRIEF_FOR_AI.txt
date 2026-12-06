@@ -53,6 +53,19 @@ and windows in the two workshop bays. The shuttle can return to the berth manual
 or via the star chart. The station uses deck gravity and independent construction
 ownership. Planet breakup retires planetary structures and preserves the home base.
 
+Base building (2026-12-06 expansion, solar/industry/base_kits.gd + base_services.gd):
+the B palette has Construction, Utility, Decor and Industry tabs, a cost line and a
+Fabricate button per kit, a see-through ghost of the real model, and the mouse wheel
+steps through owned kits. New pieces: rock foundation, glazed wall, open archway,
+roll-up shutter (right-click), safety railing, skylight, loading ramp; lamp post,
+floodlight, survey beacon, storage locker (160 units), med station (suit repair),
+jump pad (~12 m launch), sentry turret (shoots creatures within 18 m), basalt crusher
+(10 basalt -> 2 iron); flag, planter, crates, mess table, bench, radio mast. Workshop
+Supplies: helmet headlamp (auto-on underground), plated suit liner, and self-applying
+suit repair patches, jet fuel cells and tool power cells. Save key: locker contents
+on placed lockers ("locker"). Checks: solar/industry/kit_checks.gd. Screenshots:
+tests/base_building_screenshots.gd, docs/base-building/.
+
 One seed generates Vesper, Rime, Cinder, Verdance, Aurelia, Ferrum, Canopy, Obsidia
 and Ilyra. The four outer worlds add nickel, amber, iridium and aether. Expeditions vary
 their orbital coordinates, radii, craters, ore seams and geodes. The starting planet
