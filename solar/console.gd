@@ -198,9 +198,11 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 	b.add_theme_font_size_override("font_size",15 if compact else 17)
 	var x := 12 if compact else 17
 	var y := 5 if compact else 9
+	# One scheme for every button: hover lightens the same family and rings it,
+	# pressing darkens it. Copper stays reserved for the primary action.
 	var normal := _style(AMBER if primary else CARD,AMBER if primary else BORDER,x,y)
-	var hover := _style(Ink.SUN if primary else MINT,MINT,x,y)
-	var pressed := _style(MINT,MINT,x,y)
+	var hover := _style(Ink.SUN if primary else HOVER_PLATE,Ink.SUN if primary else MINT,x,y)
+	var pressed := _style(AMBER.darkened(.18) if primary else INK,AMBER if primary else MINT,x,y)
 	if b is FieldButton and b.menu_entry:
 		for state in [normal,hover,pressed]:
 			state.content_margin_right = 43
@@ -212,8 +214,10 @@ func _button_style(b: Button, primary := false, compact := false) -> void:
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_color_override("font_color",INK if primary else TEXT)
-	b.add_theme_color_override("font_hover_color",INK)
-	b.add_theme_color_override("font_pressed_color",INK)
+	b.add_theme_color_override("font_hover_color",INK if primary else TEXT)
+	b.add_theme_color_override("font_pressed_color",INK if primary else MINT)
+	b.add_theme_color_override("font_focus_color",INK if primary else TEXT)
+	b.add_theme_color_override("font_hover_pressed_color",INK if primary else MINT)
 	b.add_theme_color_override("font_disabled_color",MUTED)
 
 func _readout(parent: Control, caption: String, pt := 13, tint := MINT) -> Label:
@@ -270,6 +274,12 @@ func _flex(parent: Control) -> Control:
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(pad)
 	return pad
+
+func _spacer(height: float) -> Control:
+	var gap := Control.new()
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gap.custom_minimum_size.y = height
+	return gap
 
 func _rule(parent: Control) -> void:
 	var line := ColorRect.new()
@@ -353,18 +363,29 @@ func title(has_save: bool, expedition_name := "") -> void:
 		_cmd(journeys,"Load expedition","library").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		_entry(v,"New expedition","restart","",true)
-		_cmd(v,"Load expedition","library")
-	var trial := _cmd(v,"New conveyor trial","conveyor_trial","",false,true)
+		_entry(v,"Load expedition","library")
+	# Everything else is tertiary: a quiet two-column grid under its own caption.
+	v.add_child(_spacer(6))
+	_caption(v,"MORE")
+	var more := GridContainer.new()
+	more.columns = 2
+	more.add_theme_constant_override("h_separation",6)
+	more.add_theme_constant_override("v_separation",6)
+	v.add_child(more)
+	var tertiary: Array[Button] = []
+	var trial := _cmd(more,"New conveyor trial","conveyor_trial","",false,true)
 	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
+	tertiary.append(trial)
+	tertiary.append(_cmd(more,"Original quarry","legacy","",false,true))
 	if has_save:
-		_cmd(v,"Create manual save point","checkpoint","",false,true)
-	var other := _row(v,6)
-	_cmd(other,"Settings","settings","",false,true)
-	_cmd(other,"Original quarry","legacy","",false,true)
+		tertiary.append(_cmd(more,"Create manual save point","checkpoint","",false,true))
+	tertiary.append(_cmd(more,"Settings","settings","",false,true))
 	if supports_quit():
-		_cmd(other,"Exit game","quit","",false,true)
+		tertiary.append(_cmd(more,"Exit game","quit","",false,true))
+	for button in tertiary:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chart := _panel(self,false,12)
-	_anchor(chart,Vector4(1,1,1,1),Vector4(-306,-178,-38,-38))
+	_anchor(chart,Vector4(1,1,1,1),Vector4(-306,-38,-38,-38))
 	chart.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var layout := _row(chart,10)
 	_glyph(layout,"globe",48,MINT,-.48)
@@ -669,26 +690,22 @@ func _process(delta: float) -> void:
 
 func pause() -> void:
 	_clear("pause")
-	var dim := ColorRect.new()
-	dim.color = Color(INK,.62)
-	add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := _panel(center,true,22)
-	var v := _stack(panel,9)
-	v.custom_minimum_size.x = 340
+	# The field stays in view on the right; the left column matches the title and station.
+	_gradient()
+	var v := _stack(self,9)
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(58,-214,420,214))
+	_slide_in(v)
 	var head := _row(v,8)
-	_glyph(head,"insignia",28)
+	_glyph(head,"insignia",30)
 	_readout(head,"F I E L D   P A U S E",13,MINT)
-	_txt(v,"Paused",40,TEXT,true)
+	_txt(v,"Paused",56,TEXT,true)
 	_rule(v)
 	_entry(v,"Resume","resume","",true)
-	_cmd(v,"Settings","settings")
-	_cmd(v,"Pilot handbook","help")
-	_cmd(v,"Save point (F5)","checkpoint")
-	_cmd(v,"Expeditions","library")
+	_entry(v,"Settings","settings")
+	_entry(v,"Pilot handbook","help")
+	var keep := _row(v,6)
+	_cmd(keep,"Save point (F5)","checkpoint","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(keep,"Expeditions","library","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rule(v)
 	var leave := _row(v,6)
 	_cmd(leave,"Main menu","title","",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -793,21 +810,34 @@ func _setting(key: String, value: Variant, save := true) -> void:
 	settings_values[key] = value
 	command.emit("setting" if save else "setting_preview","%s=%s" % [key,str(value)])
 
+## One ruled line of a settings sheet: the caption on the left, the control after it.
+func _setting_line(parent: Control, caption: String) -> HBoxContainer:
+	if parent.get_child_count() > 0:
+		_rule(parent)
+	var line := _row(parent,12)
+	line.custom_minimum_size.y = 42
+	var name_label := _txt(line,caption,16)
+	name_label.custom_minimum_size.x = 200
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return line
+
 ## `change` receives the value and whether to save it; dragging previews, releasing (or a click or key) saves.
 func _slider(parent: Control, caption: String, low: float, high: float, step: float, value: float, show: Callable, change: Callable) -> void:
-	var line := _row(parent,10)
-	_txt(line,caption,16).custom_minimum_size.x = 150
+	var line := _setting_line(parent,caption)
 	var slider := HSlider.new()
-	slider.custom_minimum_size.x = 240
+	slider.custom_minimum_size.x = 260
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = step
 	slider.value = value
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	line.add_child(slider)
-	var readout := _txt(line,str(show.call(value)),16,MINT)
+	var readout := _readout(line,str(show.call(value)),15,MINT)
 	readout.custom_minimum_size.x = 64
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	readout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var dragging := [false]
 	slider.drag_started.connect(func() -> void: dragging[0] = true)
 	slider.value_changed.connect(func(next: float) -> void:
@@ -817,54 +847,63 @@ func _slider(parent: Control, caption: String, low: float, high: float, step: fl
 		dragging[0] = false
 		change.call(slider.value,true))
 
+## A row of compact choices; the current one is lit like a selected tab.
+func _choice(parent: Control, caption: String, options: Array, current: Variant, pick: Callable) -> void:
+	var line := _setting_line(parent,caption)
+	var group := _row(line,4)
+	group.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for pair: Array in options:
+		var value: Variant = pair[1]
+		var button := _act(group,str(pair[0]),func() -> void: pick.call(value),value == current,true)
+		button.custom_minimum_size.x = 58
+
 func _toggle(parent: Control, caption: String, key: String) -> void:
-	var line := _row(parent,10)
-	_txt(line,caption,16).custom_minimum_size.x = 150
-	var held := []
-	var show := func() -> void: held[0].text = "On" if settings_values[key] else "Off"
-	held.append(_act(line,"",func() -> void:
-		_setting(key,not bool(settings_values[key]))
-		show.call(),false,true))
-	show.call()
+	_choice(parent,caption,[["Off",false],["On",true]],bool(settings_values[key]),func(value: Variant) -> void:
+		_setting(key,value)
+		settings(settings_tab))
 
 func settings(page := "controls") -> void:
 	_clear("settings")
 	settings_tab = page if page in ["controls","video","audio"] else "controls"
 	var v := _page_parent()
-	var header := _row(v)
-	_txt(header,"Settings",34,TEXT,true)
+	var header := _row(v,10)
+	_glyph(header,"components",40,AMBER)
+	var heading := _stack(header,0)
+	_caption(heading,"SHIP SYSTEMS",MINT)
+	_txt(heading,"Settings",38,TEXT,true)
 	_flex(header)
-	_cmd(header,"Back","close")
-	var tabs := _row(v,6)
+	for pair in [["Handbook","help"],["Back","close"]]:
+		_cmd(header,pair[0],pair[1],"",false,true).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var tabs := _row(v,5)
 	for pair in [["Controls","controls"],["Video","video"],["Audio","audio"]]:
-		var button := _cmd(tabs,pair[0],"settings_tab",pair[1],settings_tab == pair[1])
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(tabs,pair[0],"settings_tab",pair[1],settings_tab == pair[1],true)
 	_rule(v)
-	var body := _stack(_panel(v,false,18),12)
-	body.custom_minimum_size.x = 560
+	var sheet := _panel(v,false,18)
+	sheet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var body := _stack(sheet,0)
+	body.custom_minimum_size.x = 640
+	_caption(body,{"controls":"LOOK AND AIM","video":"DISPLAY AND LIGHT","audio":"MIX"}[settings_tab],AMBER).custom_minimum_size.y = 22
+	var rows := _stack(body,0)
 	match settings_tab:
 		"controls":
-			_slider(body,"Mouse sensitivity",0.2,3.0,0.05,float(settings_values["mouse_sensitivity"]),func(x: float) -> String: return "%.2fx" % x,func(x: float,save: bool) -> void: _setting("mouse_sensitivity",snappedf(x,0.01),save))
-			_toggle(body,"Invert vertical look","invert_y")
-			_slider(body,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float,save: bool) -> void: _setting("fov",x,save))
+			_slider(rows,"Mouse sensitivity",0.2,3.0,0.05,float(settings_values["mouse_sensitivity"]),func(x: float) -> String: return "%.2fx" % x,func(x: float,save: bool) -> void: _setting("mouse_sensitivity",snappedf(x,0.01),save))
+			_toggle(rows,"Invert vertical look","invert_y")
+			_slider(rows,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float,save: bool) -> void: _setting("fov",x,save))
 		"video":
-			_toggle(body,"Fullscreen","fullscreen")
-			_toggle(body,"Vertical sync","vsync")
-			_slider(body,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("render_scale",snappedf(x*.01,0.01),save))
-			var shadow_line := _row(body,10)
-			_txt(shadow_line,"Shadows",16).custom_minimum_size.x = 150
-			for pair in [["Off",0],["Low",1],["High",2]]:
-				_act(shadow_line,pair[0],func() -> void:
-					_setting("shadows",pair[1])
-					settings("video"),int(settings_values["shadows"]) == pair[1],true)
-			_toggle(body,"Ambient occlusion","ambient_occlusion")
-			_toggle(body,"Glow","glow")
+			_toggle(rows,"Fullscreen","fullscreen")
+			_toggle(rows,"Vertical sync","vsync")
+			_slider(rows,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("render_scale",snappedf(x*.01,0.01),save))
+			_choice(rows,"Shadows",[["Off",0],["Low",1],["High",2]],int(settings_values["shadows"]),func(value: Variant) -> void:
+				_setting("shadows",value)
+				settings("video"))
+			_toggle(rows,"Ambient occlusion","ambient_occlusion")
+			_toggle(rows,"Glow","glow")
 		_:
 			var mixer := get_node_or_null("/root/Sfx")
 			if mixer != null:
 				for category: String in ["Master","Tools","Machinery","Vehicles","World","Interface"]:
-					_slider(body,category,0,100,1,roundf(float(mixer.call("volume_for",category))*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,_save: bool) -> void: mixer.call("change_volume",category,x*.01))
-			_slider(body,"Music",0,100,1,roundf(float(settings_values["music"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("music",snappedf(x*.01,0.01),save))
+					_slider(rows,category,0,100,1,roundf(float(mixer.call("volume_for",category))*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,_save: bool) -> void: mixer.call("change_volume",category,x*.01))
+			_slider(rows,"Music",0,100,1,roundf(float(settings_values["music"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("music",snappedf(x*.01,0.01),save))
 	_toasts()
 
 func help() -> void:
