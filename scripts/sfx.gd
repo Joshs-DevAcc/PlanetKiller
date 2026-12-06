@@ -68,7 +68,6 @@ func _ready() -> void:
 	_streams["ping"] = _mix(_tone(0.9, 1760.0, 0.35, 4.0), _tone(0.9, 2637.0, 0.2, 5.0))
 	_streams["split"] = _mix(_mix(_noise_burst(0.5, 2600.0, 0.55), _tone(0.5, 95.0, 0.6, 7.0, -40.0)), _tone(0.25, 1250.0, 0.25, 16.0))
 	_streams["teleport"] = _tone(0.4, 300.0, 0.4, 4.0, 1600.0)
-	_streams["breakup"] = _breakup(6.0, 3.0)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -116,7 +115,7 @@ func _apply_level(index: int, v: float) -> void:
 ## One-shot and continuous versions have separate envelopes. A finite strike
 ## cannot leave a looping stream running after the button is released.
 func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
-	if not _streams.has(sound):
+	if not _streams.has(sound) and not _build_lazy(sound):
 		return
 	var category: String = ROUTES.get(sound, "World")
 	var voices := 0
@@ -134,8 +133,18 @@ func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 	p.pitch_scale = pitch * _rng.randf_range(.96, 1.04)
 	p.play()
 
+## Long, rarely heard sounds are synthesized on first use so boot stays quick.
+func _build_lazy(sound: String) -> bool:
+	match sound:
+		"breakup":
+			var noise := RandomNumberGenerator.new()
+			noise.seed = 11
+			_streams[sound] = _breakup(6.0, 3.0, noise)
+			return true
+	return false
+
 func play_loop(sound: String, volume_db := -6.0) -> void:
-	if not _streams.has(sound):
+	if not _streams.has(sound) and not _build_lazy(sound):
 		return
 	if not _loops.has(sound):
 		var p := AudioStreamPlayer.new()
@@ -289,7 +298,7 @@ func _zap(length: float) -> AudioStreamWAV:
 
 ## A world's core giving way: a deep rumble that swells for `crack` seconds,
 ## a sharp split, then a long falling boom.
-func _breakup(length: float, crack: float) -> AudioStreamWAV:
+func _breakup(length: float, crack: float, noise: RandomNumberGenerator) -> AudioStreamWAV:
 	var n := int(length * RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
@@ -299,10 +308,10 @@ func _breakup(length: float, crack: float) -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / RATE
 		var rise := minf(t / crack, 1.0)
-		deep += (_rng.randf_range(-1, 1) - deep) * 0.018
-		bright += (_rng.randf_range(-1, 1) - bright) * 0.4
-		if t < crack and _rng.randf() < 0.0006 + rise * 0.004:
-			grain = _rng.randf_range(0.4, 1.0)
+		deep += (noise.randf_range(-1, 1) - deep) * 0.018
+		bright += (noise.randf_range(-1, 1) - bright) * 0.4
+		if t < crack and noise.randf() < 0.0006 + rise * 0.004:
+			grain = noise.randf_range(0.4, 1.0)
 		grain *= 0.994
 		var swell := rise * rise if t < crack else exp(-(t - crack) * 0.9)
 		var tremor := sin(t * TAU * (34.0 + rise * 26.0)) * 0.3

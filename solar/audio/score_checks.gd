@@ -27,11 +27,29 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(high == 1.0 and low == 0.0 and is_equal_approx(score.volume(), 0.4), "score volume is clamped to 0..1")
 	score.set_threat(3.0)
 	check.call(score.threat() == 1.0, "score threat is clamped to 0..1")
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or AudioServer.get_driver_name() == "Dummy":
 		for i in 4:
 			await tree.process_frame
 		check.call(score.stems_built() == 0 and score.player_count() == 0 and score.get_child_count() == 0 and AudioServer.get_bus_index("Music") < 0, "a headless score generates no stems and creates no players or bus")
 	score.queue_free()
+
+	# A stem job: the main thread tracks its key itself and reads the worker's
+	# result only once the task has completed.
+	var worker = Score.new()
+	worker._audio = true
+	worker._streams["flight"] = AudioStreamWAV.new()
+	worker._queue.append("station")
+	worker._pump_jobs()
+	var tracked: bool = worker._job_id >= 0 and worker._job_key == "station"
+	worker._want("station")
+	var not_requeued: bool = worker._queue.is_empty()
+	var waited := 0
+	while worker._job_id >= 0 and waited < 1200:
+		await tree.process_frame
+		worker._pump_jobs()
+		waited += 1
+	check.call(tracked and not_requeued and worker._job_id < 0 and worker._job_key == "" and worker.stems_built() == 2 and worker._streams["station"].get_length() > 1.0, "a stem job keeps its key on the main thread and hands over its result when done (%d frames)" % waited)
+	worker.free()
 
 	# Stem synthesis is pure math: the same request twice gives the same samples.
 	var started := Time.get_ticks_msec()

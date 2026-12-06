@@ -9,6 +9,16 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	var Scene = load("res://solar/frontier.tscn")
 	var Frontier = load("res://solar/frontier.gd")
 	var Breakup = load("res://solar/world/breakup.gd")
+	var audio := tree.root.get_node_or_null("Sfx")
+	if audio != null:
+		var fresh: Node = load("res://scripts/sfx.gd").new()
+		var idle: bool = not fresh._streams.has("breakup")
+		fresh._build_lazy("breakup")
+		var built: AudioStreamWAV = fresh._streams.get("breakup")
+		fresh.free()
+		audio._streams.erase("breakup")
+		audio.play("breakup", -80.0)
+		check.call(idle and built != null and built.get_length() > 5.0 and audio._streams.has("breakup"), "the breakup rumble is synthesized on first play, not at boot")
 	var old_saves: bool = Frontier.use_saves
 	Frontier.use_saves = false
 	var viewport := SubViewport.new()
@@ -51,11 +61,17 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._open_chart()
 	check.call(game.economy.atlas_complete() and pilot.mode == "shuttle" and game.ui.screen == "chart", "the finale checks start in the star chart from the shuttle")
 	var last: int = system.body_count() - 1
+	var doomed = game.fauna.spawn("mite", Vector3(system.center_of(0)) + Vector3.UP * (float(system.radius_of(0)) + 4.0))
+	doomed.body_id = 0
+	var bystander = game.fauna.spawn("mite", Vector3(system.center_of(1)) + Vector3.UP * (float(system.radius_of(1)) + 4.0))
+	bystander.body_id = 1
 	for i in last:
 		game._command("select", str(i))
 		game._command("fracture", str(i))
 		game._command("fracture", str(i))
 		if i == 0:
+			check.call((not is_instance_valid(doomed) or doomed.is_queued_for_deletion()) and not game.fauna.creatures.has(doomed) and is_instance_valid(bystander) and not bystander.is_queued_for_deletion(), "fracturing a world frees the live creatures on it and only those")
+			game.fauna.clear_all()
 			check.call(system.is_fractured(0) and game.ui.screen == "breakup" and is_instance_valid(game.breakup), "confirming a breakup fractures the world at once and plays the sequence")
 		for f in 4:
 			await tree.process_frame

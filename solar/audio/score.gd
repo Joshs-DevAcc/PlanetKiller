@@ -42,7 +42,11 @@ var _volume := 0.55
 var _audio := false
 var _streams := {}
 var _queue: Array[String] = []
-var _job := {}
+## The stem being synthesised: the task id and its key are main-thread state; the
+## result dictionary belongs to the worker until the task has completed.
+var _job_id := -1
+var _job_key := ""
+var _job_result := {}
 var _players := {}
 var _gains := {}
 var _threat_player: AudioStreamPlayer
@@ -53,7 +57,7 @@ var timings := {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_audio = DisplayServer.get_name() != "headless" and AudioServer.get_bus_count() > 0
+	_audio = DisplayServer.get_name() != "headless" and AudioServer.get_driver_name() != "Dummy" and AudioServer.get_bus_count() > 0
 	if not _audio:
 		return
 	var index := AudioServer.get_bus_index(BUS)
@@ -68,9 +72,11 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if not _job.is_empty():
-		WorkerThreadPool.wait_for_task_completion(int(_job["id"]))
-		_job = {}
+	if _job_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job_id)
+		_job_id = -1
+		_job_key = ""
+		_job_result = {}
 
 
 func set_context(place: String) -> void:
@@ -134,7 +140,7 @@ func _apply_volume() -> void:
 
 ## Queue a stem for synthesis; the newest request goes first.
 func _want(key: String) -> void:
-	if not _audio or key.is_empty() or _streams.has(key) or (not _job.is_empty() and _job["data"]["key"] == key):
+	if not _audio or key.is_empty() or _streams.has(key) or (_job_id >= 0 and _job_key == key):
 		return
 	_queue.erase(key)
 	_queue.push_front(key)
@@ -198,12 +204,14 @@ func _make_player(key: String) -> AudioStreamPlayer:
 
 
 func _pump_jobs() -> void:
-	if not _job.is_empty():
-		if not WorkerThreadPool.is_task_completed(int(_job["id"])):
+	if _job_id >= 0:
+		if not WorkerThreadPool.is_task_completed(_job_id):
 			return
-		WorkerThreadPool.wait_for_task_completion(int(_job["id"]))
-		var data: Dictionary = _job["data"]
-		_job = {}
+		WorkerThreadPool.wait_for_task_completion(_job_id)
+		var data: Dictionary = _job_result
+		_job_id = -1
+		_job_key = ""
+		_job_result = {}
 		var w := AudioStreamWAV.new()
 		w.format = AudioStreamWAV.FORMAT_16_BITS
 		w.mix_rate = RATE
@@ -212,7 +220,7 @@ func _pump_jobs() -> void:
 		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		w.loop_begin = 0
 		w.loop_end = int(data["samples"])
-		var key: String = data["key"]
+		var key: String = str(data["key"])
 		_streams[key] = w
 		timings[key] = int(data["ms"])
 		print_verbose("Music stem %s synthesised in %d ms" % [key, int(data["ms"])])
@@ -227,10 +235,13 @@ func _pump_jobs() -> void:
 	var key: String = _queue.pop_front()
 	var parts := key.split(":")
 	var data := {"key": key, "place": parts[0], "world": int(parts[1]) if parts.size() > 1 else 0, "bytes": PackedByteArray(), "samples": 0, "ms": 0}
-	_job = {"id": WorkerThreadPool.add_task(_build.bind(data), false, "Music stem"), "data": data}
+	_job_key = key
+	_job_result = data
+	_job_id = WorkerThreadPool.add_task(_build.bind(data), false, "Music stem")
 
 
-## Runs on a worker thread: touches only packed arrays and the job dictionary.
+## Runs on a worker thread: touches only packed arrays and its own result
+## dictionary, which the main thread does not read until the task completes.
 func _build(data: Dictionary) -> void:
 	var started := Time.get_ticks_usec()
 	var samples := render(str(data["place"]), int(data["world"]))
