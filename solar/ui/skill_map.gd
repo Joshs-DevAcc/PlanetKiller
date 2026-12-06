@@ -3,8 +3,8 @@ extends Control
 signal chosen(id: String)
 signal view_changed
 const Catalog = preload("res://solar/economy/catalog.gd")
-const GROUPS := ["Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology", "Trade and Commerce", "Geology and Prospecting", "Power Systems"]
-const SHORT_NAMES := ["Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced", "Trade", "Geology", "Power"]
+const GROUPS := ["Weapons", "Mining Tools", "Weapons and Destruction", "Cargo and Inventory", "Character Mobility", "Jetpack Technology", "Industrial Equipment", "Automation and Logistics", "Base Construction", "Flight and Space Travel", "Hovercraft", "Advanced Technology", "Trade and Commerce", "Geology and Prospecting", "Power Systems"]
+const SHORT_NAMES := ["Sidearm", "Mining", "Destruction", "Cargo", "Mobility", "Jetpack", "Machinery", "Logistics", "Construction", "Flight", "Hovercraft", "Advanced", "Trade", "Geology", "Power"]
 const DEPARTMENTS := {
 	"Excavation": "Mining Tools", "Demolition": "Weapons and Destruction",
 	"Automation": "Industrial Equipment", "Logistics": "Cargo and Inventory", "Trade": "Trade and Commerce",
