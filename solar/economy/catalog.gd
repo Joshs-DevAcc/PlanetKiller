@@ -60,7 +60,7 @@ const STARTER_RECIPES := {
 	"dynamite": {"name": "Flux dynamite", "desc": "Single-use mining charge", "cost": {"stone": 2, "copper": 1}, "count": 1},
 	"alloy_pick": {"name": "Alloy pickaxe", "desc": "Wider cut and longer reach", "cost": {"stone": 8, "iron": 3}, "equipment": true},
 	"hovercraft": {"name": "Skimrunner hovercraft", "desc": "A surface skimmer with independent lift and a light cutter. V deploys it.", "cost": {"stone": 20, "iron": 12, "copper": 8, "quartz": 4}, "level": 3, "equipment": true},
-	"extractor": {"name": "Automatic bore", "desc": "Slot 7 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
+	"extractor": {"name": "Automatic bore", "desc": "Key 8 deploys a surface rig; collect its hopper with RMB", "cost": {"stone": 8, "iron": 5, "copper": 4}, "level": 2, "count": 1},
 	"bore_drill": {"name": "Bore drill", "desc": "Faster excavation with a broad cutter", "cost": {"iron": 12, "copper": 8, "quartz": 4}, "level": 4, "requires": "auger_drill", "equipment": true},
 	"prism_drill": {"name": "Prism drill", "desc": "A broad, fast cutter powered by its prism core", "cost": {"cobalt": 5, "crystal": 3, "gold": 3, "prism": 1}, "level": 4, "requires": "bore_drill", "equipment": true},
 }

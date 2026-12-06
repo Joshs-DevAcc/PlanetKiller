@@ -77,9 +77,9 @@ with a clear early to late path:
 | trophy_rig | Trophy rig | 4 | +50% creature bounty | stun_coils |
 | chain_arc | Chain arc | 6 | arc jumps to 1 more creature | arc_capacitor |
 | drum_cell | Drum cell | 7 | +12 magazine, −0.3 s reload | quick_cradle |
-| rock_splitter | Rock-splitter rounds | 8 | shots carve 0.7 m pockets of rock | focusing_barrel |
+| rock_splitter | Rock-splitter rounds | 8 | shots carve 1 m pockets of rock | focusing_barrel |
 | forked_lightning | Forked lightning | 10 | arc jumps to 2 more creatures | chain_arc |
-| deep_splitter | Seismic rounds | 12 | +0.5 m rock pocket | rock_splitter, arc_lance |
+| deep_splitter | Seismic rounds | 12 | +0.6 m rock pocket | rock_splitter, arc_lance |
 | overcharge | Overcharged coils | 13 | +20 damage, +1 shot/s | arc_lance, drum_cell |
 
 Until the new tree UI lands, a one-line mapping shows "Weapons" inside the

@@ -190,7 +190,7 @@ static func _industry(check: Callable) -> void:
 	var stocked := 0
 	for row in bundle.stats:
 		if row.key == "stock": stocked += 1
-	check.call(stocked==4 and "Press 7" in str(bundle.use) and "four belts" in str(bundle.example) and _row(bundle,"belt").now=="2 units/s","the first-line kit explains both placement controls and all four kinds of equipment")
+	check.call(stocked==4 and "Press 8" in str(bundle.use) and "four belts" in str(bundle.example) and _row(bundle,"belt").now=="2 units/s","the first-line kit explains both placement controls and all four kinds of equipment")
 	var intake: Dictionary = Facts.describe(eco,"craft","inlet")
 	check.call("Load backpack onto belt" in str(intake.use) and "16" in str(intake.example) and "highest-value" in str(intake.example),"manual intake facts explain the real action, load limit and mineral priority")
 	var depot: Dictionary = Facts.describe(eco,"craft","depot")

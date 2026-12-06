@@ -24,8 +24,8 @@ const RESEARCH := {
 	"forked_lightning": {"name": "Forked lightning", "branch": "Weapons", "level": 10, "cost": 2100, "requires": ["chain_arc", "stun_coils"], "desc": "Each shot arcs on to 2 more creatures.", "bonus": {"pistol_chain": 2.0}},
 	# Range and rock line.
 	"focusing_barrel": {"name": "Focusing barrel", "branch": "Weapons", "level": 3, "cost": 210, "requires": ["arc_pistol_tuning"], "desc": "Shots reach 8 m farther.", "bonus": {"pistol_range": 8.0}},
-	"rock_splitter": {"name": "Rock-splitter rounds", "branch": "Weapons", "level": 8, "cost": 1300, "requires": ["focusing_barrel"], "desc": "Shots that strike rock blast out a 0.7 m pocket and send its ore to cargo.", "bonus": {"pistol_bore": 0.7}},
-	"seismic_rounds": {"name": "Seismic rounds", "branch": "Weapons", "level": 12, "cost": 2900, "requires": ["rock_splitter", "arc_lance"], "desc": "Rock pockets grow by 0.5 m.", "bonus": {"pistol_bore": 0.5}},
+	"rock_splitter": {"name": "Rock-splitter rounds", "branch": "Weapons", "level": 8, "cost": 1300, "requires": ["focusing_barrel"], "desc": "Shots that strike rock blast out a 1 m pocket and send its ore to cargo.", "bonus": {"pistol_bore": 1.0}},
+	"seismic_rounds": {"name": "Seismic rounds", "branch": "Weapons", "level": 12, "cost": 2900, "requires": ["rock_splitter", "arc_lance"], "desc": "Rock pockets grow by 0.6 m.", "bonus": {"pistol_bore": 0.6}},
 	# Capstone.
 	"overcharge": {"name": "Overcharged coils", "branch": "Weapons", "level": 13, "cost": 3400, "requires": ["arc_lance", "drum_cell"], "desc": "Shots deal 20 more damage and fire 1 more time per second.", "bonus": {"pistol_damage": 20.0, "pistol_rate": 1.0}},
 

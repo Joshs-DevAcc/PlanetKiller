@@ -23,6 +23,8 @@ const SPAWN_FAR := 10.0
 const DESPAWN_DISTANCE := 30.0
 ## Seconds at depth 0 before every creature leaves. Creatures never attack at depth 0.
 const SURFACE_GRACE := 2.0
+## How far an arc pistol chain can jump from the creature it first struck.
+const CHAIN_REACH := 6.0
 const DEPTH_PROBE := 40.0
 const SPIT_SPEED := 7.0
 const SPIT_SOUND := "door"
@@ -181,27 +183,58 @@ func _pick_kind(depth: float) -> String:
 	return "wisp"
 
 ## Fires one arc pistol shot. Rock and creatures both stop the ray; only a
-## creature as the first thing hit takes damage.
-func fire(origin: Vector3, direction: Vector3, damage: float, reach: float) -> Dictionary:
+## creature as the first thing hit takes damage. With chain > 0 the arc jumps on
+## to that many more creatures within CHAIN_REACH of the first, through open air;
+## stun freezes every creature it hits for that many seconds. The result names
+## the end point, whether rock stopped the shot (rock, normal) and the points the
+## arc jumped to (chained).
+func fire(origin: Vector3, direction: Vector3, damage: float, reach: float, chain := 0, stun := 0.0) -> Dictionary:
 	var aim := direction.normalized()
-	var result := {"hit": false, "killed": false, "kind": "", "position": origin + aim * reach}
+	var result := {"hit": false, "killed": false, "kind": "", "position": origin + aim * reach, "rock": false, "normal": -aim, "chained": []}
 	if not is_inside_tree() or aim == Vector3.ZERO:
 		return result
 	var hit := _ray(origin, aim, reach)
 	if hit.is_empty():
 		return result
 	result.position = hit.position
+	result.normal = hit.normal
 	var target: Object = hit.collider
 	if target is Creature and creatures.has(target):
 		var c: Creature = target
 		result.hit = true
 		result.kind = c.kind
-		if c.damage(damage):
-			result.killed = true
-			_kill(c)
-		else:
-			_sound("monster_hurt")
+		var from: Vector3 = c.global_position
+		var others: Array = []
+		if chain > 0:
+			for other in creatures:
+				if other != c and is_instance_valid(other) and other.global_position.distance_to(from) <= CHAIN_REACH:
+					others.append(other)
+			others.sort_custom(func(a, b) -> bool: return a.global_position.distance_to(from) < b.global_position.distance_to(from))
+		result.killed = _strike(c, damage, stun)
+		var jumps := 0
+		for other in others:
+			if jumps >= chain: break
+			if not _open_air(from, other.global_position): continue
+			result.chained.append(other.global_position)
+			_strike(other, damage, stun)
+			jumps += 1
+	else:
+		result.rock = target != null and target.has_meta("solar_body")
 	return result
+
+## Damages one creature; true when it died.
+func _strike(c: Creature, damage: float, stun: float) -> bool:
+	if stun > 0.0:
+		c.stunned = maxf(c.stunned, stun)
+	if c.damage(damage):
+		_kill(c)
+		return true
+	_sound("monster_hurt")
+	return false
+
+func _open_air(a: Vector3, b: Vector3) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(a, b, 1)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 ## The creature the pistol would hit along this ray (rock in between blocks it), or null.
 func aimed_creature(origin: Vector3, direction: Vector3, reach: float) -> Creature:

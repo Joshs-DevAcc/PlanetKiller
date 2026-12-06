@@ -15,6 +15,7 @@ const ROUTES := {
 	"drill": "Machinery", "auger": "Machinery", "engine": "Vehicles", "jet": "Vehicles",
 	"laser": "Machinery", "plasma": "Machinery", "resonance": "Machinery",
 	"hit": "Tools", "dig": "Tools", "swing": "Tools", "shoot": "Tools", "split": "Tools",
+	"reload": "Tools", "dry_fire": "Tools", "grapple": "Tools", "grapple_release": "Tools",
 	"breakup": "World",
 	"sell": "Interface", "buy": "Interface", "goal": "Interface", "craft": "Interface",
 	"deny": "Interface", "ping": "Interface"
@@ -50,6 +51,12 @@ func _ready() -> void:
 	_streams["resonance"] = _mix(_tone(.28, 174.0, .24, 9.0), _tone(.24, 261.0, .23, 9.0))
 	_streams["jet"] = _jet(0.6)
 	_streams["shoot"] = _zap(0.14)
+	# Arc pistol reload: a latch click, then the capacitor whining back up.
+	_streams["reload"] = _mix(_noise_burst(0.04, 2600.0, 0.35), _tone(0.34, 240.0, 0.26, 5.0, 900.0))
+	_streams["dry_fire"] = _tone(0.05, 1500.0, 0.3, 45.0)
+	# Grapple: the line whipping out, and the claw letting go.
+	_streams["grapple"] = _mix(_sweep_noise(0.28, 2400.0, 500.0, 0.32), _tone(0.1, 880.0, 0.3, 24.0, -500.0))
+	_streams["grapple_release"] = _mix(_noise_burst(0.05, 1800.0, 0.3), _tone(0.12, 520.0, 0.25, 20.0, 300.0))
 	_streams["monster_hurt"] = _tone(0.12, 320.0, 0.5, 12.0, -900.0)
 	_streams["monster_die"] = _mix(_tone(0.35, 260.0, 0.5, 6.0, -500.0), _noise_burst(0.3, 600.0, 0.4))
 	_streams["hurt"] = _mix(_tone(0.18, 140.0, 0.6, 10.0, -200.0), _noise_burst(0.12, 400.0, 0.5))

@@ -175,13 +175,13 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	for id in ["focusing_barrel", "rock_splitter"]:
 		eco.perform("research", id)
 	eco.cargo = {}
-	pilot.camera.look_at(pilot.camera.global_position - up * 3.0 + side * 0.3, side.cross(up).normalized())
-	await tree.physics_frame
 	game.pistol_left = 0.0
 	game.magazine.rounds = 5
 	game.magazine.reload_left = 0.0
+	var dug: float = game.world.progress(pilot.body_id)
+	pilot.camera.look_at(pilot.camera.global_position - up * 3.0 + side * 0.3, side.cross(up).normalized())
 	game._fire_pistol()
-	check.call(eco.cargo_used() > 0, "a rock-splitter round carves the ground and collects its ore (%d)" % eco.cargo_used())
+	check.call(game.world.progress(pilot.body_id) > dug and eco.cargo_used() > 0, "a rock-splitter round carves the ground and collects its ore (%d)" % eco.cargo_used())
 
 	# The grappling hook pulls the pilot to the aimed point and holds them there.
 	_key(game, KEY_1)
@@ -215,8 +215,11 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	ceiling.free()
 
 	# A target beyond the line's reach is refused; an obstacle mid-reel leaves the pilot hanging.
-	for i in 90:
+	waited = 0
+	while not pilot.is_on_floor() and waited < 600:
 		await tree.physics_frame
+		waited += 1
+	check.call(pilot.is_on_floor(), "the pilot lands again after letting go (%d frames)" % waited)
 	up = (pilot.global_position - Vector3(game.world.center_of(pilot.body_id))).normalized()
 	head = pilot.camera.global_position
 	var far := _slab(body, head + up * 40.0, up, Vector3(6, 1, 6))
@@ -227,13 +230,15 @@ static func _field(tree: SceneTree, check: Callable) -> void:
 	far.free()
 	var roof := _slab(body, head + up * 12.0, up, Vector3(6, 1, 6))
 	await tree.physics_frame
+	# The pilot's own look pitch is applied every physics frame, so aim right before firing.
+	pilot.camera.look_at(head + up * 12.0, up.cross(side).normalized().cross(up))
 	pilot.grapple.fire()
 	var blocker := _slab(body, head + up * 4.0, up, Vector3(6, 0.4, 6))
 	waited = 0
 	while not pilot.grapple.hanging and waited < 180:
 		await tree.physics_frame
 		waited += 1
-	check.call(pilot.grapple.hanging and pilot.global_position.distance_to(pilot.grapple.anchor_point()) > 2.0, "an obstacle mid-reel stops the pilot and leaves them hanging (%d frames)" % waited)
+	check.call(pilot.grapple.hanging and pilot.global_position.distance_to(pilot.grapple.anchor_point()) > 2.0, "an obstacle mid-reel stops the pilot and leaves them hanging (%d frames, %.2f m left, attached %s)" % [waited, pilot.global_position.distance_to(pilot.grapple.anchor_point()), pilot.grapple.attached])
 	pilot.grapple.release()
 	roof.free()
 	blocker.free()
