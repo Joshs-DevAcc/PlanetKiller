@@ -11,6 +11,7 @@ const FieldButton = preload("res://solar/ui/field_button.gd")
 const FieldPlate = preload("res://solar/ui/field_plate.gd")
 const HeadingStrip = preload("res://solar/ui/heading_strip.gd")
 const Facts = preload("res://solar/ui/item_facts.gd")
+const SkillIndex = preload("res://solar/ui/skill_index.gd")
 const INK := Ink.INK
 const CARD := Ink.PLATE
 const TEXT := Ink.PAPER
@@ -59,6 +60,14 @@ var branch_buttons := {}
 var tree_scale: Label
 var later_button: Button
 var chosen_group := "Mining Tools"
+var chosen_department := ""
+## "tree", "ready" or "search": what the skill tree shows left of the inspector.
+var research_view := "tree"
+var search_text := ""
+var search_box: LineEdit
+var research_left: VBoxContainer
+var department_buttons := {}
+var skill_cards := {}
 var contract_series := "Survey"
 var chosen_skill := ""
 var show_later := false
@@ -137,6 +146,10 @@ func _clear(page: String) -> void:
 		chosen_skill = tree_map.selected
 		show_later = tree_map.preview_all
 	tree_map = null
+	search_box = null
+	research_left = null
+	skill_cards.clear()
+	department_buttons.clear()
 	hud_fx = null
 	hud_cargo = null
 	hud_integrity = null
@@ -1066,45 +1079,41 @@ func desk(topic: String, keep_scroll := false) -> void:
 	_guide_card()
 	_toasts()
 
+## The skill tree: search, a Ready shelf and six department tabs on top; the
+## department's disciplines, then either the map or a grid of skill cards, with
+## the inspector on the right. Double-click (or Enter) researches.
 func _research(page: VBoxContainer) -> void:
-	# The inspector keeps the full page height; while the guide is showing, its card
-	# sits under the rail and map instead, so the comparison rows are not squeezed.
+	if chosen_department.is_empty():
+		chosen_department = SkillIndex.department_of(chosen_group)
+	var top := _row(page,5)
+	search_box = LineEdit.new()
+	search_box.placeholder_text = "Search skills"
+	search_box.text = search_text
+	search_box.clear_button_enabled = true
+	search_box.custom_minimum_size = Vector2(clampf(size.x*0.16,128,220),0)
+	search_box.add_theme_font_override("font",body_face)
+	search_box.add_theme_font_size_override("font_size",15)
+	search_box.add_theme_stylebox_override("normal",_style(Ink.PANEL,BORDER,10,5))
+	search_box.add_theme_stylebox_override("focus",_style(Ink.PANEL,MINT,10,5))
+	search_box.add_theme_color_override("font_color",TEXT)
+	search_box.add_theme_color_override("font_placeholder_color",MUTED)
+	search_box.text_changed.connect(search_skills)
+	top.add_child(search_box)
+	var waiting := SkillIndex.ready_count(eco)
+	department_buttons.clear()
+	var ready := _act(top,"Ready  %d" % waiting,show_ready,research_view=="ready",true)
+	ready.tooltip_text = "Every skill you can research right now, cheapest first"
+	department_buttons["Ready"] = ready
+	_flex(top).custom_minimum_size.x = 4
+	for department in SkillIndex.DEPARTMENTS:
+		var count := SkillIndex.ready_count(eco,department.name)
+		var tab_button := _act(top,department.name + ("  ·  %d" % count if count > 0 else ""),_choose_department.bind(department.name),research_view=="tree" and department.name==chosen_department,true)
+		tab_button.tooltip_text = ", ".join(department.groups)
+		department_buttons[department.name] = tab_button
 	var outer := _row(page,9)
 	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var left := _stack(outer,6)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var content := _row(left,9)
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var rail := _panel(content,true,8)
-	rail.custom_minimum_size.x = 151
-	var rail_stack := _stack(rail,6)
-	_readout(rail_stack,"DISCIPLINES",12,MINT)
-	var access := ScrollContainer.new()
-	access.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	access.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rail_stack.add_child(access)
-	var departments := _stack(access,3)
-	departments.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	branch_buttons.clear()
-	for i in SkillMap.GROUPS.size():
-		var branch: String = SkillMap.GROUPS[i]
-		var button := _act(departments,SkillMap.SHORT_NAMES[i],_choose_group.bind(branch),branch==chosen_group,true)
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.tooltip_text = branch
-		branch_buttons[branch] = button
-	var drawing := _stack(content,6)
-	drawing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var bar := _row(drawing,5)
-	later_button = _act(bar,"",func(): tree_map.show_all(not tree_map.preview_all),false,true)
-	_flex(bar)
-	_act(bar,"−",func(): tree_map.zoom_at(tree_map.size*0.5,1.0/1.2),false,true).tooltip_text="Zoom out"
-	tree_scale = _readout(bar,"100%",13)
-	_act(bar,"+",func(): tree_map.zoom_at(tree_map.size*0.5,1.2),false,true).tooltip_text="Zoom in"
-	_act(bar,"Fit",func(): tree_map.fit_map(),false,true)
-	tree_map=SkillMap.new()
-	tree_map.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	tree_map.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	drawing.add_child(tree_map)
+	research_left = _stack(outer,6)
+	research_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var side := _panel(outer,true,15)
 	side.custom_minimum_size.x=clampf(size.x*0.25,239,330)
 	var scroll := ScrollContainer.new()
@@ -1112,41 +1121,238 @@ func _research(page: VBoxContainer) -> void:
 	side.add_child(scroll)
 	inspector = _stack(scroll,10)
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_map.configure(eco,body_face,title_face,chosen_group,chosen_skill,show_later)
-	tree_map.restore_view(tree_view)
-	tree_map.chosen.connect(_describe_skill)
-	tree_map.view_changed.connect(_scale_text)
-	_describe_skill(tree_map.selected)
-	_scale_text()
-	_txt(left,"Drag to pan   ·   Scroll to zoom   ·   Select a skill to inspect its upgrades",15,MUTED)
+	_research_body()
+
+## Rebuilds everything left of the inspector, so typing in search keeps its focus.
+func _research_body() -> void:
+	if is_instance_valid(tree_map):
+		tree_view = tree_map.get_view_state()
+		chosen_group = tree_map.group
+		chosen_skill = tree_map.selected
+		show_later = tree_map.preview_all
+	tree_map = null
+	later_button = null
+	tree_scale = null
+	skill_cards.clear()
+	for c in research_left.get_children():
+		research_left.remove_child(c)
+		c.queue_free()
+	for id in department_buttons:
+		var on: bool = (id == "Ready" and research_view == "ready") or (research_view == "tree" and id == chosen_department)
+		_button_style(department_buttons[id],on,true)
+	if research_view == "tree":
+		_research_tree()
+	else:
+		_research_cards()
+	_txt(research_left,"Double-click a skill to research it   ·   Enter researches the selection   ·   S sells cargo   ·   Drag to pan, scroll to zoom",14,MUTED,false,true)
 	if _guiding():
 		var room := Control.new()
 		room.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		room.custom_minimum_size.y = 150
-		left.add_child(room)
+		research_left.add_child(room)
+	_mark_buttons(research_left)
+
+func _research_tree() -> void:
+	var bar := _row(research_left,5)
+	branch_buttons.clear()
+	for branch in SkillIndex.groups_in(chosen_department):
+		var tally := SkillIndex.counts(eco,branch)
+		var button := _act(bar,"%s  %d/%d" % [SkillIndex.short_name(branch),tally.x,tally.y],_choose_group.bind(branch),branch==chosen_group,true)
+		button.tooltip_text = branch + ("   ·   %d ready to research" % tally.z if tally.z > 0 else "")
+		branch_buttons[branch] = button
+	_flex(bar)
+	later_button = _act(bar,"",func(): tree_map.show_all(not tree_map.preview_all),false,true)
+	_act(bar,"−",func(): tree_map.zoom_at(tree_map.size*0.5,1.0/1.2),false,true).tooltip_text="Zoom out"
+	tree_scale = _readout(bar,"100%",13)
+	_act(bar,"+",func(): tree_map.zoom_at(tree_map.size*0.5,1.2),false,true).tooltip_text="Zoom in"
+	_act(bar,"Fit",func(): tree_map.fit_map(),false,true)
+	tree_map=SkillMap.new()
+	tree_map.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tree_map.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	research_left.add_child(tree_map)
+	tree_map.configure(eco,body_face,title_face,chosen_group,chosen_skill,show_later)
+	tree_map.restore_view(tree_view)
+	tree_map.chosen.connect(_describe_skill)
+	tree_map.view_changed.connect(_scale_text)
+	tree_map.research.connect(func(id: String): command.emit("perform",id))
+	_describe_skill(tree_map.selected)
+	_scale_text()
+
+func _research_cards() -> void:
+	var ids: Array = SkillIndex.shelf(eco) if research_view == "ready" else SkillIndex.search(eco,search_text)
+	var bar := _row(research_left,8)
+	if research_view == "ready":
+		var affordable := SkillIndex.ready_count(eco)
+		_readout(bar,"READY TO RESEARCH   ·   %d NOW   ·   %d OPEN" % [affordable,ids.size()],13,MINT).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_flex(bar)
+		var all := _cmd(bar,"Buy all I can afford  (%d)" % affordable,"buy_all_research","",affordable > 0,true)
+		all.disabled = affordable == 0
+		all.tooltip_text = "Researches the cheapest open skill again and again until your credits run out"
+	else:
+		_readout(bar,"%d SKILLS MATCH \"%s\"" % [ids.size(),search_text.strip_edges()],13,MINT)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	research_left.add_child(scroll)
+	var grid := HFlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation",8)
+	grid.add_theme_constant_override("v_separation",8)
+	scroll.add_child(grid)
+	if ids.is_empty():
+		var hint := "Nothing to research right now. Mine and sell ore (press S), or reach the next level." if research_view == "ready" else "No skill matches. Try a word like cargo, jetpack, bore or pistol."
+		_txt(grid,hint,16,MUTED,false,true).custom_minimum_size.x = 320
+	var rows := {}
+	for row in eco.rows("research"):
+		rows[row.id] = row
+	for id in ids:
+		_skill_card(grid,id,rows[id])
+	if not ids.has(chosen_skill):
+		chosen_skill = str(ids[0]) if not ids.is_empty() else ""
+	_describe_skill(chosen_skill)
+
+func _skill_card(parent: Control, id: String, row: Dictionary) -> void:
+	var entry: Dictionary = Catalog.RESEARCH[id]
+	var owned: bool = row.action == "Installed"
+	var card := PanelContainer.new()
+	card.set_meta("skill",id)
+	card.custom_minimum_size = Vector2(212,0)
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.tooltip_text = "Double-click to research" if row.enabled else str(row.detail)
+	parent.add_child(card)
+	var v := _stack(card,2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var head := _row(v,6)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_readout(head,SkillIndex.short_name(SkillMap.group_for(id)).to_upper(),11,MINT)
+	_flex(head)
+	var price := "Installed" if owned else ("%d cr" % entry.cost)
+	_readout(head,price,13,MINT if owned else (AMBER if row.enabled else MUTED))
+	_txt(v,entry.name,16,TEXT,true).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var effect := _txt(v,entry.desc,13,TEXT if row.enabled else MUTED,false,true)
+	effect.custom_minimum_size.x = 186
+	var state := "Double-click to research" if row.enabled else ("Installed" if owned else str(row.action))
+	if not owned and not row.enabled and int(entry.cost) > eco.credits and row.action == "Research":
+		state = "Need %d more cr" % (int(entry.cost) - eco.credits)
+	_txt(v,state,12,AMBER if row.enabled else MUTED)
+	for label in v.find_children("*","Control",true,false):
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.gui_input.connect(_card_input.bind(id))
+	skill_cards[id] = card
+	_paint_card(id)
+
+func _paint_card(id: String) -> void:
+	if not skill_cards.has(id) or not is_instance_valid(skill_cards[id]):
+		return
+	var ready: bool = SkillIndex.affordable(eco,id) and not eco.installed(id)
+	var row_ready := false
+	for row in eco.rows("research"):
+		if row.id == id:
+			row_ready = row.enabled
+	var look := _style(Ink.PLATE if id == chosen_skill else Ink.PANEL,AMBER if id == chosen_skill else (Color(AMBER,.55) if row_ready and ready else BORDER),11,9)
+	look.set_border_width_all(2 if id == chosen_skill else 1)
+	look.border_width_left = 3
+	skill_cards[id].add_theme_stylebox_override("panel",look)
+
+func _card_input(event: InputEvent, id: String) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if event.double_click:
+		var enabled := false
+		for row in eco.rows("research"):
+			if row.id == id:
+				enabled = row.enabled
+		if enabled:
+			chosen_skill = id
+			command.emit("perform",id)
+			return
+	inspect_skill(id)
+
+## Selects a skill in the card views and shows it in the inspector.
+func inspect_skill(id: String) -> void:
+	if not Catalog.RESEARCH.has(id):
+		return
+	var previous := chosen_skill
+	chosen_skill = id
+	if research_view == "tree" and is_instance_valid(tree_map):
+		tree_map.see_skill(id)
+		return
+	_paint_card(previous)
+	_paint_card(id)
+	_describe_skill(id)
+
+func show_ready() -> void:
+	research_view = "ready"
+	_research_body()
+
+func search_skills(text: String) -> void:
+	search_text = text
+	if is_instance_valid(search_box) and search_box.text != text:
+		search_box.text = text
+	research_view = "tree" if text.strip_edges().is_empty() else "search"
+	_research_body()
+
+func _choose_department(department: String) -> void:
+	chosen_department = department
+	var groups := SkillIndex.groups_in(department)
+	if not groups.has(chosen_group) and not groups.is_empty():
+		chosen_group = groups[0]
+		chosen_skill = ""
+		tree_view = {}
+	_leave_cards()
+	if is_instance_valid(tree_map) and tree_map.group != chosen_group:
+		tree_map.select_group(chosen_group)
+	_research_body()
+
+## Leaving Ready or search for the map clears the search text.
+func _leave_cards() -> void:
+	research_view = "tree"
+	search_text = ""
+	if is_instance_valid(search_box):
+		search_box.text = ""
+
+func _show_in_tree(id: String) -> void:
+	chosen_group = SkillMap.group_for(id)
+	chosen_department = SkillIndex.department_of(chosen_group)
+	chosen_skill = id
+	tree_view = {}
+	_leave_cards()
+	_research_body()
+	if is_instance_valid(tree_map):
+		tree_map.see_skill(id)
 
 func _choose_group(branch: String) -> void:
-	tree_map.select_group(branch)
+	chosen_group = branch
+	if is_instance_valid(tree_map):
+		tree_map.select_group(branch)
 
 func _scale_text() -> void:
 	if is_instance_valid(tree_map) and is_instance_valid(tree_scale):
 		tree_scale.text = "%d%%" % roundi(tree_map.scale_factor*100)
 
 func _describe_skill(id: String) -> void:
-	chosen_group = tree_map.group
-	chosen_skill = id
-	show_later = tree_map.preview_all
-	for branch in branch_buttons:
-		_button_style(branch_buttons[branch],branch==chosen_group,true)
-	later_button.text = "Hide later skills" if show_later else "Preview later skills"
-	later_button.disabled = not show_later and tree_map.hidden_count == 0
+	var rows := {}
+	for row in eco.rows("research"):
+		rows[row.id] = row
+	if is_instance_valid(tree_map):
+		chosen_group = tree_map.group
+		show_later = tree_map.preview_all
+		chosen_skill = id
+		for branch in branch_buttons:
+			if is_instance_valid(branch_buttons[branch]):
+				_button_style(branch_buttons[branch],branch==chosen_group,true)
+		if is_instance_valid(later_button):
+			later_button.text = "Hide later" if show_later else "Preview later"
+			later_button.disabled = not show_later and tree_map.hidden_count == 0
+	if not is_instance_valid(inspector):
+		return
 	for c in inspector.get_children():
 		inspector.remove_child(c)
 		c.queue_free()
-	if id.is_empty():
+	if id.is_empty() or not Catalog.RESEARCH.has(id):
 		return
 	var item: Dictionary = Catalog.RESEARCH[id]
-	var row: Dictionary = tree_map.rows[id]
+	var row: Dictionary = rows[id]
 	_readout(inspector,SkillMap.group_for(id).to_upper(),13,MINT)
 	_txt(inspector,item.name,26,TEXT,true,true)
 	_txt(inspector,item.desc,17,TEXT,false,true)
@@ -1158,10 +1364,13 @@ func _describe_skill(id: String) -> void:
 	# The purchase stays near the top so it is visible without scrolling at 960×540.
 	var purchase := _cmd(inspector,"Installed" if owns else "Research for %d cr" % item.cost,"perform",id,row.enabled)
 	purchase.disabled = not row.enabled
+	if research_view != "tree":
+		_act(inspector,"Show in tree",_show_in_tree.bind(id),false,true).tooltip_text = "Open this skill's discipline map"
 	var shortfall: int = maxi(int(item.cost)-eco.credits,0)
 	if not owns:
 		if shortfall > 0:
-			_txt(inspector,"Earn %d more credits." % shortfall,15,MUTED,false,true)
+			var worth: int = eco.cargo_value()
+			_txt(inspector,"Earn %d more credits.%s" % [shortfall," Your cargo sells for %d cr (press S)." % worth if worth > 0 else ""],15,MUTED,false,true)
 		if eco.level < item.level:
 			_txt(inspector,"Reach level %d (current level %d)." % [item.level,eco.level],15,AMBER,false,true)
 		if item.get("equipment","") == "hovercraft" and not eco.has_vehicle("hovercraft"):
@@ -1171,8 +1380,8 @@ func _describe_skill(id: String) -> void:
 		if not parents.is_empty():
 			_readout(inspector,"PREREQUISITES",12,MUTED)
 		for parent in parents:
-			var installed: bool = tree_map.rows[parent].action=="Installed"
-			var dep := _act(inspector,("✓ " if installed else "↗ ")+str(Catalog.RESEARCH[parent].name),tree_map.see_skill.bind(parent),false,true)
+			var installed: bool = rows[parent].action=="Installed"
+			var dep := _act(inspector,("✓ " if installed else "↗ ")+str(Catalog.RESEARCH[parent].name),_show_in_tree.bind(parent),false,true)
 			dep.tooltip_text="Locate this prerequisite in the tree"
 	_fact_sheet(inspector,Facts.describe(eco,"research",id),false)
 

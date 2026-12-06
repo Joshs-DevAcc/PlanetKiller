@@ -9,6 +9,7 @@ const Spoil = preload("res://solar/industry/spoil_piles.gd")
 var spoil := Spoil.new()
 const Console = preload("res://solar/console.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
+const SkillIndex = preload("res://solar/ui/skill_index.gd")
 const Body = preload("res://solar/world/body.gd")
 const FirstShift = preload("res://solar/guide/first_shift.gd")
 const SAVE := "user://solar-frontier-v1.save"
@@ -581,6 +582,17 @@ func _command(action: String, argument: String) -> void:
 			_toggle_guide()
 		"sell_cargo":
 			_sell_cargo()
+		"buy_all_research":
+			var bought: Array = SkillIndex.buy_all(economy)
+			for id in bought:
+				shift.note_action("research", id, "Installed")
+			pilot.set_stats(economy)
+			ui.desk("research", true)
+			_notice("Researched %d skill%s." % [bought.size(), "" if bought.size() == 1 else "s"] if not bought.is_empty() else "Nothing affordable to research.")
+			if not bought.is_empty():
+				_sound("buy")
+			_update_shift()
+			_save()
 
 ## S on any menu page, or the header button: sell every ore in the backpack (and the
 ## pod hold when it is in reach) through the market's own sell-all.
