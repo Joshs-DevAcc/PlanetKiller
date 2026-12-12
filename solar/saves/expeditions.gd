@@ -16,14 +16,38 @@ func _safe(id: String) -> bool:
 func _path(id: String) -> String:
 	return root.path_join(id)
 
-func _record(path: String, backup := true) -> Dictionary:
+# store_var writes a four-byte size followed by an encoded Variant. Check that
+# the whole record exists before decoding it or offering it for resume.
+func _record_size(file: FileAccess) -> int:
+	if file.get_length() - file.get_position() < 4: return 0
+	var length := file.get_32()
+	if length < 4 or length > file.get_length() - file.get_position(): return 0
+	return length
+
+func _next(file: FileAccess, digest := PackedByteArray()) -> Dictionary:
+	var length := _record_size(file)
+	if length == 0: return {}
+	var bytes := file.get_buffer(length)
+	if bytes.size() != length or (not digest.is_empty() and digest != _checksum(bytes)):
+		return {}
+	var value: Variant = bytes_to_var(bytes)
+	return value if value is Dictionary else {}
+
+func _checksum(bytes: PackedByteArray) -> PackedByteArray:
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	return hash.finish()
+
+func _record(path: String, backup := true, paired := false) -> Dictionary:
 	for candidate in [path, path + ".bak"] if backup else [path]:
 		if FileAccess.file_exists(candidate):
 			var file := FileAccess.open(candidate, FileAccess.READ)
-			if file and file.get_length() >= 8:
-				var value = file.get_var(false)
-				if value is Dictionary and not value.is_empty():
-					return value
+			if file:
+				var value := _next(file)
+				if paired and (not _valid_preview(value) or _record_size(file) == 0):
+					continue
+				if not value.is_empty(): return value
 	return {}
 
 func _write(path: String, first: Dictionary, second := {}, keep_backup := true) -> bool:
@@ -31,9 +55,18 @@ func _write(path: String, first: Dictionary, second := {}, keep_backup := true) 
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if not file:
 		return false
-	file.store_var(first)
-	if not second.is_empty():
-		file.store_var(second)
+	if second.is_empty():
+		file.store_var(first)
+	else:
+		# Keep the original two-Variant layout readable by older builds. Hash
+		# the exact saved bytes once, so dictionary ordering cannot affect it.
+		var bytes := var_to_bytes(second)
+		if bytes.is_empty(): return false
+		first = first.duplicate()
+		first.payload_sha256 = _checksum(bytes)
+		file.store_var(first)
+		file.store_32(bytes.size())
+		file.store_buffer(bytes)
 	file.flush()
 	var err := file.get_error()
 	file.close()
@@ -124,8 +157,7 @@ func list_slots(archived: bool) -> Array:
 		if meta.is_empty() or bool(meta.get("archived",false)) != archived:
 			continue
 		var path := _path(id).path_join("autosave")
-		var preview := _record(path)
-		if not _valid_preview(preview): preview = _record(path + ".bak",false)
+		var preview := _record(path,true,true)
 		var can_resume := _valid_preview(preview)
 		if not can_resume:
 			var checkpoints := points(id)
@@ -183,10 +215,11 @@ func read_state(id: String, point := "") -> Dictionary:
 		var file := FileAccess.open(candidate,FileAccess.READ)
 		if not file or file.get_length() < 8:
 			continue
-		var preview = file.get_var(false)
-		if not _valid_preview(preview) or file.get_position()+4 > file.get_length():
-			continue
-		var data = file.get_var(false)
+		var preview := _next(file)
+		if not _valid_preview(preview): continue
+		var digest: Variant = preview.get("payload_sha256",PackedByteArray())
+		if not digest is PackedByteArray: continue
+		var data := _next(file,digest)
 		if valid(data):
 			if point.is_empty():
 				recovered = candidate != path
@@ -217,7 +250,7 @@ func points(id: String) -> Array:
 	if not dir: return rows
 	for file in dir.get_files():
 		if file.begins_with("point-") and _safe(file.trim_prefix("point-")):
-			var meta := _record(_path(id).path_join(file),false)
+			var meta := _record(_path(id).path_join(file),false,true)
 			if _valid_preview(meta):
 				meta.id = file.trim_prefix("point-")
 				rows.append(meta)
