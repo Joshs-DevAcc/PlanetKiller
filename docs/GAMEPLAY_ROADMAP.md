@@ -1,5 +1,12 @@
 # Planet Killer gameplay roadmap
 
+## Fieldworks release playtest
+
+1. Cycle the title planets, then start **New expedition**. Check the station route to Vesper and the progress needed for Rime. Open **Star chart** and confirm a locked world shows its requirement.
+2. Deploy to Vesper. Tap **N** twice. Press **M**, choose **Cross-section** and right-click a coloured seam. Close the chart and follow the diamond. Save with **F5**, reload, then mine the marked rock. Its marker should disappear and the live section should show the new cut.
+3. Watch the sharp tip of each pick as it lands. Change tools mid-swing and confirm the cancelled hit leaves the rock intact. Pause during a planted charge and resume to check its timing.
+4. Open **Tab** and try **Ready** and search. Check that the grapple, base pieces and supply items are available alongside the original progression. Start **New conveyor trial** to test a working line in its own save.
+
 ## Crownworld expedition playtest
 
 Start **New expedition** and open **Star chart** from the station. Ilyra is the largest world at the center. Inspect an outer world for its orbital period. Fly an approach to Rime after clearing half of Vesper, land, and come back to the same factory after a save and reload. The eight worlds keep moving while the chart is open.
@@ -10,7 +17,7 @@ Research **Spoil ejector** at level 5 for 480 credits. Fill the pack and cut aga
 
 ## Fieldworks industry playtest
 
-Equip a bore with **7**. Its default **Open pit** sweeps concentric benches around a spiral access ramp. Before placement, the rim shows which side of the machine will be excavated. **R** cycles to the straight, zigzag and spiral shaft modes. Sweep boom research increases the width of newly placed pits.
+Equip a bore with **8**. Its default **Open pit** sweeps concentric benches around a spiral access ramp. Before placement, the rim shows which side of the machine will be excavated. **R** cycles to the straight, zigzag and spiral shaft modes. Sweep boom research increases the width of newly placed pits.
 
 Fieldworks is the selected art direction. **New conveyor trial** starts a separate expedition with a working line on Vesper. Watch one load from the bore to the bin, test a right-hand bend, load hand-mined ore at the intake, then open a stockpile while a delivery is approaching. Check whether a new player can explain the difference between faster bearings and a higher dispatch rate. The two original art editions remain available in the [Visual Lab](visual-lab/PLAYTEST.md).
 
@@ -26,7 +33,7 @@ Claim the atlas after visiting and sampling all nine worlds and finding a prism.
 
 A starter bore holds 16 units and cycles every 3.6 seconds. Research can improve its motor, battery, cutting head and hopper. **B** opens the construction palette. Equip a fabricated kit, aim at rock or an existing socket, rotate with **R**, then click to place. Stairs rise one story and accept a landing at their upper end. Mining away a foundation removes any pieces it supports.
 
-For a first freight line, research **Freight connections** and fabricate **First conveyor line** for 16 stone, 10 iron and 6 copper. It supplies a bore, intake, four belts and a stockpile. Press **7** to place the bore. In **B → Industry**, choose the intake and aim at its discharge. Aim a belt near an open socket. **R** cycles automatic fitting, right, left and straight. The placement ghost shows the shape and travel direction. Amber rings identify the sockets that will join. You can also point a belt at the bore itself, or place the bore against a belt you already laid. Fitting that joint uses one intake kit, which comes back when you reclaim the belt. Snap the stockpile to the final output.
+For a first freight line, research **Freight connections** and fabricate **First conveyor line** for 16 stone, 10 iron and 6 copper. It supplies a bore, intake, four belts and a stockpile. Press **8** to place the bore. In **B → Industry**, choose the intake and aim at its discharge. Aim a belt near an open socket. **R** cycles automatic fitting, right, left and straight. The placement ghost shows the shape and travel direction. Amber rings identify the sockets that will join. You can also point a belt at the bore itself, or place the bore against a belt you already laid. Fitting that joint uses one intake kit, which comes back when you reclaim the belt. Snap the stockpile to the final output.
 
 A starter line dispatches two units per second at 2.8 m/s. Bearings speed up an individual load. Overdrive also increases how many units the line accepts each second. Splitters alternate between available branches, mergers share their output and filters pass the selected mineral. Right-click an intake to load up to 16 units from the backpack, highest-value accepted mineral first. Incoming loads reserve storage. A broken line returns mined ore to its source where it fits. Right-click a local intake or stockpile to recover overflow and cargo from lost machinery. Existing pipe sections and spare pipe kits each become a belt.
 

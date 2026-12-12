@@ -21,6 +21,12 @@ The build palette opens the guide for each kit. At a field workbench, the cost d
 
 [First conveyor line recipe and placement guide](fieldworks-industry/first-line-workshop.png) · [Precision belt bearings before and after research](fieldworks-industry/belt-bearings-research.png)
 
+## Finding a seam
+
+Press **N** on the surface to toggle the survey. The copper dot shows your position. Ahead is to the right. The white line follows your aim. Dark gaps show open space, and the gold ring marks the inner four metres.
+
+Open **M** and choose **Cross-section** on a world. Drag to turn the slice and scroll to zoom. Hover over solid rock to read its mineral, price and distance from the core. Right-click to mark one site per planet. Close the chart and follow the diamond. Mine the rock to clear the marker or use **Clear dig site**. Your marks stay with the expedition.
+
 ## First powered drill
 
 On Vesper, fabricate the alloy pick and research **Carbide edge**. At level 3, **Powered spindles** costs 220 credits and opens two recipes. Fabricate one pair of cutting liners, then use both liners with 10 iron, 8 copper and 4 rose quartz to build the **Powered auger**. The wider **Bore drill** follows at level 4.
@@ -57,4 +63,4 @@ New entries need no inspector code.
 
 To give an item its own advice, add an entry to `ADVICE` in `item_facts.gd`: `[how to use it, example]`. `{key}` inserts a value after the purchase and `{now_key}` the current value. Keys are the names in `METRICS`. `solar/ui/facts_checks.gd` fails if any selectable entry lacks a use or an example, or leaves a `{token}` unfilled.
 
-Press **7** to place a bore from a first-line kit. Press **B** for the intake, belts and stockpile. Snap the final belt directly to a stockpile. Right-click the intake and choose **Load backpack onto belt** to put hand-mined ore on the same line. Its 16-unit hopper accepts the highest-value eligible ore first and reserves storage space for every parcel.
+Press **8** to place a bore from a first-line kit. Press **B** for the intake, belts and stockpile. Snap the final belt directly to a stockpile. Right-click the intake and choose **Load backpack onto belt** to put hand-mined ore on the same line. Its 16-unit hopper accepts the highest-value eligible ore first and reserves storage space for every parcel.

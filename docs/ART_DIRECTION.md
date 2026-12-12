@@ -1,6 +1,18 @@
 # Planet Killer art direction
 
-## Fieldworks
+## Fieldworks release
+
+The title frames a live world on the right. The primary copper action and expedition details share a column on the left. The arrows browse the nine worlds. Boarding the station brings the deck and the next available destination into view.
+
+![Title showing the crownworld](fieldworks-industry/release-title.png)
+
+Cloud bands drift above the rock. Rime and Ilyra have polar light, and Cinder casts a shadow across its rings. The atmosphere fades as excavation advances. At ground level the pick tip lands on the reticle, pauses briefly and pulls free. Stone chips and dust take their colour from the cut. Watch the [quarter-speed contact test](fieldworks-industry/mining-quarter-speed.mp4) to check alignment.
+
+The heading section uses a copper pilot, a white sight line and a gold core ring. The full chart samples the same volume. A pale blue ring marks a selected site on its cutting plane. In the field a matching diamond points the pilot toward the deposit.
+
+![Vesper cross-section with a marked seam](fieldworks-industry/release-section.png)
+
+## Earlier Fieldworks studies
 
 Fieldworks treats the station as a geological survey vessel. Copper controls mark actions; pale numerals and ruled panels carry instrument readings. The workshop and research graph use the same marks as the field HUD. In first person, each tool has its own working head and settles differently after a cut. The world pass adds raking light, visible rock beds and a copper-trimmed orbital survey dish.
 

@@ -4,10 +4,31 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated December 6, 2026.
+roadmap. Last updated December 11, 2026.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
+
+FIELDWORKS RELEASE
+------------------
+
+The title previews the current expedition. Use the arrows to browse its worlds
+without spending a landing permit. The station presents the furthest accessible
+intact world and the progress needed for the next flight. Earlier worlds remain
+available on the Star chart. New conveyor trial creates a separate save.
+
+On a planet, N toggles a live section through the pilot and the core. M opens the
+chart. Choose Cross-section, drag to rotate, scroll to zoom and hover for a
+mineral assay. Right-click solid rock to set a dig site. One Vector3 per world
+is saved in the optional dig_sites dictionary, relative to that world's center.
+The diamond tracks the deposit and clears when the rock is cut away.
+solar/ui/geological_section.gd reads the same density and ore grids as the tools.
+The terrain revision changes even for shallow strokes with no material yield.
+
+Research has six departments, a Ready view and search. With search unfocused,
+S sells cargo at the station or an open desk. G uses a crafted grappling hook.
+Pause holds orbital motion, active charges, production and recharging.
+Changing equipment during pick wind-up cancels the pending strike.
 
 CROWNWORLD EXPEDITIONS
 ----------------------
@@ -148,8 +169,8 @@ holds position. The hovercraft keeps a stable frame when crossing the core and
 holds altitude over deep excavations. Tools, machinery, vehicles, world sounds and
 interface sounds have separate gain controls under Audio settings.
 solar/world owns nine density fields, regional biomes, permit rules and procedural
-orbits. solar/economy owns 89 research nodes across eleven disciplines, 53 workshop
-recipes, nine selectable tools, twelve raw resources and 17 contracts. Six specialist
+orbits. solar/economy owns 168 research nodes across 15 disciplines, 80 workshop
+recipes, twelve raw resources and 17 contracts. Six specialist
 commissions track actual cuts, freight deliveries, travel and outer-world assays.
 solar/industry owns freight routing, field workshops and phase pads.
 solar/ui/item_facts.gd explains Workshop, Market and research entries from live
