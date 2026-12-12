@@ -66,6 +66,9 @@ var fresh_system := true
 var station_introduction := false
 var chart_from_title := false
 var overview := false
+var dig_sites := {}
+var section_view := false
+var section_zoom := 1.0
 var menu_origin := "play"
 var help_origin := "play"
 var core_seen: Array[bool] = []
@@ -216,6 +219,7 @@ func _cancel_fuse() -> void:
 	fuse_motion = null
 
 func _title() -> void:
+	section_view = false
 	pick_contact = null
 	_stop_breakup()
 	_cancel_fuse()
@@ -234,6 +238,8 @@ func _title() -> void:
 	orbit.fov = 62
 	orbit.make_current()
 
+	ui.game_clock = play_seconds
+	ui.globe_index = System.Orbits.CROWN if not has_save or pilot.at_station() else clampi(pilot.body_id,0,world.body_count()-1)
 	ui.title(has_save,library.display_name(expedition_id))
 	_update_orbit()
 
@@ -251,15 +257,19 @@ func _resume() -> void:
 	_save()
 
 func _home() -> void:
+	section_view = false
 	started = true
 	chart_from_title = false
 	menu_origin = "station"
 	extractors.set_active(true)
 	pilot.set_active(false)
-	pilot.camera.make_current()
+	orbit.make_current()
+	yaw = 0.0
 	ui.station_home()
+	_update_orbit()
 
 func _play() -> void:
+	section_view = false
 	chart_from_title = false
 	menu_origin = "play"
 	started = true
@@ -277,6 +287,9 @@ func _play() -> void:
 func _open_chart() -> void:
 	chart_from_title = ui.screen == "title"
 	menu_origin = ui.screen
+	section_view = false
+	section_zoom = 1.0
+	dragging = false
 	overview = chart_from_title or pilot.at_station()
 	pilot.set_active(false)
 	selected = 0 if chart_from_title else int(pilot.body_id)
@@ -289,6 +302,7 @@ func _open_chart() -> void:
 	_draw_chart()
 
 func _draw_chart() -> void:
+	dragging = false
 	var status := ""
 	var cleared := _fractured_count()
 	var possible: bool = not chart_from_title and pilot.mode == "shuttle" and economy.atlas_complete() and core_seen[selected] and not world.is_fractured(selected)
@@ -310,15 +324,57 @@ func _draw_chart() -> void:
 		var audio := get_node_or_null("/root/Sfx")
 		if audio:
 			audio.prewarm("breakup")
-	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title)
+	section_view = section_view and not overview and not world.is_fractured(selected)
+	ui.chart(selected, pilot.mode == "shuttle", chart_from_title, "" if overview else status, possible and not overview, confirm_core, overview, pilot.at_station() and not chart_from_title, section_view, dig_sites.has(selected))
 	_update_orbit()
 
+# A low angle works best until another orbit crosses the title shot. Pick a
+# minimum elevation for the whole sweep so the camera never jumps mid-pan.
+func _title_elevation(target: int, reach: float, lateral: float) -> float:
+	var floor_angle := 0.0
+	for i in world.body_count():
+		if i == target or world.is_fractured(i): continue
+		var offset: Vector3 = world.center_of(i)-world.center_of(target)
+		var dist := offset.length()
+		var limb: float = world.radius_of(i)*(2.15 if i == 2 else 1.0)+7.5
+		if dist > reach+limb: continue
+		var margin: float = limb + world.radius_of(target)*maxf(0.0,1.0-dist/reach)
+		var angle := asin(minf(1.0,margin/dist))
+		var side := wrapf(atan2(offset.x,offset.z)+.03+lateral,-PI,PI)
+		if absf(side) > .64+angle: continue
+		floor_angle = maxf(floor_angle,asin(offset.y/dist)+angle+.10)
+	return minf(floor_angle,1.28)
+
+
 func _update_orbit() -> void:
-	if ui.screen == "title":
-		orbit.fov = 65.0
-		orbit.global_position = station.to_global(Vector3(16.0 + sin(yaw)*5.0,10.5,32.0))
+	if ui.screen == "station":
+		orbit.fov = 60.0
+		orbit.global_position = station.to_global(Vector3(14.0+sin(yaw)*3.0,12.0,35.0))
 		orbit.look_at(station.global_position,station.deck_up())
-		orbit.look_at(station.global_position - orbit.global_basis.x*6.5,station.deck_up())
+		orbit.look_at(station.global_position-orbit.global_basis.x*7.5-orbit.global_basis.y*2.3,station.deck_up())
+		return
+	if ui.screen == "title":
+		var target: int = ui.globe_index
+		var radius: float = world.radius_of(target)
+		var center: Vector3 = world.center_of(target)
+		var bearing := -.03 + sin(yaw)*.54
+		var view := get_viewport().get_visible_rect().size
+		var span := minf(view.y*.565,(view.x-510.0)*.75)
+		if target == 2: span *= .68
+		orbit.fov = 33.0
+		var height := 2.0*radius*view.y/maxf(140.0,span)
+		var distance := height*.5/tan(deg_to_rad(orbit.fov*.5))
+		var lateral := atan2(height*view.aspect()*.21,distance)
+		var lift := _title_elevation(target,distance/cos(lateral),lateral)
+		var axis := Basis(Vector3.UP,bearing) * Basis(Vector3.RIGHT,-maxf(.22,lift+.11)-.11*sin(yaw*.83))
+		var focus := center - axis.x*height*view.aspect()*.21 - axis.y*height*.066
+		orbit.global_transform = Transform3D(axis,focus+axis.z*distance)
+		return
+	if ui.screen == "chart" and section_view and is_instance_valid(ui.section):
+		var basis := Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,-pitch)
+		ui.section.pin = _dig_site(selected)
+		ui.section.inspect = ui.section.get_local_mouse_position()
+		ui.section.sample(world.bodies[selected],basis.x,basis.y,section_zoom)
 		return
 	if ui.screen == "chart" and overview and world.layout_version >= 2:
 		if DisplayServer.get_name() != "headless" and track_seed != world.expedition_seed:
@@ -534,12 +590,27 @@ func _command(action: String, argument: String) -> void:
 			else: _notice("Save point failed. Check available storage.")
 		"legacy":
 			if _save(): get_tree().change_scene_to_file("res://scenes/main.tscn")
+		"browse":
+			if ui.screen == "title":
+				ui.show_globe(ui.globe_index + argument.to_int())
+				_update_orbit()
 		"chart": _open_chart()
+		"clear_site":
+			if ui.screen == "chart" and section_view:
+				dig_sites.erase(selected)
+				if is_instance_valid(ui.clear_site): ui.clear_site.hide()
+				_update_orbit()
+		"section", "globe":
+			if ui.screen != "chart" or overview or world.is_fractured(selected): return
+			section_view = action == "section"
+			section_zoom = 1.0
+			_draw_chart()
 		"overview":
 			overview = true
 			confirm_core = false
 			_draw_chart()
 		"select":
+			section_zoom = 1.0
 			overview = false
 			selected = clampi(argument.to_int(), 0, world.body_count()-1)
 			confirm_core = false
@@ -564,6 +635,7 @@ func _command(action: String, argument: String) -> void:
 				var dug: float = world.progress(selected)
 				if not world.fracture(selected): return
 				excavated[selected] = dug
+				dig_sites.erase(selected)
 				outposts.retire_body(selected)
 				fauna.clear_body(selected)
 				outposts.network.retire_body(selected)
@@ -622,6 +694,32 @@ func _sell_cargo() -> void:
 	_update_shift()
 	_save()
 
+func _dig_site(id: int) -> Vector3:
+	var point: Vector3 = dig_sites.get(id,Vector3.INF)
+	if point.is_finite() and (world.is_fractured(id) or world.bodies[id]._sample(point) < Body.ISO):
+		dig_sites.erase(id)
+		if ui.screen == "chart" and selected == id and is_instance_valid(ui.clear_site):
+			ui.clear_site.hide()
+		_notice("Marked seam excavated on %s." % world.body_name(id))
+		return Vector3.INF
+	return point
+
+
+func _mark_site(cursor: Vector2) -> void:
+	if chart_from_title or not section_view or not is_instance_valid(ui.section): return
+	var section: Console.GeologicalSection = ui.section
+	var point := section.section_point(cursor-section.global_position)
+	var body: Body = world.bodies[selected]
+	if point.length() > section.extent or body._sample(point) < Body.ISO:
+		_notice("Choose solid rock in the section to mark a dig site.")
+		return
+	dig_sites[selected] = point
+	survey_on = true
+	ui.clear_site.show()
+	_update_orbit()
+	_notice("Marked %s on %s." % [Catalog.ORES[body.mineral_at(point)].name,world.body_name(selected)])
+
+
 func _input(event: InputEvent) -> void:
 	if ui == null:
 		return
@@ -639,11 +737,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if ui.screen == "chart":
 		if event is InputEventMouseButton:
-			var right_of_menu: bool = event.position.x > 410
+			var right_of_menu: bool = not overview and event.position.x > ui.chart_sidebar.get_global_rect().end.x
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				dragging = event.pressed and right_of_menu
 			if event.pressed and right_of_menu:
-				if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				if section_view:
+					if event.button_index == MOUSE_BUTTON_RIGHT:
+						_mark_site(event.position)
+						get_viewport().set_input_as_handled()
+						return
+					if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+						section_zoom = clampf(section_zoom*(1.13 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/1.13),1.0,3.0)
+				elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 					zoom = maxf(1.85, zoom * 0.89)
 				elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 					zoom = minf(10.0, zoom * 1.12)
@@ -684,7 +789,9 @@ func _input(event: InputEvent) -> void:
 			KEY_TAB:
 				if pilot.at_station(): _home()
 				else: _desk("research")
-			KEY_N: survey_on = not survey_on
+			KEY_N:
+				survey_on = not survey_on
+				_update_instruments()
 			KEY_B:
 				if pilot.mode == "foot": industry.palette(self)
 			KEY_R:
@@ -748,8 +855,8 @@ func _process(delta: float) -> void:
 		var trigger := Input.is_physical_key_pressed(KEY_Q) or (_gun_drawn() and latched and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and trigger:
 			_fire_pistol()
-	if ui.screen == "title":
-		yaw += delta * 0.026
+	if ui.screen in ["title","station"]:
+		yaw += delta * 0.055
 		_update_orbit()
 	elif ui.screen == "chart" or ui.screen == "complete":
 		_update_orbit()
@@ -766,6 +873,9 @@ func _process(delta: float) -> void:
 		_update_music()
 		if running:
 			_check_routes()
+			if ui.screen == "station": ui.refresh_port()
+			elif ui.screen == "chart": ui.refresh_chart(selected)
+			for id in dig_sites.keys(): _dig_site(id)
 			_update_shift()
 		if ui.screen == "play":
 			_update_instruments()
@@ -1288,6 +1398,17 @@ func _update_instruments() -> void:
 		tool += "   ·   Pod %d" % economy.vehicle_load()
 	if pilot.mode == "foot" and not pilot.at_station():
 		stock += "   ·   Jet %d%%" % roundi(pilot.fuel)
+	if is_instance_valid(ui.section):
+		ui.hud_fx.pin_target = Vector3.INF
+		ui.section.visible = survey_on and not pilot.at_station() and pilot.mode != "shuttle" and not world.is_fractured(id)
+		if ui.section.visible:
+			var target := _dig_site(id)
+			if target.is_finite():
+				ui.hud_fx.pin_camera = pilot.camera
+				ui.hud_fx.pin_target = world.center_of(id)+target
+				ui.hud_fx.pin_name = Catalog.ORES[world.bodies[id].mineral_at(target)].name
+			ui.section.pin = target
+			ui.section.track(world.bodies[id],pilot.global_position-world.center_of(id),pilot.camera.global_basis)
 	ui.metrics(loc, tool, stock, cue)
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
 	var depth: float = fauna.underground_depth()
@@ -1597,7 +1718,7 @@ func _expedition_stats() -> Dictionary:
 func snapshot() -> Dictionary:
 	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
-		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "slot_kind":SLOTS[slot],
+		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "dig_sites":dig_sites.duplicate(), "slot_kind":SLOTS[slot],
 		"suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
 
 func _load_state(data: Dictionary) -> void:
@@ -1605,6 +1726,14 @@ func _load_state(data: Dictionary) -> void:
 	_stop_breakup()
 	_cancel_fuse()
 	world.restore(data.world)
+	dig_sites.clear()
+	var marks: Variant = data.get("dig_sites",{})
+	if marks is Dictionary:
+		for id in marks:
+			if not id is int or id < 0 or id >= world.body_count() or world.is_fractured(id): continue
+			var p: Variant = marks[id]
+			if p is Vector3 and p.is_finite() and p.length() <= world.radius_of(id)+5.0 and world.bodies[id]._sample(p) >= Body.ISO:
+				dig_sites[id] = p
 	if int(data.get("version",1)) == 1:
 		var visited: Dictionary = data.economy.get("landings",{})
 		for key in visited:
@@ -1685,6 +1814,7 @@ func _conveyor_trial() -> void:
 func _new_expedition() -> void:
 	_stop_breakup()
 	var previous := snapshot()
+	dig_sites.clear()
 	spoil.restore(world,[])
 	var veteran: bool = shift.status == "complete" or shift.hidden
 	fauna.clear_all()

@@ -23,9 +23,14 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	for button in game.ui.find_children("*","Button",true,false):
 		menu_labels.append(button.text)
 	check.call("New expedition" in menu_labels and "Load expedition" in menu_labels and ("Exit game" in menu_labels) == game.ui.supports_quit(),"the main menu offers new and saved voyages and a platform-appropriate exit")
+	var initial_globe: int = game.ui.globe_index
+	game._command("browse","1")
+	check.call(game.ui.globe_index == (initial_globe+1)%system.body_count() and not game.started, "the title browses the live worlds without starting an expedition")
 	game._command("chart","")
 	game._command("select","2")
 	check.call(game.selected == 2 and game.orbit.current and not pilot.active, "the orbital chart can inspect Cinder before starting")
+	game._command("section","")
+	check.call(game.ui.section.terrain == system.bodies[2] and game.ui.clear_site == null, "the title can inspect a locked world without modifying dig sites")
 	game._command("close","")
 	game._command("play","")
 	check.call(game.ui.screen == "station" and pilot.at_station(), "Begin opens the flight console aboard the orbital station")
@@ -264,6 +269,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	var kits_ok = await preload("res://solar/industry/kit_checks.gd").in_game(game,tree,check)
 	check.call(kits_ok == true, "the base-building integration checks completed")
 	await _check_drill_overflow(game,tree,check)
+	await preload("res://solar/ui/section_checks.gd").run(game,tree,check)
 	viewport.queue_free()
 	await tree.process_frame
 	Frontier.use_saves = old_saves

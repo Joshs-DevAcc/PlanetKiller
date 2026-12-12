@@ -8,6 +8,7 @@ const Ink = preload("res://solar/ui/field_ink.gd")
 const SurveyPaper = preload("res://solar/ui/survey_paper.gd")
 const SurveyGlyph = preload("res://solar/ui/survey_glyph.gd")
 const FieldButton = preload("res://solar/ui/field_button.gd")
+const GeologicalSection = preload("res://solar/ui/geological_section.gd")
 const FieldPlate = preload("res://solar/ui/field_plate.gd")
 const HeadingStrip = preload("res://solar/ui/heading_strip.gd")
 const Facts = preload("res://solar/ui/item_facts.gd")
@@ -76,6 +77,18 @@ var market_mode := "sell"
 var work_mode := "Equipment"
 var recipe_to_show := ""
 var chart_sidebar: PanelContainer
+var section: GeologicalSection
+var clear_site: Button
+var section_progress: Label
+var chart_routes: Array[Button] = []
+var route_hint: Label
+var globe_name: Label
+var globe_progress: Label
+var globe_index := 0
+var port_target := 0
+var game_clock := 0.0
+var port_progress: ProgressBar
+var port_fraction: Label
 var settings_values: Dictionary = Settings.DEFAULTS.duplicate()
 var settings_tab := "controls"
 var complete_stats: Dictionary = {}
@@ -162,6 +175,15 @@ func _clear(page: String) -> void:
 	toast_label = null
 	guide_card = null
 	chart_sidebar = null
+	section = null
+	clear_site = null
+	section_progress = null
+	route_hint = null
+	chart_routes.clear()
+	globe_name = null
+	globe_progress = null
+	port_progress = null
+	port_fraction = null
 	fact_box = null
 	catalog_fact_scroll = null
 	row_panels.clear()
@@ -361,100 +383,137 @@ func title(has_save: bool, expedition_name := "") -> void:
 	_clear("title")
 	_gradient()
 	var v := _stack(self,9)
-	_anchor(v,Vector4(0,.5,0,.5),Vector4(58,-260,469,266))
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(62,-270 if has_save else -238,478,260))
 	_slide_in(v)
-	var mast := _row(v,9)
+	var mast := _row(v,10)
 	_glyph(mast,"insignia",38)
 	_readout(mast,"S O L A R   F R O N T I E R",14,MINT)
-	var mark := _txt(v,"PLANET\nKILLER",82,TEXT,true)
-	mark.add_theme_constant_override("line_spacing",-17)
-	_rule(v)
+	var logo := _stack(v,-23)
+	var face := FontVariation.new()
+	face.base_font = title_face
+	face.spacing_glyph = 3
+	for word in ["PLANET","KILLER"]:
+		var line := _txt(logo,word,102,TEXT if word == "PLANET" else AMBER,true)
+		line.add_theme_font_override("font",face)
+	v.add_child(_spacer(3))
 	if has_save:
-		_entry(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
-		var journeys := _row(v,6)
-		_cmd(journeys,"New expedition","restart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_cmd(journeys,"Load expedition","library").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var resume := _entry(v,"Continue · " + expedition_name if not expedition_name.is_empty() else "Continue expedition","play","",true)
+		resume.custom_minimum_size.y = 48
+		var status := _row(v)
+		_readout(status,"LV %d   /   %s   /   %d cr" % [eco.level,_played(game_clock),eco.credits],13,MUTED)
+		_flex(status)
+		var save := _cmd(status,"Create manual save point","checkpoint","",false,true)
+		save.tooltip_text = "Add a restore point to this expedition."
+		var journeys := _row(v,8)
+		for pair in [["New expedition","restart"],["Load expedition","library"]]:
+			_cmd(journeys,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		_entry(v,"New expedition","restart","",true)
 		_entry(v,"Load expedition","library")
-	# Everything else is tertiary: a quiet two-column grid under its own caption.
-	v.add_child(_spacer(6))
-	_caption(v,"MORE")
-	var more := GridContainer.new()
-	more.columns = 2
-	more.add_theme_constant_override("h_separation",6)
-	more.add_theme_constant_override("v_separation",6)
-	v.add_child(more)
-	var tertiary: Array[Button] = []
-	var trial := _cmd(more,"New conveyor trial","conveyor_trial","",false,true)
-	trial.tooltip_text = "Start a separate practice expedition beside a working conveyor on Vesper."
-	tertiary.append(trial)
-	tertiary.append(_cmd(more,"Original quarry","legacy","",false,true))
-	if has_save:
-		tertiary.append(_cmd(more,"Create manual save point","checkpoint","",false,true))
-	tertiary.append(_cmd(more,"Settings","settings","",false,true))
-	if supports_quit():
-		tertiary.append(_cmd(more,"Exit game","quit","",false,true))
-	for button in tertiary:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var chart := _panel(self,false,12)
-	_anchor(chart,Vector4(1,1,1,1),Vector4(-306,-38,-38,-38))
-	chart.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var layout := _row(chart,10)
-	_glyph(layout,"globe",48,MINT,-.48)
-	var state := _stack(layout,4)
-	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_readout(state,"%d WORLDS IN SYSTEM" % world.body_count(),12)
-	_cmd(state,"Star chart","chart","",false,true)
+	v.add_child(_spacer(4))
+	_rule(v)
+	var modes := _row(v,8)
+	var trial := _cmd(modes,"New conveyor trial","conveyor_trial")
+	trial.tooltip_text = "Start beside a working bore and conveyor line on Vesper in a separate save."
+	trial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(modes,"Original quarry","legacy").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var system := _row(v,8)
+	for pair in [["Settings","settings"],["Controls","help"],["Exit game","quit"]]:
+		if pair[1] == "quit" and not supports_quit(): continue
+		_cmd(system,pair[0],pair[1], "",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var route := _stack(self,7)
+	_anchor(route,Vector4(.71,1,.71,1),Vector4(-179,-119,179,-35))
+	var strip := _row(route,11)
+	var back := _cmd(strip,"‹","browse","-1")
+	back.tooltip_text = "Previous world"
+	var text := _stack(strip,2)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	globe_name = _txt(text,"",23,TEXT,true)
+	globe_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	globe_progress = _readout(text,"",13,MINT)
+	globe_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var next := _cmd(strip,"›","browse","1")
+	next.tooltip_text = "Next world"
+	for b in [back,next]:
+		b.add_theme_font_size_override("font_size",24)
+		b.custom_minimum_size.x = 48
+	_cmd(route,"Star chart","chart","",false,true)
+	show_globe(globe_index)
 	_toasts()
+
+
+func show_globe(index: int) -> void:
+	globe_index = posmod(index,world.body_count())
+	globe_name.text = world.body_name(globe_index)
+	var status := "%.1f%% excavated" % (world.progress(globe_index)*100.0)
+	if world.is_fractured(globe_index):
+		status = "Debris field"
+	elif not world.can_land(globe_index):
+		status = "Locked"
+	globe_progress.text = "%02d / %02d    %s" % [globe_index+1,world.body_count(),status]
+
 
 func station_home() -> void:
 	_clear("station")
 	_gradient()
 	var v := _stack(self,10)
-	_anchor(v,Vector4(0,.5,0,.5),Vector4(48,-242,482,240))
+	_anchor(v,Vector4(0,.5,0,.5),Vector4(54,-255,488,264))
 	_slide_in(v)
-	var head := _row(v,8)
-	_glyph(head,"insignia",30)
-	_readout(head,"H O M E   P O R T",13,MINT)
-	_txt(v,"Orbital station",46,TEXT,true)
-	var target := 0
+	var head := _row(v,9)
+	_glyph(head,"insignia",34)
+	_caption(head,"ORBITAL STATION",MINT)
+	_flex(head)
+	_readout(head,"LV %d   /   %d cr" % [eco.level,eco.credits],14,TEXT)
+	port_target = 0
 	for i in world.body_count():
 		if world.can_land(i) and not world.is_fractured(i):
-			target = i
-	var destination: String = world.body_name(target)
-	var active: bool = world.can_land(target) and not world.is_fractured(target)
-	if active:
-		var path := _panel(v,false,12)
-		var manifest := _row(path,10)
-		_glyph(manifest,"globe",48)
-		var data := _stack(manifest,1)
-		data.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_readout(data,"SURFACE DEPLOYMENT",12)
-		_txt(data,world.geology(target),16,TEXT,false,true)
-		_entry(v,"Deploy to %s" % destination,"deploy",str(target),true)
-		for next in world.body_count():
-			if not world.can_land(next) and not world.is_fractured(next):
-				_txt(v,world.unlock_hint(next),15,MUTED,false,true)
-				break
+			port_target = i
+	var destination: String = world.body_name(port_target)
+	if world.can_land(port_target) and not world.is_fractured(port_target):
+		_txt(v,destination,56,TEXT,true)
+		_txt(v,world.geology(port_target),17,TEXT,false,true)
+		var summary := _row(v,6)
+		_caption(summary,"EXCAVATION")
+		_flex(summary)
+		port_fraction = _readout(summary,"",14,MINT)
+		port_progress = _gauge(v,5)
+		refresh_port()
+		_entry(v,"Deploy to %s" % destination,"deploy",str(port_target),true)
 	else:
-		_txt(v,"Survey complete. Explore the debris fields from your shuttle.",18,MUTED,false,true)
+		_txt(v,"Survey complete",36,TEXT,true)
+		_txt(v,"Explore the debris fields from your shuttle.",18,MUTED,false,true)
 		if _all_fractured():
 			_cmd(v,"Expedition record","record","",false,true)
+	var routes := _row(v,8)
+	for pair in [["Board shuttle","launch"],["Star chart","chart"]]:
+		_cmd(routes,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rule(v)
-	var deck_actions := _row(v,6)
+	var services := GridContainer.new()
+	services.columns = 2
+	services.add_theme_constant_override("v_separation",7)
+	services.add_theme_constant_override("h_separation",8)
+	v.add_child(services)
+	for topic in TABS:
+		_cmd(services,TABS[topic],"tab",topic).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for pair in [["Build on station","build"],["Walk the deck","close"]]:
-		_cmd(deck_actions,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var tabs := _row(v,6)
-	_cmd(tabs,"Skill tree","tab","research").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cmd(tabs,"Workshop","tab","craft").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cmd(tabs,"Star chart","chart").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(services,pair[0],pair[1]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var ports := _row(v,6)
-	_cmd(ports,"Board shuttle","launch","",false,true)
-	_cmd(ports,"Expeditions","library","",false,true)
-	_cmd(ports,"Main menu","title","",false,true)
+	for pair in [["Expeditions","library"],["Controls","help"],["Main menu","title"]]:
+		_cmd(ports,pair[0],pair[1],"",false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guide_card()
 	_toasts()
+
+
+func refresh_port() -> void:
+	if not is_instance_valid(port_progress): return
+	var cleared: float = world.progress(port_target)
+	port_progress.value = cleared
+	var next := port_target+1
+	var unlock := ""
+	if next < world.body_count() and not world.can_land(next):
+		unlock = "   /   50%% for %s" % world.body_name(next)
+	port_fraction.text = "%.1f%%%s" % [cleared*100.0,unlock]
+
 
 ## A translucent ruled instrument card for the field HUD.
 func _plate(anchors: Vector4, margins: Vector4, padding_x := 12, padding_y := 9) -> PanelContainer:
@@ -498,6 +557,10 @@ func play() -> void:
 	var lv := _stack(instrument, 0)
 	hud_loc = _txt(lv, "", 17, MINT, true)
 	hud_tool = _txt(lv, "", 13, TEXT)
+	section = GeologicalSection.new()
+	add_child(section)
+	_anchor(section,Vector4.ZERO,Vector4(16,80,166,230))
+	section.hide()
 	# Heading tape, top centre, while the pilot stands on (or skims over) a world.
 	hud_heading = HeadingStrip.new()
 	hud_heading.font = readout_face
@@ -536,7 +599,7 @@ func play() -> void:
 	var prompts := _stack(bottom, 6)
 	hud_use = _txt(prompts, "", 15, TEXT, false, true)
 	var keys := _row(prompts, 5)
-	for pair in [["TAB","Menu"],["B","Build"],["M","Chart"],["F1","Controls"]]:
+	for pair in [["TAB","Menu"],["B","Build"],["M","Chart"],["N","Survey"],["F1","Controls"]]:
 		var keycap := PanelContainer.new()
 		keycap.add_theme_stylebox_override("panel", _style(Color(Ink.PLATE,.8), Color(MINT,.45), 5, 0))
 		keys.add_child(keycap)
@@ -655,6 +718,8 @@ func _toasts() -> void:
 	# In the field they stack above the prompt panel; on menus they sit in the bottom-left margin.
 	if screen == "play":
 		_anchor(toast_label,Vector4(0,1,0,1),Vector4(20,-160,528,-108))
+	elif screen == "chart":
+		_anchor(toast_label,Vector4(0,1,1,1),Vector4(400,-66,-26,-14))
 	else:
 		_anchor(toast_label,Vector4(0,1,0,1),Vector4(40,-66,560,-14))
 	toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -944,8 +1009,9 @@ func help() -> void:
 		["Construction","B opens all construction and industrial kits. 4–7 select starter panels. R rotates. Left click places a kit. E reclaims it.\nRight-click operates machines. 1 equips your mining tool, 2 draws the arc pistol, 3 selects a charge, and 8 deploys an automatic bore."],
 		["Vehicles","V deploys or stows the Skimrunner hovercraft. WASD skims, Space rises, Ctrl descends and X brakes.\nF boards the shuttle under open sky. WASD, Space and Ctrl thrust, Shift boosts, X brakes. F lands or docks."],
 		["Caves","2  Draw the arc pistol. Left click fires, hold to keep firing, R reloads. Q fires it from any slot.\nG  Fire the grapple hook at rock or a structure to be pulled there; G again or Space lets go. Fabricate the launcher in the Workshop.\nCreatures roam caves under 3 m or more of rock.\nSuit integrity shows under the cargo bar and repairs itself a few seconds after the last hit. If it fails, a recovery drone returns you to the station and 35% of the ore you carry is lost."],
+		["Geological survey","N toggles a live slice through the ground. The copper dot is you, the white line is your aim and the gold circle marks the core zone. Forward is right.\nOpen M, select a world and choose Cross-section. Drag to rotate, scroll to zoom and hover over a seam for its value. Right-click a seam to mark one dig site per world. Follow the diamond and distance in the field."],
 		["Navigation","Tab opens the skill tree in the field and the terminal at home. M opens the star chart.\nDrag the skill map to pan. Scroll to zoom. F5 creates a manual save point. Escape pauses the game, with settings, saving and the main menu.\nMusic follows the expedition: station, flight, surface, deep caves and the finale. Set its level under Settings · Audio · Music."],
-		["Skill tree and selling","S sells every ore in your backpack from any menu page (or use Sell cargo in the header).\nDouble-click a skill, or select it and press Enter, to research it. Ready lists everything you can buy now. Type in Search to find any skill."]
+		["Skill tree and selling","S sells your cargo at the station or in a desk tab. Leave the search field first, or use Sell cargo.\nDouble-click a skill, or select it and press Enter, to research it. Ready lists everything you can buy now. Type in Search to find any skill."]
 	]:
 		_rule(v)
 		_txt(v,category[0],20,MINT,true)
@@ -964,16 +1030,49 @@ func help() -> void:
 		_txt(v,"H hides or shows the guide at any time.",14,MUTED)
 	_toasts()
 
-func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_fracture := false, confirming := false, overview := false, at_station := false) -> void:
+func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_fracture := false, confirming := false, overview := false, at_station := false, sliced := false, marked := false) -> void:
 	_clear("chart")
 	_gradient()
+	if sliced:
+		var backdrop := SurveyPaper.new()
+		add_child(backdrop)
+		section = GeologicalSection.new()
+		section.readout = readout_face
+		section.compact = false
+		add_child(section)
+		_anchor(section,Vector4(0,0,1,1),Vector4(388,28,-20,-28))
 	chart_sidebar = _panel(self,false,13)
 	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
 	var all := _stack(chart_sidebar,8)
 	_txt(all,"Star chart",34,TEXT,true)
 	var orbital: bool = world.get("layout_version") == 2
 	var overview_hint := "Eight worlds orbit Ilyra, the crownworld. Select a world to inspect it." if orbital else "Select a world to inspect its surface."
-	_txt(all,overview_hint if overview else "Drag the globe to rotate. Scroll to zoom.",15,MUTED,false,true)
+	var hint := "Drag to rotate. Scroll to zoom."
+	if sliced: hint = "Drag to rotate. Scroll to zoom. Hover over rock to identify a seam."
+	_txt(all,overview_hint if overview else hint,15,MUTED,false,true)
+	if not overview and not world.is_fractured(selected):
+		var switch := _row(all,6)
+		_cmd(switch,"Globe","globe","",not sliced,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(switch,"Cross-section","section","",sliced,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if sliced:
+			section_progress = _readout(all,"",14,AMBER)
+			_txt(all,"Gold ring marks the inner 4 m. Dark gaps are open space.",14,MUTED,false,true)
+			if not at_title:
+				_txt(all,"Right-click a seam to mark it in the field.",15,TEXT,false,true)
+				clear_site = _cmd(all,"Clear dig site","clear_site","",false,true)
+				clear_site.visible = marked
+	# Keep the selected route visible even when the planet list scrolls.
+	if not overview:
+		if not world.can_land(selected) and not world.is_fractured(selected):
+			route_hint = _txt(all,"",16,AMBER,false,true)
+		elif flying and not at_title and world.is_fractured(selected):
+			_cmd(all,"Fly to debris field","transfer",str(selected),true)
+		elif not at_title and not world.is_fractured(selected):
+			if at_station or flying:
+				var destination := ("Deploy to %s" if at_station else "Fly to %s") % world.body_name(selected)
+				_cmd(all,destination,"deploy" if at_station else "transfer",str(selected),true)
+			else:
+				_txt(all,"Board your shuttle with F to travel.",15,MUTED,false,true)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -982,13 +1081,10 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cmd(v,"System overview","overview","",overview,true)
 	for i in world.body_count():
-		var status := "%.1f%% excavated" % (world.progress(i)*100.0)
-		if world.is_fractured(i):
-			status = "Debris field"
-		elif not world.can_land(i):
-			status = "Locked"
-		var pick := _cmd(v,"%s    ·    %s" % [world.body_name(i),status],"select",str(i),i==selected and not overview,true)
+		var pick := _cmd(v,"","select",str(i),i==selected and not overview,true)
+		chart_routes.append(pick)
 		pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	refresh_chart(selected)
 	if overview:
 		for i in world.body_count():
 			var b := _cmd(self,world.body_name(i),"select",str(i),false,true)
@@ -1002,15 +1098,6 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 			else:
 				_txt(v,"Orbit · %d min per revolution" % roundi(Orbits.PERIODS[selected]/60.0),15,MUTED,false,true)
 		_txt(v,world.geology(selected),16,TEXT,true,true)
-		if not world.can_land(selected) and not world.is_fractured(selected):
-			_txt(v,world.unlock_hint(selected),16,AMBER,false,true)
-		elif flying and not at_title and world.is_fractured(selected):
-			_cmd(v,"Fly to debris field","transfer",str(selected),true)
-		elif not at_title and not world.is_fractured(selected):
-			if at_station or flying:
-				_cmd(v,"Deploy to %s" % world.body_name(selected) if at_station else "Fly to %s" % world.body_name(selected),"deploy" if at_station else "transfer",str(selected),true)
-			else:
-				_txt(v,"Board your shuttle with F to travel.",15,MUTED,false,true)
 		if not core_status.is_empty() and world.can_land(selected):
 			_txt(v,core_status,14,MUTED,false,true)
 		if can_fracture:
@@ -1020,9 +1107,22 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	if flying and not at_title:
 		_cmd(all,"Fly home to the station","station","",false,true)
 	_cmd(all,"Back to title" if at_title else ("Back to station" if at_station else "Return to flight" if flying else "Close chart"),"close","",false,true)
-	if not at_title:
-		_guide_card()
 	_toasts()
+
+# Bores keep working while the chart is open. Preserve zoom, focus and scroll.
+func refresh_chart(selected: int) -> void:
+	if is_instance_valid(section_progress):
+		section_progress.text = "%s  ·  %.1f%% cleared" % [world.body_name(selected),world.progress(selected)*100.0]
+	if is_instance_valid(route_hint):
+		route_hint.text = world.unlock_hint(selected)
+	for i in chart_routes.size():
+		var status := "%.1f%% excavated" % (world.progress(i)*100.0)
+		if world.is_fractured(i):
+			status = "Debris field"
+		elif not world.can_land(i):
+			status = "Locked"
+		chart_routes[i].text = "%s    ·    %s" % [world.body_name(i),status]
+
 
 func plot_labels(cam: Camera3D) -> void:
 	var left := chart_sidebar.get_global_rect().end.x + 4.0
