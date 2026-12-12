@@ -15,6 +15,7 @@ var drill: Node3D
 var _models := {}
 var _current_model: Node3D
 var _active_head: Node3D
+var _housing: MeshInstance3D
 var impellers: Array[Node3D] = []
 var fan_jets: Array[Node3D] = []
 var ground_clearance := INF
@@ -407,6 +408,7 @@ func equip(value: String) -> void:
 	_current_model = _models[value]
 	_current_model.visible = true
 	_active_head = _current_model.get_node("Spindle")
+	_housing = _current_model.get_node_or_null("Housing")
 
 func set_mining_view(downward: float) -> void:
 	# Keep the overhead cutter sight clear as the camera crosses the roof.
@@ -454,6 +456,8 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 	if tool.visible:
 		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
 				walking_phase,speed,grounded,engine)
+		if _housing:
+			_housing.set_instance_shader_parameter(&"motor_load",tool_motion.feed)
 		var wrist := tool.transform * ToolModel.wrist(equipment)
 		var arm := Vector3(.64,-.54,-.12) - wrist
 		var sleeve_basis := Basis.looking_at(-arm,Vector3.UP) * Basis.from_scale(Vector3(1.0,1.0,arm.length()))

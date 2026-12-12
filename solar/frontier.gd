@@ -1352,59 +1352,41 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		ui.aim("vehicle" if pilot.mode == "hovercraft" else "rock")
 
 func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body := 0) -> void:
-	if blast:
+	if DisplayServer.get_name() == "headless":
+		return
+	var terrain: Body = world.bodies[body]
+	var stone := _ore_color("stone",body)
+	var gravity: Vector3 = world.gravity_at(point)
+	var fragments := preload("res://solar/pilot/fieldworks/cut_debris.gd").new()
+	fragments.scatter(terrain,point,normal,gravity,removed,stone,blast)
+	_dust(terrain,point,normal,stone,1.65 if blast else .82)
+	if blast or "drill" in economy.tool_id():
 		var flash := OmniLight3D.new()
-		flash.light_color = Color("#ffbd79")
-		flash.light_energy = 4.0
-		flash.omni_range = 7.0
-		add_child(flash)
-		flash.global_position = point + normal*.35
+		flash.light_color = Color("#ffac56") if blast else Color("#ffe2a2")
+		flash.light_energy = 6.0 if blast else .76
+		flash.omni_range = 7.0 if blast else 3.2
+		terrain.add_child(flash)
+		flash.global_position = point + normal*.24
 		var decay := flash.create_tween()
-		decay.tween_property(flash,"light_energy",0.0,.14)
+		decay.tween_property(flash,"light_energy",0.0,.23 if blast else .095).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		decay.tween_callback(flash.queue_free)
-	# Chips take the colour of what was actually cut, with ore picked out first.
-	var tint := Color("#ffc172") if blast else _ore_color("stone", body)
-	var best := 0
-	for ore in removed:
-		if ore != "stone" and int(removed[ore]) > best:
-			best = int(removed[ore])
-			tint = _ore_color(ore, body)
-	_dust(point, normal, _ore_color("stone", body), 1.6 if blast else 1.0)
-	var particles := CPUParticles3D.new()
-	particles.one_shot = true
-	particles.amount = 44 if blast else 14
-	particles.lifetime = 0.68
-	particles.explosiveness = 0.98
-	particles.direction = normal
-	particles.spread = 61.0
-	particles.gravity = -normal * 9.0
-	particles.initial_velocity_min = 1.5
-	particles.initial_velocity_max = 9.0 if blast else 4.0
-	particles.scale_amount_min = 0.32
-	particles.scale_amount_max = 1.0
-	var chip := PrismMesh.new()
-	chip.size = Vector3(0.13,0.12,0.10)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
-	if best > 0:
-		# Ore chips catch the light so a good strike reads at a glance.
-		mat.emission_enabled = true
-		mat.emission = tint
-		mat.emission_energy_multiplier = .6
-	chip.material = mat
-	particles.mesh = chip
-	add_child(particles)
-	particles.global_position = point
-	particles.emitting = true
-	particles.finished.connect(particles.queue_free)
 
-func _dust(point: Vector3, normal: Vector3, tint: Color, size_scale: float) -> void:
+func _dust(terrain: Body, point: Vector3, normal: Vector3, tint: Color, size_scale: float) -> void:
 	# A slow puff of rock flour that hangs in low gravity after the chips fly.
 	var puff := CPUParticles3D.new()
+	puff.emitting = false
 	puff.one_shot = true
-	puff.amount = 10
-	puff.lifetime = 1.3
-	puff.explosiveness = .9
+	puff.amount = 14
+	puff.local_coords = true
+	puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	puff.emission_sphere_radius = .19*size_scale
+	puff.angle_min = 0.0
+	puff.angle_max = 360.0
+	puff.angular_velocity_min = -65.0
+	puff.angular_velocity_max = 65.0
+	puff.lifetime = 1.17
+	puff.explosiveness = 1.0
+	puff.preprocess = .035
 	puff.direction = normal
 	puff.spread = 75.0
 	puff.gravity = Vector3.ZERO
@@ -1415,43 +1397,51 @@ func _dust(point: Vector3, normal: Vector3, tint: Color, size_scale: float) -> v
 	puff.scale_amount_min = .5*size_scale
 	puff.scale_amount_max = 1.1*size_scale
 	var fade := Curve.new()
-	fade.add_point(Vector2(0,.4))
+	fade.max_value = 2.0
+	fade.add_point(Vector2(0,.32))
 	fade.add_point(Vector2(.25,1))
 	fade.add_point(Vector2(1,1.6))
 	puff.scale_amount_curve = fade
 	var ramp := Gradient.new()
-	ramp.set_color(0,Color(tint.lightened(.2),.55))
+	ramp.set_color(0,Color(tint.lightened(.08),.23))
+	ramp.add_point(.24,Color(tint,.16))
 	ramp.set_color(1,Color(tint,0))
 	puff.color_ramp = ramp
-	var quad := QuadMesh.new()
-	quad.size = Vector2(.45,.45)
+	puff.mesh = _dust_billboard()
+	terrain.add_child(puff)
+	puff.global_position = point + normal*.15
+	puff.emitting = true
+	puff.finished.connect(puff.queue_free)
+
+
+var _dust_quad: QuadMesh
+func _dust_billboard() -> QuadMesh:
+	if _dust_quad:
+		return _dust_quad
+	# Ink the grain into a shared radial alpha mask. Each puff rotates it
+	# independently, leaving space between the chips to see the next cut.
+	var mask := Image.create(64,64,false,Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.frequency = .085
+	noise.fractal_octaves = 3
+	for y in 64:
+		for x in 64:
+			var edge := Vector2(x-31.5,y-31.5).length()/31.5
+			var grain := noise.get_noise_2d(x,y)
+			var opacity := (1.0-smoothstep(.08,1.0,edge))*clampf(.64+grain*.93,0.0,1.0)
+			mask.set_pixel(x,y,Color(1,1,1,opacity))
+	mask.generate_mipmaps()
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = _soft_dot()
-	quad.material = mat
-	puff.mesh = quad
-	add_child(puff)
-	puff.global_position = point + normal*.15
-	puff.emitting = true
-	puff.finished.connect(puff.queue_free)
-
-var _dot_texture: GradientTexture2D
-func _soft_dot() -> GradientTexture2D:
-	if _dot_texture == null:
-		var g := Gradient.new()
-		g.set_color(0,Color.WHITE)
-		g.set_color(1,Color(1,1,1,0))
-		_dot_texture = GradientTexture2D.new()
-		_dot_texture.gradient = g
-		_dot_texture.fill = GradientTexture2D.FILL_RADIAL
-		_dot_texture.fill_from = Vector2(.5,.5)
-		_dot_texture.fill_to = Vector2(.5,0)
-		_dot_texture.width = 32
-		_dot_texture.height = 32
-	return _dot_texture
+	mat.albedo_color = Color(.86,.80,.75,.72)
+	mat.albedo_texture = ImageTexture.create_from_image(mask)
+	_dust_quad = QuadMesh.new()
+	_dust_quad.size = Vector2(.49,.49)
+	_dust_quad.material = mat
+	return _dust_quad
 
 func _mode_changed(value: String) -> void:
 	economy.vehicle_access = value == "hovercraft"

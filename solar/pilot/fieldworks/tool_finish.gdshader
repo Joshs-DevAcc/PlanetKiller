@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
+instance uniform float motor_load : hint_range(0.0,1.0) = 0.0;
 varying vec3 machining_position;
 
 void vertex() {
@@ -29,5 +30,11 @@ void fragment() {
 	ALBEDO = paint * (1.0 + 0.045 * fine * metallic);
 	ROUGHNESS = clamp(UV.y + 0.042 * fine,0.18,0.9);
 	METALLIC = metallic;
+	// Each diagnostic bar lights as the drive builds pressure.
+	if (lamp > 0.5 && p.z > 0.0) {
+		float threshold = clamp((.042 - p.z) * 21.0, 0.0, .78);
+		float level = smoothstep(threshold,threshold + .16,motor_load);
+		lamp *= .18 + 2.5*level;
+	}
 	EMISSION = paint * (0.10 + lamp * 1.2);
 }

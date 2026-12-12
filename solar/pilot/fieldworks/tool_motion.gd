@@ -42,6 +42,7 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 	phase = fmod(phase + delta,3600.0)
 	var pos := rest
 	var rot := angle
+	var sway := 1.0
 	if powered:
 		# The bearing assembly takes the blow axially. Heavy cutters have
 		# a stronger reaction at the handle than the precision laser.
@@ -53,6 +54,10 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		# the sight under sustained load. Only the chuck spins in the bearing.
 		rot = rot.lerp(Vector3(.19,.48,-.07),feed)
 		pos = pos.lerp(Vector3(.220,-.116,-.70),feed)
+		# Counter-torque winds the housing against the pilot's grip as
+		# the bit bites. The wrist springs back before the next contact.
+		var torque := exp(-strike_time*16.0)*sin(strike_time*34.0)
+		rot.z += signf(spindle_speed)*(.026*feed+.080*weight*torque)
 		var recoil := impulse*sin(minf(strike_time*39.0,PI*2.0))
 		pos += Vector3(0,.002,.028)*recoil*weight
 		rot.x += .022*recoil*weight
@@ -66,7 +71,11 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		# fixed through the stroke. Solving the handle around the beak also keeps
 		# the contact on the sight when the grip and model proportions change.
 		var impact := contact_time(id)
-		var lift_end := impact*.38
+		var lift_end := impact*.42
+		var alloy := id == "alloy_pick"
+		# Pin the contact to the sight even when jetting, walking or
+		# starting a swing before an equipment change has settled.
+		sway = smoothstep(.038,.114,absf(strike_time-impact))
 		var lift := LIFT_TIP + Vector3.UP*(.019 if heavy else 0.0)
 		var tip := READY_TIP.lerp(lift,charge*.42)
 		rot = PICK_ANGLE.lerp(LIFT_ANGLE,charge*.42)
@@ -76,27 +85,33 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 			rot = from_angle.lerp(LIFT_ANGLE,pull)
 		elif strike_time < impact:
 			var t := (strike_time-lift_end)/(impact-lift_end)
-			var drive := t*t
+			var drive := t*t*(1.15-.15*t)
 			tip = lift.lerp(CONTACT_TIP,drive) + Vector3.UP*(.025*sin(t*PI))
 			rot = LIFT_ANGLE.lerp(CONTACT_ANGLE,drive)
 		else:
-			var recoil_age := maxf(0.0,strike_time-impact-.036)
-			var release := 1.0-exp(-recoil_age*12.0)*(1.0+recoil_age*12.0)
-			tip = CONTACT_TIP.lerp(tip,release)
+			# The point seats briefly, then breaks free before the wrist
+			# falls back. The heavier alloy head settles a little later.
+			var age := maxf(0.0,strike_time-impact-.036)
+			var speed_factor := 11.8 if alloy else 13.6
+			var release := 1.0-exp(-age*speed_factor)*(1.0+age*speed_factor)
+			var tug := sin(PI*release)
+			tip = CONTACT_TIP.lerp(tip,release) + Vector3(0,.062,.103)*tug
 			rot = CONTACT_ANGLE.lerp(rot,release)
+			rot.x += .128*tug + .056*exp(-age*25.0)*sin(age*76.0)
+			rot.z += (.073 if alloy else .05)*tug
 		pos = tip - Basis.from_euler(rot)*PICK_TIP
 	# The incoming tool rises from below the grip and settles into its latch.
 	var draw_t := clampf(equip_age/.32,0.0,1.0)
-	var draw := 1.0-smoothstep(0.0,1.0,draw_t)
+	var draw := (1.0-smoothstep(0.0,1.0,draw_t))*sway
 	var click := sin(draw_t*PI*2.0)*sin(draw_t*PI)*.014
-	pos += Vector3(.072,-.19,.075)*draw + Vector3.UP*click
+	pos += Vector3(.072,-.19,.075)*draw + Vector3.UP*click*sway
 	rot += Vector3(-.28,.19,.32)*draw
-	var step_size := minf(speed*.0021,.014) if grounded else 0.0
-	var breath := sin(phase*1.65)*.0025
+	var step_size := minf(speed*.0021,.014)*sway if grounded else 0.0
+	var breath := sin(phase*1.65)*.0025*sway
 	pos += Vector3(cos(walk)*step_size,sin(walk*2.0)*step_size*.66+breath,0.0)
 	if not grounded:
-		pos += Vector3(.018,-.020,.024)*thrust
-		rot.z += .070*thrust
+		pos += Vector3(.018,-.020,.024)*thrust*sway
+		rot.z += .070*thrust*sway
 	tool.position = pos
 	tool.rotation = rot+Vector3(0,0,sin(walk)*step_size*1.2)
 

@@ -176,6 +176,10 @@ func _pick(alloy: bool) -> void:
 		var grip := .035 + i*.058
 		_tube(heel.lerp(eye,grip),heel.lerp(eye,grip+.015),.035,.034,INK)
 	_tube(heel.lerp(eye,.40),heel.lerp(eye,.425),.034,.032,STEEL)
+	# A replaceable knurled impact guard protects the haft. The copper
+	# ferrule and the relief cuts catch the light on the return stroke.
+	_tube(heel.lerp(eye,.63),heel.lerp(eye,.735),.029,.036,RUBBER,10)
+	_tube(heel.lerp(eye,.655),heel.lerp(eye,.681),.034,.034,COPPER,10)
 	_tube(heel.lerp(eye,.73),eye,.034,.034,INK,10)
 	for t: float in [.735,.785,.86]:
 		_tube(heel.lerp(eye,t),heel.lerp(eye,t+.017),.036,.036,STEEL,10)
@@ -184,8 +188,12 @@ func _pick(alloy: bool) -> void:
 		Vector3(.043,.046,-.046),Vector3(.033,.032,-.085)],INK)
 	_block(eye+Vector3(0,.044,.006),Vector3(.049,.018,.062),haft)
 	_block(eye+Vector3(-.005,.055,.004),Vector3(.012,.007,.051),STEEL)
+	# Recessed steel cheek, serial notches and the two locking rivets.
+	_block(eye+Vector3(-.042,-.005,0),Vector3(.008,.046,.087),CERAMIC)
+	for tick in 3:
+		_block(eye+Vector3(-.047,-.003,(tick-1)*.010),Vector3(.003,.019,.004),IVORY if alloy else INK)
 	for z: float in [-.028,.030]:
-		var face := eye + Vector3(-.046,-.003,z)
+		var face := eye + Vector3(-.047,-.003,z)
 		_tube(face,face+Vector3.LEFT*.004,.010,.009,EDGE,8)
 	# The long curved beak points into the strike. A lighter insert makes the
 	# last few centimetres legible against dark terrain.
@@ -246,7 +254,9 @@ func _power_unit(id: String) -> void:
 	for i in 4:
 		_block(Vector3(-width-.003,.007,.048-i*.028),Vector3(.009,.025,.009),STEEL)
 	_block(Vector3(-width*.37,height+.012,.017),Vector3(.045,.012,.071),INK)
-	_block(Vector3(-width*.37,height+.020,.024),Vector3(.027,.006,.036),LAMP)
+	# Three inlaid segments pick up drive load as the spindle winds up.
+	for i in 3:
+		_block(Vector3(-width*.37,height+.020,.041-i*.017), Vector3(.030,.006,.012),LAMP)
 	for i in 5:
 		_block(Vector3(width*.31,height+.012,.049-i*.017),Vector3(.013 if i%2 else .022,.005,.004),INK)
 	for z in [-.060,.060]:
