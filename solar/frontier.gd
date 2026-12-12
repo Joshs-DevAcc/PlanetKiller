@@ -95,6 +95,9 @@ var fauna
 var score
 var suit := Suit.new()
 var pistol_left := 0.0
+## True while the arc pistol is drawn (key 2). Only meaningful with slot 0 on foot.
+var armed := false
+var magazine := preload("res://solar/fauna/magazine.gd").new()
 var manages_window_quit := false
 var previous_quit_policy := true
 
@@ -675,17 +678,19 @@ func _input(event: InputEvent) -> void:
 			KEY_N: survey_on = not survey_on
 			KEY_B:
 				if pilot.mode == "foot": industry.palette(self)
-			KEY_R: turns += 1
+			KEY_R:
+				if _gun_drawn(): _reload()
+				else: turns += 1
+			KEY_G: _grapple()
 			KEY_E:
 				if not _station_terminal(): _reclaim()
 			KEY_Q:
 				if pilot.mode != "foot" or pilot.at_station(): return
 				if pistol_left <= 0.0: _fire_pistol()
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
 				if pilot.mode != "foot":
 					return
-				slot = key - KEY_1
-				turns = 0
+				_select_key(key)
 			_: return
 	elif ui.screen in ["desk", "station"] and key == KEY_S:
 		_command("sell_cargo", "")
@@ -717,11 +722,14 @@ func _process(delta: float) -> void:
 	strike_left = maxf(0, strike_left - delta)
 	pistol_left = maxf(0.0, pistol_left - delta)
 	var in_field: bool = started and ui.screen == "play" and pilot.active
+	if in_field:
+		magazine.tick(delta, economy)
 	fauna.set_active(in_field)
 	if in_field:
 		ui.heading(_heading())
 		suit.tick(delta, economy)
-		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and Input.is_physical_key_pressed(KEY_Q):
+		var trigger := Input.is_physical_key_pressed(KEY_Q) or (_gun_drawn() and latched and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+		if pistol_left <= 0.0 and pilot.mode == "foot" and not pilot.at_station() and trigger:
 			_fire_pistol()
 	if ui.screen == "title":
 		yaw += delta * 0.026
@@ -843,6 +851,10 @@ func _primary(at_contact := false) -> void:
 	if pick_contact != null and not at_contact:
 		return
 	if slot == 0 and not at_contact and _station_terminal():
+		return
+	if _gun_drawn():
+		latched = true
+		if pistol_left <= 0.0: _fire_pistol()
 		return
 	var hit := _target()
 	if hit.is_empty() and slot != 6 and SLOTS[slot] not in Plans.LINKS:
@@ -1012,20 +1024,86 @@ func _station_terminal() -> bool:
 		_: return false
 	return true
 
-## One arc pistol shot along the view. Q fires; holding Q repeats at pistol_rate.
+## Key 1 holds the mining tool, 2 draws the arc pistol, 3 the flux charge,
+## 4–7 the starter panels and 8 the automatic bore (SLOTS 1–6).
+func _select_key(key: Key) -> void:
+	armed = key == KEY_2
+	slot = 0 if key <= KEY_2 else key - KEY_2
+	turns = 0
+	latched = false
+
+func _gun_drawn() -> bool:
+	return armed and slot == 0 and pilot.mode == "foot"
+
+func _reload() -> void:
+	if magazine.reload(economy):
+		_sound("reload")
+
+## G fires the grapple hook, or lets go of it.
+func _grapple() -> void:
+	if pilot.grapple.attached:
+		pilot.grapple.release()
+		_sound("grapple_release")
+		return
+	var problem: String = pilot.grapple.fire()
+	if problem.is_empty():
+		_sound("grapple")
+	else:
+		_notice(problem)
+
+## One arc pistol shot along the view. Q fires from any slot; with the pistol
+## drawn (key 2) the left button fires too. Holding either repeats at pistol_rate.
 func _fire_pistol() -> void:
 	if ui.screen != "play" or pilot.mode != "foot" or pilot.at_station() or not pilot.active:
+		return
+	var was_reloading: bool = magazine.reloading()
+	if not magazine.fire(economy):
+		pistol_left = 0.25
+		if not was_reloading: _sound("dry_fire")
 		return
 	pistol_left = 1.0 / maxf(0.2, economy.stat("pistol_rate"))
 	var origin: Vector3 = pilot.camera.global_position
 	var aim: Vector3 = -pilot.camera.global_basis.z
-	var shot: Dictionary = fauna.fire(origin, aim, economy.stat("pistol_damage"), economy.stat("pistol_range"))
-	var muzzle: Vector3 = origin + pilot.camera.global_basis * Vector3(.2,-.17,-.45)
+	var shot: Dictionary = fauna.fire(origin, aim, economy.stat("pistol_damage"), economy.stat("pistol_range"), int(economy.stat("pistol_chain")), economy.stat("pistol_stun"))
+	var muzzle: Vector3 = origin + pilot.camera.global_basis * Vector3(.2,-.17,-.66)
 	_tracer(muzzle, shot.position, bool(shot.hit))
+	for jump in shot.chained:
+		_tracer(shot.position, jump, true)
 	_sound("shoot")
 	pilot.add_shake(.06)
+	if _gun_drawn(): pilot.pistol_kick()
+	if magazine.reloading():
+		_sound("reload")
 	if shot.hit:
 		ui.strike_feedback([])
+	elif shot.rock and economy.stat("pistol_bore") > 0.0:
+		_split_rock(shot.position, shot.normal)
+	_update_instruments()
+
+## Rock-splitter rounds: blast a small pocket where the shot struck and keep its ore.
+func _split_rock(point: Vector3, normal: Vector3) -> void:
+	var id: int = world.nearest_body(point)
+	if not world.can_land(id) or world.is_fractured(id):
+		return
+	var report := {}
+	var removed: Dictionary = world.mine_stroke(id, PackedVector3Array([point - normal * 0.25]), economy.stat("pistol_bore"), report)
+	if removed.is_empty():
+		return
+	var previous_level: int = economy.level
+	var accepted: Dictionary = economy.collect(removed, id) if economy.can_mine() else {}
+	economy.record_excavation(id, world.progress(id))
+	_impact(point, normal, false, removed, id)
+	var floating: Array = []
+	for ore in accepted:
+		floating.append({"text":"+%d %s" % [accepted[ore], Catalog.ORES[ore].name], "color":_ore_color(ore, id).lightened(.25)})
+	ui.strike_feedback(floating)
+	if not core_seen[id] and report.get("core", false):
+		core_seen[id] = true
+		_notice("%s core exposed. Breakup recorded in the orbital survey." % world.body_name(id))
+	elif previous_level != economy.level:
+		_notice("Reached level %d" % economy.level)
+	elif accepted.is_empty():
+		_notice("Cargo full. Rock-splitter rounds still blast rock, but the ore is lost.")
 
 ## A brief arc of light from the muzzle to whatever the shot struck.
 func _tracer(from: Vector3, to: Vector3, struck: bool) -> void:
@@ -1102,8 +1180,9 @@ func _knockout() -> void:
 	_notice("Suit failure. Recovery drone returned you to the station. " + ("Lost %d ore." % lost if lost > 0 else "Your cargo came through intact."))
 	_save()
 
-func _creature_killed(kind: String, bounty: int) -> void:
+func _creature_killed(kind: String, base_bounty: int) -> void:
 	var previous_level: int = economy.level
+	var bounty := roundi(base_bounty * (1.0 + economy.stat("pistol_bounty")))
 	economy.credits += bounty
 	economy.lifetime_credits += bounty
 	economy.gain_xp(bounty * 2)
@@ -1142,6 +1221,7 @@ func _interact() -> void:
 
 func _update_instruments() -> void:
 	pilot.show_charge(slot == 1, not is_instance_valid(fuse_marker) and int(economy.items.get("dynamite",0)) > 0)
+	pilot.show_pistol(_gun_drawn())
 	var id: int = pilot.body_id
 	var loc: String = "Orbital station" if pilot.at_station() else world.body_name(id)
 	var tool: String = economy.tool_name() if slot == 0 else "%s ×%d" % [Plans.label(SLOTS[slot]) if slot >= 2 else SLOTS[slot].capitalize(), economy.items.get(SLOTS[slot],0)]
@@ -1154,6 +1234,11 @@ func _update_instruments() -> void:
 	elif pilot.mode == "hovercraft":
 		tool = "Hovercraft   ·   %.1f m/s" % pilot.velocity.length()
 		cue = "Space rise   ·   Ctrl descend   ·   X brake   ·   Click to cut   ·   V stow"
+	elif pilot.grapple.attached:
+		cue = "G release   ·   Space let go and jump"
+	elif _gun_drawn():
+		cue = "Left click fire   ·   R reload   ·   1 back to the pick"
+		if pilot.at_station(): cue = "The arc pistol is locked on the station deck   ·   1 back to the pick"
 	elif slot >= 2 and slot != 6:
 		cue = "Aim at an open socket or clear footing   ·   Wheel switches kit" if plan.is_empty() else str(plan.get("snap_hint","Click to place   ·   R rotate   ·   E reclaim   ·   Wheel switches kit"))
 	elif slot == 6:
@@ -1176,7 +1261,9 @@ func _update_instruments() -> void:
 	elif survey_on:
 		loc += "   ·   %.1f%% cleared" % (world.progress(id)*100.0)
 	var stock := "Level %d   ·   %d cr   ·   Cargo %d/%d" % [economy.level,economy.credits,economy.cargo_used(),economy.hold_capacity()]
-	if pilot.mode == "foot" and slot == 0 and economy.tool_energy_cost() > 0.0:
+	if _gun_drawn():
+		tool = "Arc pistol   ·   reloading" if magazine.reloading() else "Arc pistol   ·   %d/%d" % [maxi(0, magazine.rounds), magazine.capacity(economy)]
+	elif pilot.mode == "foot" and slot == 0 and economy.tool_energy_cost() > 0.0:
 		tool += "   ·   Cell %d%%" % roundi(100.0 * economy.tool_energy / economy.stat("tool_capacity"))
 	elif pilot.mode == "hovercraft" and economy.vehicle_load() > 0:
 		tool += "   ·   Pod %d" % economy.vehicle_load()
@@ -1233,6 +1320,9 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		if prey != null:
 			ui.aim("creature", str(fauna.KINDS[prey.kind].name))
 			return
+	if _gun_drawn():
+		ui.aim("none")
+		return
 	if pilot.mode == "foot" and spoil.has_piles():
 		var near: Dictionary = pilot.target_hit(economy.stat("reach") + 9.0,1 | Spoil.LAYER)
 		if not near.is_empty() and spoil.amount(near.collider) > 0:
@@ -1554,6 +1644,9 @@ func _load_state(data: Dictionary) -> void:
 		var old_slot := int(data.get("slot",0))
 		slot = clampi(old_slot - int(old_slot > SLOTS.find("belt")), 0, SLOTS.size()-1)
 	if pilot.mode == "hovercraft": slot = 0
+	armed = false
+	magazine.rounds = -1
+	magazine.reload_left = 0.0
 
 func _conveyor_trial() -> void:
 	var data: Dictionary = preload("res://solar/industry/conveyor_trial.gd").expedition()
@@ -1606,6 +1699,7 @@ func _new_expedition() -> void:
 	finale_seen = false
 	finale_pending = false
 	slot = 0
+	armed = false
 	survey_on = true
 	turns = 0
 	strike_left = 0

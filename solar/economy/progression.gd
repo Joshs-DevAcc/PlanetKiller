@@ -38,6 +38,10 @@ func set_world_count(count: int) -> void:
 func installed(id: String) -> bool:
 	return _research.has(id)
 
+## True once a piece of permanent equipment (a recipe with "equipment") has been fabricated.
+func has_equipment(id: String) -> bool:
+	return _equipment.has(id)
+
 func owns_tool(id: String) -> bool:
 	return Catalog.TOOLS.has(id) and (id == "pick" or _equipment.has(id))
 

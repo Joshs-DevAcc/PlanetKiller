@@ -2,6 +2,10 @@ extends Node3D
 ## Flight hardware is built in local coordinates with the nose facing -Z.
 
 const ToolModel = preload("res://solar/pilot/fieldworks/tool_model.gd")
+const PistolModel = preload("res://solar/pilot/fieldworks/pistol_model.gd")
+const PISTOL_REST := Vector3(.17,-.16,-.36)
+## Toe the pistol in a little so its muzzle points at the crosshair.
+const PISTOL_YAW := .1
 var sleeve: Node3D
 var tool: Node3D
 var hovercraft: Node3D
@@ -41,6 +45,10 @@ var _charge := 0.0
 var wash: CPUParticles3D
 var dust: GPUParticles3D
 var equipment := "pick"
+## The arc pistol, shown in place of the mining tool while it is drawn.
+var pistol: Node3D
+var _kick := 0.0
+var _on_foot := true
 
 func build(camera: Camera3D) -> void:
 	bronze = _mat(Color("cd8050"), 0.48, 0.32)
@@ -58,6 +66,10 @@ func build(camera: Camera3D) -> void:
 	camera.add_child(held_charge)
 	held_charge.position = Vector3(.24,-.21,-.54)
 	held_charge.rotation = Vector3(-.30,.12,-.22)
+	pistol = PistolModel.assemble(bronze, steel, graphite, turquoise)
+	camera.add_child(pistol)
+	pistol.position = PISTOL_REST
+	pistol.hide()
 	held_charge.hide()
 	_make_suit_thrusters(camera)
 	_make_dust(camera)
@@ -359,12 +371,23 @@ func set_mode(value: String) -> void:
 	_lean_now = Vector3.ZERO
 	ground_clearance = INF
 	held_charge.hide()
-	tool.visible = value == "foot"
+	_on_foot = value == "foot"
+	tool.visible = _on_foot
+	pistol.hide()
 	hovercraft.visible = value == "hovercraft"
 	shuttle.visible = value == "shuttle"
 	if wash:
 		wash.emitting = false
 	suit_thrusters.visible = false
+
+## Swaps the mining tool for the arc pistol (on foot only).
+func show_pistol(on: bool) -> void:
+	pistol.visible = _on_foot and on
+	tool.visible = _on_foot and not on
+
+## Recoil for one shot.
+func kick() -> void:
+	_kick = 1.0
 
 func equip(value: String) -> void:
 	equipment = value
@@ -418,10 +441,17 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 	else:
 		_charge_draw = 0.0
 	sleeve.visible = tool.visible
-	if tool.visible:
+	if pistol.visible:
+		_kick = maxf(0.0, _kick - delta * 7.0)
+		var sway := sin(walking_phase * 2.0) * minf(speed * .0016, .01) if grounded else 0.0
+		pistol.position = PISTOL_REST + Vector3(0, sway + _kick * .015, _kick * .05)
+		pistol.rotation = Vector3(_kick * .32, PISTOL_YAW, 0)
+	if _on_foot:
+		# The jetpack burns whatever is in hand: pick, charge or pistol.
 		suit_thrusters.visible = _throttle > .025
 		for plume in pack_jets:
 			plume.scale.y = .16 + _throttle*(.88+.05*sin(_flight_clock*33.0))
+	if tool.visible:
 		tool_motion.apply(tool,_active_head,equipment,delta,swing_time,swing_heavy,_charge,
 				walking_phase,speed,grounded,engine)
 		var wrist := tool.transform * ToolModel.wrist(equipment)

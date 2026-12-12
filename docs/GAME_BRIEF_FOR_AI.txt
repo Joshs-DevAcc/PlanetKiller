@@ -112,9 +112,14 @@ the fourth world out, ember wisps that spit from range. They spawn 5-10 m from a
 on foot under 3 m or more of rock (up to 4-7 at once by depth), slide along the
 terrain without pathfinding and bite only with a clear line (walls and doors block
 them). Under open sky they stop attacking and leave within 2 s; mounting the
-Skimrunner or shuttle sends them away at once. Q fires the arc pistol anywhere on foot
-(hold to keep firing); rock blocks shots and the reticle rings a creature in range and
-names it. Kills pay a bounty in credits and twice that in XP. The suit (solar/fauna/
+Skimrunner or shuttle sends them away at once. Key 2 draws the arc pistol (model in
+hand, rounds in the HUD); left click fires, holding repeats, R reloads and Q fires it
+from any slot. Keys: 1 pick, 2 pistol, 3 charge, 4-7 panels, 8 bore. Magazine,
+reload, chain arcs, stun, rock-splitter rounds and bounty come from the "Weapons"
+research branch (solar/economy/arsenal.gd, magazine in solar/fauna/magazine.gd).
+Rock blocks shots and the reticle rings a creature in range and names it. G fires
+the grappling hook (solar/pilot/grapple.gd), a level 1 Workshop recipe: it reels the
+pilot straight to the aimed point and hangs there; G again or Space lets go. Kills pay a bounty in credits and twice that in XP. The suit (solar/fauna/
 suit.gd) has integrity that repairs after a delay; at zero a recovery drone docks the
 pilot and 35% of each carried ore is lost (never credits or the vehicle pod). Six
 Weapons-and-Destruction research nodes cover defense: arc_pistol_tuning, suit_plating,

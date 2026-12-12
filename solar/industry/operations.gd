@@ -271,6 +271,7 @@ func command(game, action: String, arg: String) -> bool:
 		"equip_build":
 			if arg in Plans.KITS and int(game.economy.items.get(arg,0)) > 0:
 				game.slot = game.SLOTS.find(arg)
+				game.armed = false
 				game.turns = 0
 				game._play()
 		"locker_move","medbay_heal","crush":

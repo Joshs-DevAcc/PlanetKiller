@@ -74,6 +74,14 @@ const METRICS := {
 	"pistol_damage": ["Arc pistol damage", "per shot", 0, false],
 	"pistol_rate": ["Arc pistol fire rate", "shots/s", 1, false],
 	"pistol_range": ["Arc pistol range", "m", 0, false],
+	"pistol_capacity": ["Arc pistol magazine", "rounds", 0, false],
+	"pistol_reload": ["Arc pistol reload", "s", 1, true],
+	"pistol_chain": ["Extra creatures each arc jumps to", "", 0, false],
+	"pistol_stun": ["Stun per hit", "s", 1, false],
+	"pistol_bore": ["Rock pocket per shot", "m", 1, false],
+	"pistol_bounty": ["Extra creature bounty", "%", 0, false],
+	"grapple_range": ["Grapple line", "m", 0, false],
+	"grapple_speed": ["Grapple reel speed", "m/s", 0, false],
 	"bores_per_belt": ["Bores one belt keeps up with", "", 0, false],
 	"storage": ["Stockpile capacity", "units", 0, false],
 }
@@ -86,11 +94,12 @@ const GROUP_USE := {
 	"Components": "An intermediate part. It waits in your kit locker until a recipe below consumes it.",
 	"Construction": "Building kits. Press B, choose the kit, aim at rock or an existing socket, rotate with R and click to place.",
 	"Industry": "Freight and base machinery. Press B, choose the kit and point its arrow the way freight should travel.",
-	"Charges": "Mining charges. Select slot 2 and aim at a rock face to blast a wide pocket.",
+	"Charges": "Mining charges. Press 3 and aim at a rock face to blast a wide pocket.",
 }
 const BRANCH_USE := {
 	"Mining Tools": "Applies to the equipped hand tool on every cut.",
-	"Weapons and Destruction": "Applies to every flux charge you throw from slot 2.",
+	"Weapons and Destruction": "Applies to every flux charge you throw with key 3, and to your suit.",
+	"Weapons": "Applies to the arc pistol. Press 2 to draw it, left click (or Q) to fire, R to reload.",
 	"Cargo and Inventory": "Applies the moment it is installed. More room means fewer trips to sell.",
 	"Character Mobility": "Applies to walking, sprinting and jumping on any world.",
 	"Jetpack Technology": "Applies to the jetpack. Jump, then hold Space in the air to burn.",
@@ -159,11 +168,12 @@ const ADVICE := {
 	"laser_drill": ["A narrow beam with very long reach. Use it across chambers and to reach seams you cannot stand next to.", "Reach {now_reach} → {reach}. A seam 15 m across a cavern is in range from where you stand."],
 	"plasma_drill": ["A wide fan that cuts three pockets side by side across a face. Best for stripping whole walls.", "{pockets} pockets of {radius} each, spread across the face, for {energy} energy per cut."],
 	"resonance_drill": ["Four overlapping pulses drive a deep channel. The tool for reaching a core.", "One cut sends {pockets} pulses of {radius} along the cut, {depth} into the rock, for {energy} energy."],
-	"dynamite": ["Single use. Select slot 2 and aim at rock to blast a wide pocket. Ore from the blast goes to cargo like any other cut.", "One charge clears a {blast_radius} pocket, much more than one strike of a {now_radius} pick."],
+	"dynamite": ["Single use. Press 3 and aim at rock to blast a wide pocket. Ore from the blast goes to cargo like any other cut.", "One charge clears a {blast_radius} pocket, much more than one strike of a {now_radius} pick."],
 	"charge_bundle": ["Four charges from one batch, cheaper per charge than buying them.", "One batch gives 4 charges of {blast_radius} radius each."],
-	"extractor": ["Press 7, then click solid ground at least 5 m from another bore. By default it digs an open pit behind the rig, in concentric passes, leaving a spiral access ramp (R picks a narrow shaft instead). Sweep boom research widens new pits. Right-click the rig to collect its hopper. Snap an intake beside it or fit a belt to its discharge using one intake kit.", "One stroke timer is {bore_interval}. On solid rock the bore can sustain {bore_rate} cuts per minute. Its hopper holds {bore_capacity}. An intake and a belt can carry this ore to a stockpile."],
+	"extractor": ["Press 8, then click solid ground at least 5 m from another bore. By default it digs an open pit behind the rig, in concentric passes, leaving a spiral access ramp (R picks a narrow shaft instead). Sweep boom research widens new pits. Right-click the rig to collect its hopper. Snap an intake beside it or fit a belt to its discharge using one intake kit.", "One stroke timer is {bore_interval}. On solid rock the bore can sustain {bore_rate} cuts per minute. Its hopper holds {bore_capacity}. An intake and a belt can carry this ore to a stockpile."],
+	"grapple": ["Press G while aiming at rock or a structure: the hook bites and the winch pulls you straight to that spot, then holds you there. Press G again, or Space, to let go. Use it to reach ledges and climb out of pits without burning jetpack fuel.", "{grapple_range} of line, reeled in at {grapple_speed}. Geared winch and Long line research in Character Mobility add speed and reach."],
 	"hovercraft": ["A surface vehicle with its own cutter. Press V on a planet to board, and cross broken ground without the jetpack.", "Starts at {hover_speed} with a {hover_radius} cutter and {hover_height} ride height. Hovercraft research raises each of these."],
-	"first_line": ["Press 7 and click solid ground to place the automatic bore. Press B, choose the intake and aim at the rig. Snap the four belts end to end, then attach the stockpile.", "Bore → intake → four belts → stockpile. Dispatch is {belt} shared across the line. Ore travels at {travel}. The bore can supply up to {bore_ups} across sustained full-yield cuts."],
+	"first_line": ["Press 8 and click solid ground to place the automatic bore. Press B, choose the intake and aim at the rig. Snap the four belts end to end, then attach the stockpile.", "Bore → intake → four belts → stockpile. Dispatch is {belt} shared across the line. Ore travels at {travel}. The bore can supply up to {bore_ups} across sustained full-yield cuts."],
 	"inlet": ["Aim at a bore to snap the intake within 3.5 m of its hopper. You can also right-click the intake and choose Load backpack onto belt.", "The intake queues up to {intake_load} hand-mined units with space reserved in a stockpile, taking the highest-value accepted ore first. Both feeds share {belt}."],
 	"belt": ["Aim beside an open socket to snap the next conveyor. Press R to cycle straight, left and right segments. The copper arrows show the direction of travel.", "Ore travels at {travel}. The line passes {belt} across all of its feeders. A single bore can supply up to {bore_ups} on solid rock."],
 	"junction": ["Turns a line or joins lines on any of its four sides.", "bore → intake → belt → junction → belt runs the line around a corner to a stockpile behind the bore."],
@@ -268,6 +278,14 @@ static func metrics(eco) -> Dictionary:
 	out.pistol_damage = eco.stat("pistol_damage")
 	out.pistol_rate = eco.stat("pistol_rate")
 	out.pistol_range = eco.stat("pistol_range")
+	out.pistol_capacity = eco.stat("pistol_capacity")
+	out.pistol_reload = maxf(0.2, eco.stat("pistol_reload"))
+	out.pistol_chain = eco.stat("pistol_chain")
+	out.pistol_stun = eco.stat("pistol_stun")
+	out.pistol_bore = eco.stat("pistol_bore")
+	out.pistol_bounty = eco.stat("pistol_bounty") * 100.0
+	out.grapple_range = eco.stat("grapple_range")
+	out.grapple_speed = eco.stat("grapple_speed")
 	# Any other stat in the catalog still appears, under its own name, so a new
 	# bonus is never invisible in the inspector.
 	for key in raw_stats():
@@ -283,7 +301,8 @@ const COVERED := ["radius", "reach", "cooldown", "penetration", "tool_capacity",
 	"bore_efficiency", "bore_capacity", "bore_recharge", "bore_void_limit", "freight_rate", "freight_velocity",
 	"storage_capacity", "stack_bonus", "compression", "xp_bonus", "stock_discount", "contract_bonus",
 	"rare_recovery", "rare_sale", "suit_integrity", "suit_regen", "suit_regen_delay", "suit_armor",
-	"pistol_damage", "pistol_rate", "pistol_range"]
+	"pistol_damage", "pistol_rate", "pistol_range", "pistol_capacity", "pistol_reload", "pistol_chain",
+	"pistol_stun", "pistol_bore", "pistol_bounty", "grapple_range", "grapple_speed"]
 
 ## Every stat named by BASE_STATS or a bonus anywhere in the catalog, minus COVERED.
 static func raw_stats() -> Array:
@@ -459,8 +478,16 @@ const KEY_USE := [
 	["bore_void_limit", "Applies to every automatic bore, including ones already deployed."],
 	["storage", "Applies to every stockpile you have built."],
 	["cargo", "Applies the moment it is installed. More room means fewer trips to sell."],
-	["pistol_damage", "Applies to the arc pistol. Press Q on foot to fire at cave creatures."],
-	["pistol_rate", "Applies to the arc pistol. Hold Q on foot to keep firing."],
+	["pistol_damage", "Applies to the arc pistol. Press 2 to draw it and left click to fire at cave creatures."],
+	["pistol_rate", "Applies to the arc pistol. Hold the left button (or Q) to keep firing."],
+	["pistol_capacity", "Applies to the arc pistol's magazine. An empty magazine reloads by itself; R reloads early."],
+	["pistol_reload", "Applies to the arc pistol's magazine. An empty magazine reloads by itself; R reloads early."],
+	["pistol_chain", "Applies to every arc pistol hit: the arc jumps on to nearby creatures through open air."],
+	["pistol_stun", "Applies to every arc pistol hit. A stunned creature cannot move or bite."],
+	["pistol_bore", "Applies to arc pistol shots that strike rock. The ore from the pocket goes to cargo."],
+	["pistol_bounty", "Applies to every creature you repel."],
+	["grapple_range", "Applies to the grapple launcher. Press G to fire it."],
+	["grapple_speed", "Applies to the grapple launcher. Press G to fire it."],
 	["suit", "Applies to your suit on every world. Integrity repairs itself a few seconds after the last hit."],
 	["suit_regen", "Applies to your suit on every world. Integrity repairs itself a few seconds after the last hit."],
 	["suit_armor", "Applies to every hit from cave creatures."],
