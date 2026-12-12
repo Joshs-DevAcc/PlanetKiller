@@ -72,7 +72,10 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await tree.process_frame
 	check.call(eco.credits==initial-price and ui.tree_map.rows["edge"].action=="Installed" and ui.tree_map.centers.has("harmonics"),"explicit research purchase pays once and unfolds the next fork")
 	check.call(ui.chosen_skill=="edge" and is_equal_approx(ui.tree_map.scale_factor, view.scale) and ui.tree_map.translation.is_equal_approx(view.translation),"purchasing retains the selected skill and viewing position")
-	_button(ui,"Hovercraft").pressed.emit()
+	ui._choose_department("Vehicles")
+	for node in ui.find_children("*","Button",true,false):
+		if node.text.begins_with("Hovercraft"):
+			node.pressed.emit()
 	check.call(ui.tree_map.group=="Hovercraft" and ui.tree_map.centers.has("hover_skirt"),"the hovercraft has a directly selectable dedicated skill graph")
 	ui.tree_map.show_all(true)
 	check.call(ui.tree_map.centers.size()>=5,"preview reveals the later hovercraft skills before purchase")
