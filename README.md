@@ -1,5 +1,7 @@
 # Planet Killer
 
+[Windows candidate, release checks and Steam preparation](docs/STEAM_EARLY_ACCESS.md) · [Store copy for review](docs/STEAM_STORE_DRAFT.md)
+
 **Solar Frontier** begins aboard your orbital station, with Vesper in the observation window. Nine destructible worlds share the system. Each new expedition generates its own routes, planet sizes, terrain and mineral deposits. The station stays in orbit as you reclaim the planets beneath it.
 
 Choose **New conveyor trial** on the title screen to start beside a working bore on Vesper. Follow a load around the bend to the stockpile, then open the construction palette with **B** to extend the line. The trial gets its own expedition save. [See the line in motion](docs/fieldworks-industry/ore-in-transit.gif)
@@ -21,7 +23,7 @@ Choose **New conveyor trial** on the title screen to start beside a working bore
 
 ### Campaign and mining equipment
 
-The skill map has 11 disciplines. Build powered augers, tunneling drills and laser or plasma heads in the workshop. Equip a fabricated head to change the shape of the next cut. Cargo research increases pack space and adds compression and vehicle storage. Open **B → Industry** to build a line from an automatic bore through an intake, conveyor and collector to a central stockpile. Right-click equipment to operate it.
+The skill map has 15 disciplines in six departments. Build powered augers, tunneling drills and laser or plasma heads in the workshop. Equip a fabricated head to change the shape of the next cut. Cargo research increases pack space and adds compression and vehicle storage. Open **B → Industry** to build a line from an automatic bore through an intake, conveyor and collector to a central stockpile. Right-click equipment to operate it.
 
 Visit and sample all nine worlds, recover a solar prism and claim the atlas contract. Bore to within four metres of each core, evacuate and confirm breakup from the shuttle. The station survives the final breakup.
 

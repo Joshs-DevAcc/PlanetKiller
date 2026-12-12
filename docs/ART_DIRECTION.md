@@ -1,5 +1,11 @@
 # Planet Killer art direction
 
+## Windows playtest and store artwork
+
+The desktop icon uses the same copper orbit, split globe and dark background as the title. The small build number at the bottom left identifies playtest reports. Steam capsules frame Cinder just before the core breaks through its surface. The library hero leaves the title out so Steam can position the transparent logo separately.
+
+Use the [release capture instructions](STEAM_EARLY_ACCESS.md#recreate-the-media) to reproduce the artwork, gameplay screenshots and trailer. The title and breakup belong in the video. Keep the screenshots focused on play.
+
 ## Fieldworks release
 
 The title frames a live world on the right. The primary copper action and expedition details share a column on the left. The arrows browse the nine worlds. Boarding the station brings the deck and the next available destination into view.

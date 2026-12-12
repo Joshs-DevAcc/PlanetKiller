@@ -4,10 +4,27 @@ PLANET KILLER: GAME BRIEF FOR AI ASSISTANTS
 Paste this whole file into another AI assistant so it understands the game as it is today
 and can help plan and build the next parts. It describes the vision, what is already built
 (with the real numbers), how the code is organized, the rules the code follows, and the
-roadmap. Last updated December 11, 2026.
+roadmap. Last updated December 12, 2026.
 For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.md.
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
+
+WINDOWS EARLY ACCESS CANDIDATE
+------------------------------
+
+Version 0.1.0-rc.1 is a private playtest build. See docs/STEAM_EARLY_ACCESS.md
+for the test matrix, export process and remaining release work. Six accelerated
+campaigns completed the atlas and all nine breakups. tests/campaign_run.gd,
+tests/bore_stress.gd and tests/belt_stress.gd run separately from the smoke suite.
+The bot repositions instantly and does not measure human completion times.
+
+The two-record save format remains readable by earlier builds. The optional
+payload_sha256 preview field checks the encoded state before decoding. Intact
+worlds report live excavation after a reload. The economy saves xp_remainder
+per slot, and a shaft saves unfinished motor passes. Old saves supply defaults.
+Temporary shaft obstructions are retried. The machinery clock distributes shaft
+cuts and new pit plans across frames. Splitter exits use stable construction IDs
+to preserve turns across orbital movement and saves.
 
 FIELDWORKS RELEASE
 ------------------

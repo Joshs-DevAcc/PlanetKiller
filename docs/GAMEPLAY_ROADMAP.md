@@ -1,5 +1,11 @@
 # Planet Killer gameplay roadmap
 
+## Early Access candidate
+
+The [release test report](STEAM_EARLY_ACCESS.md) covers five campaign seeds and a second route using picks and powered drills alone. Recheck the atlas, restored progress and all nine breakups before shipping a change to world generation or progression. Keep the automated hour of mixed freight, the 24-rig fleet and the four conveyor-trial mining paths as separate load tests.
+
+Next, measure time to first sale, first conveyor delivery and first landing on Rime with new players. Repeat a late campaign on lower-end hardware with the factory visible. Test upgrades through an installed private Steam branch before a public launch.
+
 ## Fieldworks release playtest
 
 1. Cycle the title planets, then start **New expedition**. Check the station route to Vesper and the progress needed for Rime. Open **Star chart** and confirm a locked world shows its requirement.
