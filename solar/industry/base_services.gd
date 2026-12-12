@@ -106,7 +106,7 @@ func _physics_process(delta: float) -> void:
 	_pad_wait = maxf(0.0, _pad_wait - delta)
 	if pilot.mode == "foot" and not pilot.at_station():
 		_jump_pads(game, pilot)
-		var cutting: bool = game.slot == 0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var cutting: bool = game.slot == 0 and not game.armed and pilot._primary_held
 		var thrusting := Input.is_physical_key_pressed(KEY_SPACE)
 		for id in apply_supplies(eco, game.suit, pilot, cutting, thrusting):
 			game._notice({"repair_patch": "Suit repair patch applied · +%d integrity" % int(PATCH_REPAIR), "fuel_cell": "Jet fuel cell burned · tank full", "power_cell": "Tool power cell swapped in · cell full"}[id])

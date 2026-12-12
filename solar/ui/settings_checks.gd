@@ -59,12 +59,24 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(game.ui.screen == "play" and pilot.active, "settings checks start in field play")
 	_esc(game)
 	check.call(game.ui.screen == "pause" and not pilot.active and game.started, "Escape in play opens the pause overlay and frees the pilot")
+	var orbit_before: float = game.world.orbit_seconds
+	var clock_before: float = game.play_seconds
+	game.economy.tool_energy = 15.0
+	game._physics_process(1.0)
+	game._process(1.0)
+	check.call(game.world.orbit_seconds == orbit_before and game.play_seconds == clock_before
+			and game.economy.tool_energy == 15.0 and not game.extractors.is_physics_processing(),
+			"pause freezes orbital motion, tool recharge and automatic mining together")
 	var labels := PackedStringArray()
 	for button in game.ui.find_children("*", "Button", true, false):
 		labels.append(button.text)
 	check.call("Resume" in labels and "Settings" in labels and "Main menu" in labels, "the pause page offers resume, settings and the main menu")
 	_esc(game)
 	check.call(game.ui.screen == "play" and pilot.active, "Escape on the pause page resumes play")
+	game._physics_process(0.1)
+	game._process(0.1)
+	check.call(game.world.orbit_seconds > orbit_before and game.economy.tool_energy > 15.0
+			and game.extractors.is_physics_processing(), "resuming play restarts the orbital and production clocks")
 	_esc(game)
 	game._command("resume", "")
 	check.call(game.ui.screen == "play" and pilot.active, "the resume command returns to play")

@@ -155,9 +155,13 @@ func configure_view(sensitivity: float, invert: bool, fov: float) -> void:
 	invert_y = invert
 	base_fov = fov
 
+# An input that began with one tool must never activate the next one.
+func cancel_primary() -> void:
+	_primary_held = false
+
 func set_active(value: bool) -> void:
 	active = value
-	_primary_held = false
+	cancel_primary()
 	_look_pending = Vector2.ZERO
 	_jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 	if active:

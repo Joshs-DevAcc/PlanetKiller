@@ -126,9 +126,9 @@ static func run(check: Callable) -> void:
 	var populated := TreeMap.GROUPS.size() == 15 and TreeMap.GROUPS[0] == "Weapons"
 	for group in counts:
 		populated = populated and TreeMap.GROUPS.has(group)
-	for group in TreeMap.GROUPS.slice(1):
+	for group in TreeMap.GROUPS:
 		populated = populated and int(counts.get(group,0)) >= 4
-	check.call(populated and Catalog.RESEARCH.size() >= 140, "all fourteen research disciplines have multiple real specializations")
+	check.call(populated and Catalog.RESEARCH.size() >= 140, "all fifteen research disciplines have multiple real specializations")
 	var reachable := true
 	for id in Catalog.RESEARCH:
 		var entry: Dictionary = Catalog.RESEARCH[id]

@@ -62,6 +62,12 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await load("res://solar/pilot/pilot_checks.gd").run(tree, pilot, game.economy, check)
 	var prior_mass: int = system.bodies[0].remaining
 	game._primary()
+	var had_pick_contact: bool = game.pick_contact != null
+	game._select_key(KEY_2)
+	check.call(had_pick_contact and game.pick_contact == null and game._gun_drawn(), "changing equipment cancels a pending pick strike")
+	game._select_key(KEY_1)
+	game.strike_left = 0.0
+	game._primary()
 	check.call(system.bodies[0].remaining == prior_mass,"pick wind-up leaves the aimed surface intact until contact")
 	var rig = pilot._rig
 	await tree.create_timer(rig.tool_motion.contact_time("pick")+.015,false,true).timeout
@@ -93,6 +99,10 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game.strike_left = 0.0
 	game._primary()
 	check.call(system.progress(0) == cleared_before and is_instance_valid(game.fuse_marker),"a planted charge is visible before it excavates")
+	game._pause()
+	await tree.create_timer(.65).timeout
+	check.call(system.progress(0) == cleared_before and is_instance_valid(game.fuse_marker), "pause holds an active fuse until play resumes")
+	game._play()
 	await tree.create_timer(.65).timeout
 	check.call(system.progress(0) > cleared_before and int(game.economy.items.get("dynamite",0)) == charges_before - 1,"a flux charge removes real ground and spends one charge")
 	game.slot = 0

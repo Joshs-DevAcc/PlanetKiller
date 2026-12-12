@@ -103,6 +103,16 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	await tree.process_frame
 	check.call(ui.tree_map.group == "Hovercraft" and _button(ui, "Hovercraft") != null and _button(ui, "Flight") != null, "the Vehicles department opens its first discipline")
 
+	_button(ui, "Weapons").pressed.emit()
+	await tree.process_frame
+	check.call(ui.tree_map.group == "Weapons" and ui.tree_map.centers.has("extended_cell")
+			and _button(ui, "Sidearm") != null and _button(ui, "Destruction") != null,
+			"the combined skill tree keeps Sidearm and Destruction as separate disciplines")
+	_button(ui, "Destruction").pressed.emit()
+	await tree.process_frame
+	check.call(ui.tree_map.centers.has("charge") and not ui.tree_map.centers.has("extended_cell"),
+			"switching to Destruction shows excavation charges apart from the sidearm tree")
+
 	# Ready shelf.
 	eco.credits = 600
 	ui.desk("research")

@@ -36,7 +36,7 @@ var library := Library.new()
 var expedition_id := ""
 var play_seconds := 0.0
 ## Screens where the expedition clock does not run.
-const CLOCK_STOPPED := ["pause", "settings", "complete", "breakup"]
+const CLOCK_STOPPED := ["pause", "settings", "library", "complete", "breakup"]
 ## Underground music starts past DEEP_MUSIC_ENTER metres and ends above DEEP_MUSIC_LEAVE.
 const DEEP_MUSIC_ENTER := 3.5
 const DEEP_MUSIC_LEAVE := 2.0
@@ -87,6 +87,7 @@ var dragging := false
 var refresh_left := 0.0
 var autosave_left := 12.0
 var fuse_marker: MeshInstance3D
+var fuse_motion: Tween
 var pick_contact: SceneTreeTimer
 var strike_left := 0.0
 var latched := false
@@ -212,6 +213,7 @@ func _cancel_fuse() -> void:
 	if is_instance_valid(fuse_marker):
 		fuse_marker.queue_free()
 	fuse_marker = null
+	fuse_motion = null
 
 func _title() -> void:
 	pick_contact = null
@@ -262,6 +264,8 @@ func _play() -> void:
 	menu_origin = "play"
 	started = true
 	extractors.set_active(true)
+	if fuse_motion and fuse_motion.is_valid() and not fuse_motion.is_running():
+		fuse_motion.play()
 	ui.play()
 	pilot.camera.make_current()
 	pilot.set_active(true)
@@ -375,7 +379,12 @@ func _apply_settings() -> void:
 	if score != null: score.set_volume(float(settings["music"]))
 
 func _pause() -> void:
+	pick_contact = null
 	pilot.set_active(false)
+	fauna.set_active(false)
+	extractors.set_active(false)
+	if fuse_motion and fuse_motion.is_valid():
+		fuse_motion.pause()
 	ui.pause()
 
 func _close_menu() -> void:
@@ -597,8 +606,7 @@ func _command(action: String, argument: String) -> void:
 			_update_shift()
 			_save()
 
-## S on any menu page, or the header button: sell every ore in the backpack (and the
-## pod hold when it is in reach) through the market's own sell-all.
+## The station and desk share the market transaction, including an accessible cargo pod.
 func _sell_cargo() -> void:
 	if economy.cargo_used() == 0 or economy.cargo_value() <= 0:
 		_notice("Nothing to sell. Your backpack is empty." if economy.cargo_used() == 0 else "Nothing in your backpack is worth credits.")
@@ -623,6 +631,7 @@ func _input(event: InputEvent) -> void:
 	if ui.screen == "play" and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and pilot.mode == "foot" and slot >= 2 and slot != 6:
 		var next: int = industry.cycle_kit(SLOTS, slot, economy.items, -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 		if next != slot:
+			pilot.cancel_primary()
 			slot = next
 			turns = 0
 			_update_instruments()
@@ -700,10 +709,16 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
+func _clock_stopped() -> bool:
+	return ui.screen in CLOCK_STOPPED or (ui.screen == "help" and help_origin in CLOCK_STOPPED)
+
+
 func _physics_process(delta: float) -> void:
-	if ui == null or world.layout_version < 2 or ui.screen == "library":
-		return
-	if not started and ui.screen != "chart":
+	if ui == null: return
+	var running := started and not _clock_stopped()
+	if started and extractors.is_physics_processing() != running:
+		extractors.set_active(running)
+	if world.layout_version < 2 or (not running and ui.screen != "chart"):
 		return
 	var previous: Array[Vector3] = world.centers.duplicate()
 	world.advance_orbits(delta)
@@ -719,8 +734,10 @@ func _process(delta: float) -> void:
 		return
 	if ui.screen != "chart" or not overview or world.layout_version < 2:
 		chart_tracks.hide()
-	strike_left = maxf(0, strike_left - delta)
-	pistol_left = maxf(0.0, pistol_left - delta)
+	var running := started and not _clock_stopped()
+	if running:
+		strike_left = maxf(0, strike_left - delta)
+		pistol_left = maxf(0.0, pistol_left - delta)
 	var in_field: bool = started and ui.screen == "play" and pilot.active
 	if in_field:
 		magazine.tick(delta, economy)
@@ -736,10 +753,9 @@ func _process(delta: float) -> void:
 		_update_orbit()
 	elif ui.screen == "chart" or ui.screen == "complete":
 		_update_orbit()
-	if started and ui.screen != "library":
+	if running:
 		economy.recharge(delta)
-		if not ui.screen in CLOCK_STOPPED:
-			play_seconds += delta
+		play_seconds += delta
 		autosave_left -= delta
 		if autosave_left <= 0:
 			autosave_left = 12.0
@@ -748,7 +764,7 @@ func _process(delta: float) -> void:
 	if refresh_left <= 0:
 		refresh_left = 0.10
 		_update_music()
-		if started and ui.screen != "library":
+		if running:
 			_check_routes()
 			_update_shift()
 		if ui.screen == "play":
@@ -913,7 +929,7 @@ func _primary(at_contact := false) -> void:
 				await timer.timeout
 				if pick_contact == timer:
 					pick_contact = null
-					if slot == 0 and pilot.mode == "foot" and economy.tool_id() == tool_id:
+					if slot == 0 and not armed and pilot.mode == "foot" and economy.tool_id() == tool_id:
 						_primary(true)
 				return
 			pilot.strike_feedback()
@@ -944,9 +960,10 @@ func _primary(at_contact := false) -> void:
 				pulse.tween_property(paint,"emission_energy_multiplier",3.0,.08)
 				pulse.tween_property(paint,"emission_energy_multiplier",.2,.08)
 			fuse_marker = charge
+			fuse_motion = pulse
 			_sound("place")
 			latched = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-			await get_tree().create_timer(.56).timeout
+			await pulse.finished
 			if not is_instance_valid(charge) or charge != fuse_marker:
 				return
 			hit.position = world.center_of(id) + local_hit
@@ -1027,6 +1044,8 @@ func _station_terminal() -> bool:
 ## Key 1 holds the mining tool, 2 draws the arc pistol, 3 the flux charge,
 ## 4–7 the starter panels and 8 the automatic bore (SLOTS 1–6).
 func _select_key(key: Key) -> void:
+	pick_contact = null
+	pilot.cancel_primary()
 	armed = key == KEY_2
 	slot = 0 if key <= KEY_2 else key - KEY_2
 	turns = 0
@@ -1634,7 +1653,11 @@ func _load_state(data: Dictionary) -> void:
 		var old_slot := int(data.get("slot",0))
 		slot = clampi(old_slot - int(old_slot > SLOTS.find("belt")), 0, SLOTS.size()-1)
 	if pilot.mode == "hovercraft": slot = 0
+	_reset_equipment()
+
+func _reset_equipment() -> void:
 	armed = false
+	pistol_left = 0.0
 	magazine.rounds = -1
 	magazine.reload_left = 0.0
 
@@ -1689,7 +1712,7 @@ func _new_expedition() -> void:
 	finale_seen = false
 	finale_pending = false
 	slot = 0
-	armed = false
+	_reset_equipment()
 	survey_on = true
 	turns = 0
 	strike_left = 0
