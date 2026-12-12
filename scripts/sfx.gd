@@ -6,23 +6,57 @@ extends Node
 
 const RATE := 22050
 const VOICES := 10
+const MIX := "Expedition mix"
+const CATEGORIES := {
+	"Tools": "volume_tools", "Machinery": "volume_machinery", "Vehicles": "volume_vehicles",
+	"World": "volume_world", "Interface": "volume_interface"
+}
+const ROUTES := {
+	"drill": "Machinery", "auger": "Machinery", "engine": "Vehicles", "jet": "Vehicles",
+	"laser": "Machinery", "plasma": "Machinery", "resonance": "Machinery",
+	"hit": "Tools", "dig": "Tools", "swing": "Tools", "shoot": "Tools", "split": "Tools",
+	"reload": "Tools", "dry_fire": "Tools", "grapple": "Tools", "grapple_release": "Tools",
+	"breakup": "World",
+	"sell": "Interface", "buy": "Interface", "goal": "Interface", "craft": "Interface",
+	"deny": "Interface", "ping": "Interface"
+}
+const TRIM_DB := {
+	"drill": -16.0, "auger": -17.0, "laser": -14.0, "plasma": -15.0, "resonance": -14.0,
+	"engine": -9.0, "jet": -9.0, "dig": -5.0, "split": -4.0
+}
+var _one_shots := {}
+var _save_settings_in := -1.0
 
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _loops := {}
 var _next := 0
 var _rng := RandomNumberGenerator.new()
+var _fades := {}
 
 
 func _ready() -> void:
+	_setup_mixer()
 	_rng.seed = 7
 	_streams["step"] = _noise_burst(0.07, 900.0, 0.5)
 	_streams["swing"] = _sweep_noise(0.16, 500.0, 2500.0, 0.25)
 	_streams["hit"] = _mix(_noise_burst(0.09, 1800.0, 0.6), _tone(0.09, 180.0, 0.5, 30.0))
 	_streams["dig"] = _crumble(0.45)
 	_streams["drill"] = _drill(0.5)
+	_streams["auger"] = _streams["drill"]
+	_one_shots["drill"] = _drill(0.25, false)
+	_one_shots["auger"] = _mix(_tone(.16, 72.0, .30, 16.0), _noise_burst(.17, 600.0, .21))
+	_streams["laser"] = _tone(.18, 570.0, .32, 14.0, -180.0)
+	_streams["plasma"] = _mix(_tone(.23, 139.0, .32, 10.0), _noise_burst(.20, 710.0, .22))
+	_streams["resonance"] = _mix(_tone(.28, 174.0, .24, 9.0), _tone(.24, 261.0, .23, 9.0))
 	_streams["jet"] = _jet(0.6)
 	_streams["shoot"] = _zap(0.14)
+	# Arc pistol reload: a latch click, then the capacitor whining back up.
+	_streams["reload"] = _mix(_noise_burst(0.04, 2600.0, 0.35), _tone(0.34, 240.0, 0.26, 5.0, 900.0))
+	_streams["dry_fire"] = _tone(0.05, 1500.0, 0.3, 45.0)
+	# Grapple: the line whipping out, and the claw letting go.
+	_streams["grapple"] = _mix(_sweep_noise(0.28, 2400.0, 500.0, 0.32), _tone(0.1, 880.0, 0.3, 24.0, -500.0))
+	_streams["grapple_release"] = _mix(_noise_burst(0.05, 1800.0, 0.3), _tone(0.12, 520.0, 0.25, 20.0, 300.0))
 	_streams["monster_hurt"] = _tone(0.12, 320.0, 0.5, 12.0, -900.0)
 	_streams["monster_die"] = _mix(_tone(0.35, 260.0, 0.5, 6.0, -500.0), _noise_burst(0.3, 600.0, 0.4))
 	_streams["hurt"] = _mix(_tone(0.18, 140.0, 0.6, 10.0, -200.0), _noise_burst(0.12, 400.0, 0.5))
@@ -35,6 +69,10 @@ func _ready() -> void:
 	_streams["door"] = _sweep_noise(0.25, 300.0, 700.0, 0.35)
 	_streams["deny"] = _tone(0.15, 150.0, 0.4, 8.0)
 	_streams["engine"] = _engine(0.5)
+	for id in ["jet", "engine"]:
+		var clip: AudioStreamWAV = _streams[id].duplicate()
+		clip.loop_mode = AudioStreamWAV.LOOP_DISABLED
+		_one_shots[id] = clip
 	_streams["ping"] = _mix(_tone(0.9, 1760.0, 0.35, 4.0), _tone(0.9, 2637.0, 0.2, 5.0))
 	_streams["split"] = _mix(_mix(_noise_burst(0.5, 2600.0, 0.55), _tone(0.5, 95.0, 0.6, 7.0, -40.0)), _tone(0.25, 1250.0, 0.25, 16.0))
 	_streams["teleport"] = _tone(0.4, 300.0, 0.4, 4.0, 1600.0)
@@ -46,43 +84,145 @@ func _ready() -> void:
 	Game.player_hurt.connect(func(_a: float) -> void: play("hurt", -4.0))
 
 
-## Plays a one-shot sound. volume_db 0 is full volume. Pitch varies a little each time.
+func _setup_mixer() -> void:
+	var group := _bus(MIX)
+	if AudioServer.get_bus_effect_count(group) == 0:
+		var limiter := AudioEffectLimiter.new()
+		limiter.ceiling_db = -4.0
+		AudioServer.add_bus_effect(group, limiter)
+	for category: String in CATEGORIES:
+		var index := _bus(category)
+		AudioServer.set_bus_send(index, MIX)
+		_apply_level(index, volume_for(category))
+
+func _bus(label: String) -> int:
+	var i := AudioServer.get_bus_index(label)
+	if i < 0:
+		AudioServer.add_bus()
+		i = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, label)
+	return i
+
+func volume_for(category: String) -> float:
+	var key := "volume" if category == "Master" else str(CATEGORIES.get(category, ""))
+	return float(Game.settings.get(key, 1.0))
+
+func change_volume(category: String, v: float) -> void:
+	var index := AudioServer.get_bus_index(category)
+	if index < 0 or (category != "Master" and not CATEGORIES.has(category)):
+		return
+	var key := "volume" if category == "Master" else str(CATEGORIES[category])
+	Game.settings[key] = clampf(v, 0.0, 1.0)
+	_apply_level(index, Game.settings[key])
+	_save_settings_in = .35
+
+func _apply_level(index: int, v: float) -> void:
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(v, 0.0001)))
+	AudioServer.set_bus_mute(index, v <= 0.001)
+
+## One-shot and continuous versions have separate envelopes. A finite strike
+## cannot leave a looping stream running after the button is released.
 func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
-	if not _streams.has(sound):
+	if not _streams.has(sound) and not _build_lazy(sound):
+		return
+	var category: String = ROUTES.get(sound, "World")
+	var voices := 0
+	for voice in _players:
+		if voice.playing and voice.bus == category:
+			voices += 1
+	var budget := 1 if category == "Machinery" else 3
+	if voices >= budget:
 		return
 	var p := _players[_next]
 	_next = (_next + 1) % VOICES
-	p.stream = _streams[sound]
-	p.volume_db = volume_db
-	p.pitch_scale = pitch * _rng.randf_range(0.92, 1.08)
+	_cancel_fade(p)
+	p.bus = category
+	p.stream = _one_shots.get(sound, _streams[sound])
+	p.volume_db = volume_db + float(TRIM_DB.get(sound, -2.0))
+	p.pitch_scale = pitch * _rng.randf_range(.96, 1.04)
 	p.play()
 
+## Build a lazy sound ahead of time (at a quiet moment, never at boot), so its
+## first play does not stall a frame.
+func prewarm(sound: String) -> void:
+	if not _streams.has(sound):
+		_build_lazy(sound)
+
+## Fade out every one-shot voice playing this sound.
+func stop(sound: String, fade := 0.3) -> void:
+	if not _streams.has(sound):
+		return
+	var clip: AudioStream = _one_shots.get(sound, _streams[sound])
+	for voice in _players:
+		if not voice.playing or voice.stream != clip:
+			continue
+		_cancel_fade(voice)
+		var tween := voice.create_tween()
+		tween.tween_property(voice, "volume_db", -60.0, fade)
+		tween.tween_callback(voice.stop)
+		_fades[voice] = tween
+
+func _cancel_fade(voice: AudioStreamPlayer) -> void:
+	if _fades.has(voice):
+		var tween: Tween = _fades[voice]
+		if tween.is_valid():
+			tween.kill()
+		_fades.erase(voice)
+
+## Long, rarely heard sounds are synthesized on first use so boot stays quick.
+func _build_lazy(sound: String) -> bool:
+	match sound:
+		"breakup":
+			var noise := RandomNumberGenerator.new()
+			noise.seed = 11
+			_streams[sound] = _breakup(6.0, 3.0, noise)
+			return true
+	return false
 
 func play_loop(sound: String, volume_db := -6.0) -> void:
-	if _loops.has(sound) or not _streams.has(sound):
+	if not _streams.has(sound) and not _build_lazy(sound):
 		return
-	var p := AudioStreamPlayer.new()
-	p.stream = _streams[sound]
-	p.volume_db = volume_db
-	add_child(p)
-	p.play()
-	_loops[sound] = p
-
+	if not _loops.has(sound):
+		var p := AudioStreamPlayer.new()
+		p.bus = ROUTES.get(sound, "World")
+		p.stream = _streams[sound]
+		p.volume_db = -68.0
+		add_child(p)
+		p.play()
+		_loops[sound] = {"player": p, "running": true, "db": -68.0}
+	var loop: Dictionary = _loops[sound]
+	loop.running = true
+	loop.db = volume_db + float(TRIM_DB.get(sound, -2.0))
 
 func stop_loop(sound: String) -> void:
 	if _loops.has(sound):
-		_loops[sound].queue_free()
-		_loops.erase(sound)
+		_loops[sound].running = false
 
+func _exit_tree() -> void:
+	if _save_settings_in >= 0.0 and is_instance_valid(Game):
+		Game.save_settings()
+
+func _process(delta: float) -> void:
+	if _save_settings_in >= 0.0:
+		_save_settings_in -= delta
+		if _save_settings_in <= 0.0:
+			_save_settings_in = -1.0
+			Game.save_settings()
+	for id in _loops.keys():
+		var loop: Dictionary = _loops[id]
+		var p: AudioStreamPlayer = loop.player
+		var target := float(loop.db) if loop.running else -68.0
+		p.volume_db = move_toward(p.volume_db, target, delta * (190.0 if loop.running else 125.0))
+		if not loop.running and p.volume_db <= -67.9:
+			p.stop()
+			p.queue_free()
+			_loops.erase(id)
 
 func is_looping(sound: String) -> bool:
-	return _loops.has(sound)
+	return _loops.has(sound) and _loops[sound].running
 
-
-## Master volume, 0 to 1.
 func set_volume(v: float) -> void:
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001)))
-	AudioServer.set_bus_mute(0, v <= 0.001)
+	change_volume("Master", v)
 
 
 # --- Sound recipes -------------------------------------------------------------------
@@ -143,15 +283,16 @@ func _crumble(length: float) -> AudioStreamWAV:
 	return _wav(out)
 
 
-func _drill(length: float) -> AudioStreamWAV:
+func _drill(length: float, looping := true) -> AudioStreamWAV:
 	var n := int(length * RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	for i in n:
 		var t := float(i) / RATE
 		var buzz := sin(t * TAU * 110.0) + 0.5 * sin(t * TAU * 220.0) + 0.3 * signf(sin(t * TAU * 55.0))
-		out[i] = (buzz * 0.25 + _rng.randf_range(-1, 1) * 0.08)
-	return _wav(out, true)
+		var envelope := 1.0 if looping else minf(1.0, t / .022) * minf(1.0, (length - t) / .075)
+		out[i] = (buzz * 0.20 + _rng.randf_range(-1, 1) * 0.04) * envelope
+	return _wav(out, looping)
 
 
 func _jet(length: float) -> AudioStreamWAV:
@@ -188,6 +329,33 @@ func _zap(length: float) -> AudioStreamWAV:
 		var t := float(i) / n
 		phase += lerpf(1400.0, 200.0, t) / RATE
 		out[i] = (signf(sin(phase * TAU)) * 0.25 + _rng.randf_range(-1, 1) * 0.1) * (1.0 - t)
+	return _wav(out)
+
+
+## A world's core giving way: a deep rumble that swells for `crack` seconds,
+## a sharp split, then a long falling boom.
+func _breakup(length: float, crack: float, noise: RandomNumberGenerator) -> AudioStreamWAV:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var deep := 0.0
+	var bright := 0.0
+	var grain := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var rise := minf(t / crack, 1.0)
+		deep += (noise.randf_range(-1, 1) - deep) * 0.018
+		bright += (noise.randf_range(-1, 1) - bright) * 0.4
+		if t < crack and noise.randf() < 0.0006 + rise * 0.004:
+			grain = noise.randf_range(0.4, 1.0)
+		grain *= 0.994
+		var swell := rise * rise if t < crack else exp(-(t - crack) * 0.9)
+		var tremor := sin(t * TAU * (34.0 + rise * 26.0)) * 0.3
+		var sample := (deep * 5.0 + tremor) * swell * 0.6 + bright * grain * 0.3 * rise * float(t < crack)
+		var after := t - crack
+		if after >= 0.0:
+			sample += bright * exp(-after * 8.0) * 0.9 + sin(after * TAU * (58.0 - after * 9.0)) * exp(-after * 1.4) * 0.75
+		out[i] = sample * minf(1.0, (length - t) / 0.4)
 	return _wav(out)
 
 

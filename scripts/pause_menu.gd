@@ -3,13 +3,15 @@ extends CanvasLayer
 ## Esc menu: pauses the game, with settings (mouse speed, field of view, volume,
 ## fullscreen), save and quit. Settings are kept in user://settings.cfg.
 
-signal save_requested
+signal save_requested(quit_after: bool)
+signal switch_world_requested
 
 var _volume: HSlider
 var _sens: HSlider
 var _fov: HSlider
 var _full: CheckBox
 var _saved_label: Label
+var _world_button: Button
 
 
 func _ready() -> void:
@@ -21,6 +23,15 @@ func _ready() -> void:
 
 func is_open() -> bool:
 	return visible
+
+
+func set_world_button(caption: String) -> void:
+	_world_button.text = caption
+	_world_button.visible = not caption.is_empty()
+
+
+func show_status(message: String) -> void:
+	_saved_label.text = message
 
 
 func open() -> void:
@@ -97,18 +108,17 @@ func _build() -> void:
 		Game.apply_settings())
 	box.add_child(_full)
 	box.add_child(HSeparator.new())
+	_world_button = _big_button("", Color(0.22, 0.40, 0.36), func() -> void: switch_world_requested.emit())
+	_world_button.name = "SwitchWorld"
+	_world_button.visible = false
+	box.add_child(_world_button)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
-	var save := _big_button("Save game", Color(0.2, 0.4, 0.6), func() -> void:
-		save_requested.emit()
-		_saved_label.text = "Saved")
+	var save := _big_button("Save game", Color(0.2, 0.4, 0.6), func() -> void: save_requested.emit(false))
 	save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(save)
-	var quit := _big_button("Save and quit", Color(0.5, 0.2, 0.15), func() -> void:
-		save_requested.emit()
-		Game.save_settings()
-		get_tree().quit())
+	var quit := _big_button("Save and quit", Color(0.5, 0.2, 0.15), func() -> void: save_requested.emit(true))
 	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(quit)
 	_saved_label = _label("", 14)

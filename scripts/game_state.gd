@@ -39,7 +39,9 @@ var contract_offers := []
 var contracts_done := 0
 var _contract_rng := RandomNumberGenerator.new()
 ## Player settings (saved apart from the game in user://settings.cfg).
-var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false}
+var settings := {"volume": 0.8, "mouse_sensitivity": 1.0, "fov": 75.0, "fullscreen": false,
+	"compact_survey": true, "volume_tools": 0.75, "volume_machinery": 0.72,
+	"volume_vehicles": 0.75, "volume_world": 0.8, "volume_interface": 0.85}
 const SETTINGS_FILE := "user://settings.cfg"
 ## Where the Mine Beacon is (Vector3.INF when none is placed).
 var beacon_position := Vector3.INF
@@ -64,6 +66,8 @@ var kills := 0
 var reach := 5.5
 ## True while a menu (like the shop) has the mouse.
 var ui_open := false
+## Selects the depth milestones and contract catalogue for the loaded terrain.
+var legacy_quarry := false
 
 
 func _ready() -> void:
@@ -90,15 +94,22 @@ func save_settings() -> void:
 
 func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(settings["volume"], 0.0001)))
+	AudioServer.set_bus_mute(0, float(settings["volume"]) <= 0.001)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		cam.fov = settings["fov"]
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not solar_owns_window(get_tree().current_scene):
 		var full: bool = settings["fullscreen"]
 		var mode := DisplayServer.window_get_mode()
 		var is_full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 		if full != is_full:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## Solar Frontier keeps its own settings file; while its scene runs, the legacy
+## settings must not fight it over the window mode.
+static func solar_owns_window(scene: Node) -> bool:
+	return scene != null and scene.scene_file_path.begins_with("res://solar/")
 
 
 # --- Upgrades -------------------------------------------------------------------
@@ -472,7 +483,7 @@ func store_backpack() -> int:
 # --- Goals ----------------------------------------------------------------------------
 
 func current_goal() -> Dictionary:
-	return Goals.LIST[goal_index] if goal_index < Goals.LIST.size() else {}
+	return Goals.for_world(goal_index, legacy_quarry)
 
 
 func goal_progress(goal: Dictionary) -> int:
@@ -497,7 +508,7 @@ func _process(_delta: float) -> void:
 # --- Contracts ------------------------------------------------------------------------
 
 func refresh_offers() -> void:
-	contract_offers = Contracts.make_offers(stats["max_depth"], splitter_level > 0, _contract_rng)
+	contract_offers = Contracts.make_offers(stats["max_depth"], splitter_level > 0, _contract_rng, legacy_quarry)
 	contract_changed.emit()
 
 
@@ -672,6 +683,7 @@ func _int_keys_to_str(d: Dictionary) -> Dictionary:
 
 ## Back to a fresh start (used for "Start over").
 func reset() -> void:
+	legacy_quarry = false
 	from_save({})
 
 
@@ -690,6 +702,8 @@ func _setup_input() -> void:
 	_add_keys("rotate", [KEY_Q])
 	_add_keys("beacon", [KEY_T])
 	_add_keys("inventory", [KEY_I, KEY_TAB])
+	_add_keys("survey_map", [KEY_M])
+	_add_keys("survey_compact", [KEY_N])
 	_add_keys("vehicle", [KEY_F])
 	_add_keys("spike", [KEY_G])
 	_add_keys("split", [KEY_V])
