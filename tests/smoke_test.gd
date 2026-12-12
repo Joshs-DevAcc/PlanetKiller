@@ -651,27 +651,9 @@ func _run() -> void:
 	var shift_complete = await load("res://solar/guide/shift_checks.gd").run(self, _check)
 	_check(shift_complete == true, "the First Shift guide suite ran")
 	DirAccess.remove_absolute(solar_settings_path)
-	await _drain_test_audio()
+	await preload("res://tests/test_audio.gd").drain(root)
 	print("\n%s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)
-
-
-func _drain_test_audio() -> void:
-	# The audio mixer releases stopped one-shots asynchronously. Let it finish
-	# while the server is still alive, including when the suite exits on a failure.
-	var pending: Array[WeakRef] = []
-	for voice in root.find_children("*", "AudioStreamPlayer", true, false):
-		if voice.playing:
-			pending.append(weakref(voice.get_stream_playback()))
-		voice.stop()
-		voice.stream = null
-	var deadline := Time.get_ticks_msec() + 4000
-	while not pending.is_empty() and Time.get_ticks_msec() < deadline:
-		for i in range(pending.size()-1, -1, -1):
-			if not pending[i].get_ref():
-				pending.remove_at(i)
-		if not pending.is_empty():
-			await process_frame
 
 
 ## Exercise a real surface chunk after all gameplay checks, away from the base.

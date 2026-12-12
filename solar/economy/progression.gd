@@ -515,7 +515,7 @@ func serialize() -> Dictionary:
 	return {
 		"credits": credits, "xp": xp, "level": level, "cargo": cargo.duplicate(),
 		"vehicle_cargo": vehicle_cargo.duplicate(), "selected_tool": _selected_tool,
-		"tool_energy": tool_energy, "assay_remainder": _assay_remainder.duplicate(),
+		"tool_energy": tool_energy, "assay_remainder": _assay_remainder.duplicate(), "xp_remainder":_xp_remainder,
 		"specialist": {"powered_units": _powered_units, "freight_units": _freight_units,
 			"cut_profiles": _cut_profiles.duplicate(), "resonant_samples": _resonant_samples.duplicate(),
 			"phase_routes": _phase_routes.duplicate(), "round_trip": _round_trip},
@@ -565,6 +565,10 @@ func restore(data: Dictionary) -> void:
 	lifetime_credits = maxi(0, int(paid)) if (paid is int or paid is float) else credits
 	level = maxi(1, int(data.get("level", 1)))
 	xp = maxi(0, int(data.get("xp", 0)))
+	var fraction: Variant = data.get("xp_remainder", 0.0)
+	_xp_remainder = 0.0
+	if (fraction is float or fraction is int) and fraction >= 0.0 and fraction < 1.0:
+		_xp_remainder = float(fraction)
 	_gain_xp(0)
 	cargo = _counts(data.get("cargo", {}), Catalog.ORES.keys())
 	vehicle_cargo = _counts(data.get("vehicle_cargo", {}), Catalog.ORES.keys())

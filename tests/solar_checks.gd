@@ -140,6 +140,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._play()
 	var mid_flight: Dictionary = game.snapshot()
 	game._load_state(mid_flight)
+	check.call(game.excavated[0] == -1.0 and game._expedition_stats().terrain_removed > 0.0, "an in-flight reload preserves live excavation progress before breakup")
 	check.call(pilot.transfer_active() and pilot.mode == "shuttle" and pilot._travel_body == 1, "a save taken mid-transfer resumes the approach to Rime on load")
 	for i in 480:
 		await tree.physics_frame

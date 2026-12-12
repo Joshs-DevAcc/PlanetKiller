@@ -95,6 +95,15 @@ static func _expansion(check: Callable) -> void:
 		single.collect({"iron": 1}, 0)
 	batch.collect({"iron": 20}, 0)
 	check.call(single.xp == batch.xp and single.level == batch.level, "bonus experience does not depend on how ore is batched")
+	var resumed := Progression.new()
+	resumed.restore(single.serialize())
+	for ledger in [single,resumed]:
+		ledger.collect({"iron":3},0)
+	check.call(single.xp == resumed.xp, "a reload keeps fractional ore experience until the next full point")
+	resumed.collect({"iron":7},0)
+	resumed.restore({"research":{"field_notes":true}})
+	resumed.collect({"iron":1},0)
+	check.call(resumed.xp == 7, "switching to a legacy slot cannot carry fractional XP from another expedition")
 	var geo := Progression.new()
 	geo.credits = 100000
 	geo.level = 30

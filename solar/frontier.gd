@@ -1773,6 +1773,9 @@ func _load_state(data: Dictionary) -> void:
 	var dug: Variant = data.get("excavated",[])
 	if dug is Array:
 		for i in mini(excavated.size(),dug.size()):
+			# Only a breakup freezes this value. Intact planets must keep reading
+			# the live density, including saves where -1 was clamped to zero.
+			if not world.is_fractured(i): continue
 			var share: Variant = dug[i]
 			if share is float or share is int: excavated[i] = clampf(float(share),0.0,1.0)
 	if data.has("slot_kind"):
