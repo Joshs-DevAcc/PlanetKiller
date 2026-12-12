@@ -22,6 +22,7 @@ const PIT_SETBACK := 2.4
 const PIT_SAMPLES := 7
 const PIT_SCAN := 220
 const PIT_BLOCKED := "Pit blocked by a structure"
+const SHAFT_BLOCKED := "Bore path obstructed"
 const STROKE := 1.08
 const CORE_CLEARANCE := 4.0
 
@@ -116,7 +117,7 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
 		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1,"front":front, "route":clampi(route,0,PIT),
-		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred)}
+		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred), "passes":0}
 	site.anchor = pos - _world.center_of(body)
 	if site.route == PIT:
 		_add_cutter(site)
@@ -222,19 +223,33 @@ func _physics_process(delta: float) -> void:
 		_freight_timer = fmod(_freight_timer,1.0)
 		for site in _sites:
 			_check_footing(site)
-			# A blocked pit checks again each second for its obstruction to move.
-			if site.stop == PIT_BLOCKED: site.stop = ""
+			# A blocked tool retries the same spot, without spending power
+			# or losing the option to reclaim it while the obstruction remains.
+			if site.stop == PIT_BLOCKED:
+				site.stop = ""
+			elif site.stop == SHAFT_BLOCKED:
+				var up: Vector3 = site.rig.global_basis.y
+				if not _cut_blocked(site,_cut_position(site,up),1): site.stop = ""
 		if outposts:
 			outposts.validate_supports()
 	if outposts:
 		outposts.network.step(delta,outposts.pieces,_sites)
+	# A synchronized fleet can otherwise rebuild terrain for 96 shaft cuts
+	# in one frame. The fastest motor cycle is 1.6 s, so 60 cuts per second
+	# cover 24 quad-head rigs. Keep each rig's unfinished stroke across frames.
+	var shaft_cuts := maxi(1,ceili(delta*60.0))
+	var planned_pit := false
 	for site in _sites:
-
 		site.power = minf(8.0, float(site.power) + delta * _economy.stat("bore_recharge") * maxf(1.0,_economy.stat("bore_efficiency")))
 		if site.route != PIT and site.stop == "Open cavity reached" and site.skips < int(_economy.stat("bore_void_limit")):
 			site.stop = ""
 		_status(site)
 		if site.route == PIT:
+			# Restored plans are generated lazily. Rebuilding an entire fleet
+			# on the first active frame can stall it for half a second.
+			if not site.has("cells") and site.stop.is_empty() and not _hopper_blocked(site):
+				if planned_pit: continue
+				planned_pit = true
 			_advance_pit(site, delta)
 			_pose_cutter(site)
 			continue
@@ -243,13 +258,16 @@ func _physics_process(delta: float) -> void:
 		var interval: float = _economy.stat("bore_interval")
 		site.rotor.rotate_y(delta * 13.0 / interval)
 		site.rotor.position.y = 0.96 + 0.11*sin(float(site.timer)*TAU/interval)
-		site.timer -= delta
-		if site.timer <= 0.0 and site.power >= 1.0:
+		site.timer = maxf(0.0,site.timer-delta)
+		if site.passes == 0 and site.timer <= 0.0 and site.power >= 1.0 and shaft_cuts > 0:
 			site.timer = interval
-			for pass_index in maxi(1,int(_economy.stat("bore_output"))):
-				if site.power < 1.0 or not site.stop.is_empty() or _hopper_blocked(site): break
-				site.power -= 1.0
-				_stroke(site)
+			site.passes = mini(int(site.power),maxi(1,int(_economy.stat("bore_output"))))
+		while site.passes > 0 and shaft_cuts > 0:
+			shaft_cuts -= 1
+			site.passes -= 1
+			_stroke(site)
+			if site.power < 1.0 or not site.stop.is_empty() or _hopper_blocked(site):
+				site.passes = 0
 
 func _cut_position(site: Dictionary, outward: Vector3) -> Vector3:
 	var origin: Vector3 = site.pos
@@ -274,16 +292,11 @@ func _stroke(site: Dictionary) -> void:
 		site.stop = "Core boundary reached"
 		_status(site)
 		return
-	var probe := PhysicsShapeQueryParameters3D.new()
-	probe.shape = _nose
-	probe.transform = Transform3D(Basis.IDENTITY, point)
-	probe.collision_mask = 1
-	probe.exclude = [site.rig.get_rid()]
-	for hit in get_world_3d().direct_space_state.intersect_shape(probe, 12):
-		if hit.collider.get_meta("solar_body", -1) != body:
-			site.stop = "Bore path obstructed"
-			_status(site)
-			return
+	if _cut_blocked(site,point,1):
+		site.stop = SHAFT_BLOCKED
+		_status(site)
+		return
+	site.power -= 1.0
 	# The 1 m density lattice is centered on each planet. A 1.13 m cut at a
 	# lattice site removes at most seven solid samples; a 0.76 m cut at most one.
 	# Using the narrower cut near capacity keeps every paid unit inside the hopper.
@@ -338,6 +351,7 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 	var extent := ceili(maxf(width + 2.0, deepest*0.5 + 5.0))
 	var hub := middle.round()
 	var rows := []
+	var edge_cosine := cos(minf(PI*.5,width/reference))
 	for x in range(-extent, extent + 1):
 		for y in range(-extent, extent + 1):
 			for z in range(-extent, extent + 1):
@@ -346,7 +360,7 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 				if radius < core or radius > reference + 4.0: continue
 				var direction := cell / radius
 				var cosine := clampf(direction.dot(axis), -1.0, 1.0)
-				if cosine <= 0.0: continue
+				if cosine <= 0.0 or cosine < edge_cosine: continue
 				var rho := acos(cosine) * reference
 				if rho > width: continue
 				var depth := reference - radius
@@ -376,14 +390,14 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 	site.cells = cells
 	return cells
 
-func _cut_blocked(site: Dictionary, point: Vector3) -> bool:
+func _cut_blocked(site: Dictionary, point: Vector3, mask := 1 | 2) -> bool:
 	var probe := PhysicsShapeQueryParameters3D.new()
 	probe.shape = _nose
 	probe.transform = Transform3D(Basis.IDENTITY, point)
 	# Layer 2 is the pilot: the cutter never digs out from under the player.
-	probe.collision_mask = 1 | 2
+	probe.collision_mask = mask
 	probe.exclude = [site.rig.get_rid()]
-	for hit in get_world_3d().direct_space_state.intersect_shape(probe, 8):
+	for hit in get_world_3d().direct_space_state.intersect_shape(probe, 12):
 		if hit.collider.get_meta("solar_body", -1) != site.body: return true
 	return false
 
@@ -595,6 +609,7 @@ func serialize() -> Array:
 		data.append({"pos":site.pos, "body":site.body, "depth":site.depth, "hopper":site.hopper.duplicate(),
 			"timer":site.timer, "stop":site.stop, "skips":site.skips,"power":site.power,"route":site.route,
 			"step":site.step, "width":site.width, "deferred":site.deferred,"front":site.front})
+		if site.passes > 0: data[-1]["passes"] = site.passes
 		if site.route == PIT:
 			data[-1].merge({"sweep_version":1,"head":site.cutter.global_position,"contacts":site.contacts,"spin":site.spin})
 	return data
@@ -622,8 +637,11 @@ func restore(data: Array) -> void:
 			clampf(float(entry.get("timer",1)), 0, _economy.stat("bore_interval")),
 			str(entry.get("stop","")), clampi(int(entry.get("skips",0)),0,int(_economy.stat("bore_void_limit"))),clampf(float(entry.get("power",8)),0,8), int(entry.get("route",0)),
 			int(entry.get("step",0)), float(entry.get("width",pit_width())), int(entry.get("deferred",-1)), entry.get("front",Vector3.ZERO))
-		if int(entry.get("route",0)) == PIT:
-			var site := _sites.back() as Dictionary
+		var site := _sites.back() as Dictionary
+		if site.route != PIT:
+			var remaining := mini(int(site.power),int(_economy.stat("bore_output"))-1)
+			site.passes = clampi(int(entry.get("passes",0)),0,maxi(0,remaining))
+		else:
 			if entry.get("sweep_version",0) != 1:
 				# The old cursor used a different cell order. Rescan the saved
 				# density field: previously mined rock is skipped for free.
