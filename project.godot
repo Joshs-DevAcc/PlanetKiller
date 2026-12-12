@@ -6,6 +6,8 @@ config_version=5
 [application]
 
 config/name="Planet Killer"
+config/version="0.1.0-rc.1"
+config/icon="res://art/planet-killer.svg"
 config/description="Fly, excavate and reclaim the Vesper system."
 run/main_scene="res://solar/frontier.tscn"
 config/features=PackedStringArray("4.4", "Forward Plus")

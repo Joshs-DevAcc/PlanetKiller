@@ -439,6 +439,8 @@ func title(has_save: bool, expedition_name := "") -> void:
 		b.custom_minimum_size.x = 48
 	_cmd(route,"Star chart","chart","",false,true)
 	show_globe(globe_index)
+	var build := _readout(self,"BUILD  " + str(ProjectSettings.get_setting("application/config/version")),13,MUTED)
+	_anchor(build,Vector4(0,1,0,1),Vector4(62,-34,370,-15))
 	_toasts()
 
 
