@@ -11,7 +11,7 @@ const FIXTURES := ["lamp_post","floodlight","beacon","locker","medbay","jump_pad
 const SERVICES := ["locker","medbay","crusher"]
 const STRUCTURES := ["floor","wall","window","door","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","foundation","glass_wall","archway","shutter","railing","skylight","ramp"]
 const RECIPES := {
-	"first_line":{"name":"First conveyor line","desc":"Build one complete line. Place the bore with 7, then use B to connect an intake, up to four belts and a stockpile.","group":"Industry","cost":{"stone":16,"iron":10,"copper":6},"outputs":{"extractor":1,"inlet":1,"belt":4,"depot":1},"tech":"freight_network"},
+	"first_line":{"name":"First conveyor line","desc":"Build one complete line. Place the bore with 8, then use B to connect an intake, up to four belts and a stockpile.","group":"Industry","cost":{"stone":16,"iron":10,"copper":6},"outputs":{"extractor":1,"inlet":1,"belt":4,"depot":1},"tech":"freight_network"},
 	"grate":{"name":"Grated flooring","desc":"Open steel footing for industrial decks","group":"Construction","cost":{"stone":2,"iron":1},"count":2},
 	"stairs":{"name":"Switchback stairs","desc":"Climb one story. Aim at the upper tread to snap a landing.","group":"Construction","cost":{"stone":3,"iron":2},"count":1,"tech":"construction_frames"},
 	"platform":{"name":"Service platform","desc":"Raised work deck with edge markings","group":"Construction","cost":{"iron":2,"copper":1},"count":2,"tech":"construction_frames"},

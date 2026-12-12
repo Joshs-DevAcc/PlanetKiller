@@ -15,6 +15,8 @@ const INTAKE_CAPACITY := 16
 var nodes := {}
 var edges := {}
 var bins := {}
+var _moving_ports: Array[int] = []
+var _depots: Array[StaticBody3D] = []
 var reachable := {}
 var dirty := true
 var turn := 0
@@ -52,9 +54,8 @@ func _near(point: Vector3) -> Array:
 # fitting crosses. Rebuilding the graph here would interrupt ore in transit.
 func follow_worlds(previous: Array[Vector3], centers: Array[Vector3], sources: Array) -> void:
 	if not dirty:
-		for id in nodes:
+		for id in _moving_ports:
 			var part: StaticBody3D = nodes[id]
-			if int(part.get_meta("home_body")) <= 0: continue
 			var old: Vector3i = part.get_meta("freight_cell")
 			var cell := _cell(part.global_position)
 			if old == cell: continue
@@ -98,6 +99,8 @@ func rebuild(pieces: Array) -> void:
 	edges.clear()
 	bins.clear()
 	reachable.clear()
+	_moving_ports.clear()
+	_depots.clear()
 	var reverse := {}
 	for part: StaticBody3D in pieces:
 		if part.get_meta("kit") not in Plans.LINKS: continue
@@ -115,9 +118,23 @@ func rebuild(pieces: Array) -> void:
 			if next == id or not Ports.connects(part,nodes[next]): continue
 			edges[id].append(next)
 			reverse[next].append(id)
+		# Saved splitter cursors index the exits. Spatial bins shift during
+		# an orbit, so always order exits by persistent construction ID.
+		edges[id].sort()
+	# The graph is rigid until the next rebuild. Only intake sockets need
+	# proximity lookups while planets move, not every individual belt.
+	bins.clear()
 	var queue := []
 	for id in nodes:
-		if nodes[id].get_meta("kit") == "depot":
+		var part: StaticBody3D = nodes[id]
+		var kind: String = part.get_meta("kit")
+		if kind == "inlet" or (kind == "belt" and part.get_meta("coupled",false)):
+			var cell: Vector3i = part.get_meta("freight_cell")
+			if not bins.has(cell): bins[cell] = []
+			bins[cell].append(id)
+			if int(part.get_meta("home_body")) > 0: _moving_ports.append(id)
+		if kind == "depot":
+			_depots.append(part)
 			reachable[id] = true
 			queue.append(id)
 	var cursor := 0
@@ -197,6 +214,10 @@ func _prepare_leg(lot: Dictionary) -> void:
 	lot.end = target
 	lot.end_up = up
 	lot.center = at
+	lot.straight = part.get_meta("kit") == "belt" and part.get_meta("bend",0) == 0
+	if lot.straight:
+		lot.length = maxf(.05,lot.start.distance_to(target))
+		return
 	var mid := _point(lot,part,.5)
 	lot.length = maxf(.05,lot.start.distance_to(mid) + mid.distance_to(target))
 
@@ -292,6 +313,17 @@ func _receives_bore(part: StaticBody3D, site: Dictionary) -> bool:
 func _admit(sources: Array) -> void:
 	var used := {}
 	if turn % 2 == 0: _feed_manual(used)
+	# Avoid traversing every route for every ore type during backpressure.
+	# Existing manual loads have already reserved space and must still roll.
+	if not sources.is_empty():
+		for depot in _depots:
+			if free_space(depot) > 0:
+				_feed_bores(sources,used)
+				break
+	if turn % 2 == 1: _feed_manual(used)
+	turn += 1
+
+func _feed_bores(sources: Array, used: Dictionary) -> void:
 	# A loader can take every other slot on this line. The bore waiting longest
 	# gets the next open slot, independently of unrelated machines' tick parity.
 	if _source_order.size() > sources.size():
@@ -318,8 +350,6 @@ func _admit(sources: Array) -> void:
 				site.hopper[ore] -= 1
 				if site.hopper[ore] == 0: site.hopper.erase(ore)
 				break
-	if turn % 2 == 1: _feed_manual(used)
-	turn += 1
 
 func _reserve_release(lot: Dictionary) -> void:
 	var path: PackedInt32Array = lot.path
@@ -405,17 +435,19 @@ func _reconcile(sources: Array) -> void:
 func _advance(lot: Dictionary, meters: float) -> bool:
 	var path: PackedInt32Array = lot.path
 	while true:
-		var part: StaticBody3D = nodes[path[lot.index]]
 		var left := (1.0-float(lot.t))*float(lot.length)
 		if meters < left:
 			lot.t += meters/float(lot.length)
-			lot.pos = _point(lot,part,lot.t)
+			# On straight belts the rail and endpoint corrections are both
+			# linear. Interpolating the actual anchors gives the same pose.
+			lot.pos = lot.start.lerp(lot.end,lot.t) if lot.straight else _point(lot,nodes[path[lot.index]],lot.t)
 			lot.up = Vector3(lot.start_up).lerp(lot.end_up,lot.t).normalized()
 			return false
 		meters -= left
 		lot.index += 1
 		if lot.index == path.size():
 			_reserve_release(lot)
+			var part: StaticBody3D = nodes[path[-1]]
 			var stock: Dictionary = part.get_meta("deposited" if lot.assayed else "freight")
 			stock[lot.ore] = int(stock.get(lot.ore,0))+int(lot.amount)
 			if economy and not lot.assayed: economy.record_export(lot.amount)
