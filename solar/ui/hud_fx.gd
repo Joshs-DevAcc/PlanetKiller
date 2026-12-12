@@ -10,6 +10,9 @@ const INK := Ink.INK
 
 ## "none" (nothing in reach), "rock", "ore", "build", "use" (a terminal or hopper),
 ## "vehicle" or "creature" (a cave creature in arc pistol range).
+var pin_camera: Camera3D
+var pin_target := Vector3.INF
+var pin_name := ""
 var aim := "none"
 var aim_label := ""
 var fuel := 1.0
@@ -67,10 +70,42 @@ func _aim_color() -> Color:
 		"creature": return PREY
 	return Color(TEXT, .45)
 
+func _draw_destination() -> void:
+	var c := size*.5
+	var at := pin_camera.to_local(pin_target)
+	var direction := Vector2(at.x,-at.y)
+	if direction.is_zero_approx(): direction = Vector2.DOWN
+	direction = direction.normalized()
+	var distance := pin_camera.global_position.distance_to(pin_target)
+	var marker := c
+	var limit := size*.5-Vector2(128,145)
+	var outside := at.z >= -.01
+	if not outside:
+		marker = pin_camera.unproject_position(pin_target)
+		var offset := marker-c
+		outside = absf(offset.x)>limit.x or absf(offset.y)>limit.y
+	if outside:
+		var edge := minf(limit.x/maxf(.001,absf(direction.x)),limit.y/maxf(.001,absf(direction.y)))
+		marker = c+direction*edge
+		var tip := marker+direction*12.0
+		var wing := direction.orthogonal()*5.0
+		draw_colored_polygon(PackedVector2Array([tip+direction*8.0,tip-wing,tip+wing]),MINT)
+	var near_sight := marker.distance_to(c) < 49.0
+	if not near_sight:
+		var corners := PackedVector2Array()
+		for i in 5: corners.append(marker+Vector2.UP.rotated(i*PI*.5)*8)
+		draw_polyline(corners,INK,4,true)
+		draw_polyline(corners,MINT,2,true)
+	var label_at := c-Vector2(0,53) if near_sight else marker+Vector2(0,-16)
+	_text("%s  ·  %.1f m" % [pin_name,distance],label_at,14,MINT)
+
+
 func _draw() -> void:
 	var c := size*0.5
 	if _hurt > .01:
 		_vignette(_hurt)
+	if pin_target.is_finite() and is_instance_valid(pin_camera):
+		_draw_destination()
 	var color := _aim_color()
 	# Four ticks open up when something is in reach and spring out on each hit.
 	var gap := lerpf(3.0, 7.0, _aim_blend) + _pulse*7.0

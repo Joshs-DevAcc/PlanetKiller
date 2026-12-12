@@ -28,6 +28,7 @@ var ground := FastNoiseLite.new()
 var veins := FastNoiseLite.new()
 var initial_solid := 0
 var remaining := 0
+var terrain_revision := 0
 var changed := false
 var encoded_density := ""
 var chunks := {}
@@ -230,6 +231,7 @@ func _generate() -> void:
 					if density[n] >= ISO:
 						initial_solid += 1
 				n += 1
+	terrain_revision += 1
 	remaining = initial_solid
 
 
@@ -322,6 +324,7 @@ func mine_stroke(points: PackedVector3Array, brush: float, report: Dictionary) -
 	for chunk: Vector3i in dirty:
 		_mesh_chunk(chunk)
 	if not dirty.is_empty():
+		terrain_revision += 1
 		_refresh_formations()
 		excavated.emit(points,brush)
 	return rewards
@@ -388,6 +391,7 @@ func restore(encoded: String) -> void:
 	if loaded.size() != density.size():
 		return
 	density = loaded
+	terrain_revision += 1
 	encoded_density = encoded
 	changed = true
 	remaining = 0
