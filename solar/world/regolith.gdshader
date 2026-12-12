@@ -115,6 +115,10 @@ void fragment() {
 	vec3 rock = mix(dark_bed,base,.23+.70*terraces);
 	float visible_bedding = (.17+.44*(1.0-crest))*(.30+.7*terraces);
 	rock = mix(rock,light_bed,bank*visible_bedding + surface_cap*.12);
+	// Weathering follows the bedding on existing surfaces and freshly cut walls.
+	float flake = smoothstep(.61,.74,grain + .2*(fault-.5));
+	float patina = smoothstep(.11,.34,abs(fault-.54));
+	rock = mix(rock,light_bed,flake*patina*detail*.22);
 	// Narrow sediment partings lie along the bedding, most visible on cut faces.
 	float layer_line = abs(fract(geology*.81 + .10*fault)-.52);
 	float parting = (1.0-smoothstep(.016,.08+fwidth(geology),layer_line)) * detail;
@@ -126,14 +130,20 @@ void fragment() {
 	float deposit = fault*.65 + field(p*1.21 + mass*2.7)*.35;
 	float seam_line = abs(deposit-.52);
 	float seam = (1.0-smoothstep(.017,.055+fwidth(seam_line),seam_line))*smoothstep(.29,.61,grain);
-	float inclusion = smoothstep(.30,.85,mineral)*(.047+.52*seam)*mix(1.0,.70,surface_cap)*(1.0-.74*orbital_view);
+	float vein = 1.0-smoothstep(.01,.029+fwidth(seam_line),seam_line);
+	float cut_detail = detail*(1.0-orbital_view);
+	float inclusion = smoothstep(.30,.85,mineral)*(.08+.46*seam+.27*vein*cut_detail)
+		*mix(1.0,.84,surface_cap)*(1.0-.78*orbital_view);
 	vec3 assay = ore_color/max(.001,mineral);
 	rock = mix(rock,assay*(.65+.42*grain),inclusion);
 	float fleck = smoothstep(.52,.72,grain)*inclusion;
 	ALBEDO = rock;
 	ROUGHNESS = clamp(.90-.12*grain-.47*inclusion,.27,.94);
 	METALLIC = .018+ore_type.x*inclusion*.59;
-	EMISSION = assay*fleck*ore_type.y*.19;
+	// Small reflective faces pick up highlights as the pilot moves past a seam.
+	vec3 facet = normalize(NORMAL+.22*vec3(fault-.5,grain-.5,mass-.5));
+	float glint = pow(max(0.0,dot(facet,VIEW)),20.0)*flake*cut_detail;
+	EMISSION = assay*(fleck*ore_type.y*.29 + inclusion*glint*.54);
 	if ((biome > 1.5 && biome < 2.5) || (biome > 6.5 && biome < 7.5)) {
 		float fissure = (1.0-smoothstep(.018,.08+fwidth(province),abs(province+.27)))*(1.0-surface_cap)*detail;
 		EMISSION += vec3(.47,.075,.019)*fissure;

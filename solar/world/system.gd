@@ -29,6 +29,9 @@ var layout_version := 0
 var debris: Array[Node3D] = []
 var decorations: Array[Node3D] = []
 var expedition_seed := 0
+var cloud_field: NoiseTexture2D
+# Dry worlds carry sparse streaks of dust. Ice, forests and reefs have a thicker veil.
+const CLOUD_COVER := [0.54, 0.68, 0.25, 0.8, 0.48, 0.15, 0.87, 0.28, 0.77]
 
 
 func _ready() -> void:
@@ -288,6 +291,7 @@ func restore(data: Dictionary) -> void:
 			bodies[i].restore(encoded)
 		elif bodies[i].changed:
 			bodies[i].reset_volume()
+		_refresh_air(i)
 
 
 var environment: Environment
@@ -343,9 +347,10 @@ func _environment() -> void:
 	# A slightly firmer sun with softer shadow edges rakes across the bedding.
 	sun.light_energy = 1.62
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.5
-	sun.shadow_bias = .035
-	sun.shadow_normal_bias = .65
+	# The grazing sun used to stamp its soft-shadow sample grid on slopes.
+	sun.shadow_blur = 1.1
+	sun.shadow_bias = .12
+	sun.shadow_normal_bias = 1.5
 	sun.directional_shadow_split_1 = .065
 	sun.directional_shadow_split_2 = .19
 	sun.directional_shadow_split_3 = .46
@@ -371,21 +376,38 @@ func _decorate(i: int) -> void:
 	# uses the complete surface-net mesh on headless builds.
 	if DisplayServer.get_name() == "headless":
 		return
+	# Share one tileable noise field. The shader projects it in body space so
+	# clouds follow a moving world and the poles have no texture seam.
+	if cloud_field == null:
+		var weather := FastNoiseLite.new()
+		weather.frequency = 0.014
+		weather.fractal_octaves = 5
+		weather.fractal_gain = 0.55
+		cloud_field = NoiseTexture2D.new()
+		cloud_field.noise = weather
+		cloud_field.seamless = true
 	var shell_mesh := SphereMesh.new()
-	shell_mesh.radius = radius_of(i) + 1.15
+	shell_mesh.radius = radius_of(i) + 7.5
 	shell_mesh.height = shell_mesh.radius * 2.0
 	shell_mesh.radial_segments = 64
 	shell_mesh.rings = 32
 	var atmosphere := MeshInstance3D.new()
+	atmosphere.name = "Atmosphere"
 	atmosphere.mesh = shell_mesh
 	atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
 	mat.shader = HALO
 	mat.set_shader_parameter("tint", Color("#a1dcec") if i == 8 and layout_version >= 2 else TINTS[i])
 	mat.set_shader_parameter("body_radius", radius_of(i))
+	mat.set_shader_parameter("shell_radius", shell_mesh.radius)
+	mat.set_shader_parameter("cloud_field", cloud_field)
+	mat.set_shader_parameter("cloud_cover", CLOUD_COVER[i])
+	mat.set_shader_parameter("drift_phase", fposmod(expedition_seed * .371 + i * 1.61, TAU))
+	mat.set_shader_parameter("polar_lights", i == 1 or i == 8)
 	mat.set_shader_parameter("sun_direction",SUN_DIR.normalized())
 	atmosphere.material_override = mat
 	group.add_child(atmosphere)
+	bodies[i].excavated.connect(_refresh_air.bind(i).unbind(2))
 	if i == 2:
 		var belt := MeshInstance3D.new()
 		belt.mesh = _ring_mesh(radius_of(i))
@@ -393,6 +415,8 @@ func _decorate(i: int) -> void:
 		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var dust := ShaderMaterial.new()
 		dust.shader = RINGS
+		dust.set_shader_parameter("sun_direction",SUN_DIR.normalized())
+		dust.set_shader_parameter("body_radius",radius_of(i))
 		belt.material_override = dust
 		group.add_child(belt)
 	_outcrops(i)
@@ -404,6 +428,17 @@ func _decorate(i: int) -> void:
 	elif layout_version >= 2 and i == 8:
 		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,true,true)
 	bodies[i]._refresh_formations()
+
+
+# As the gravity well weakens, dust and cloud cover gradually disperse.
+# Discard the last wisps before breakup to keep exposed cores visible.
+func _refresh_air(i: int) -> void:
+	var atmosphere := decorations[i].get_node_or_null("Atmosphere") as MeshInstance3D
+	if atmosphere == null:
+		return
+	var density := 1.0 - smoothstep(.12,.96,progress(i))
+	atmosphere.visible = density > .01
+	atmosphere.material_override.set_shader_parameter("air_density",density)
 
 
 func _ring_mesh(r: float) -> ArrayMesh:
