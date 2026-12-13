@@ -1,9 +1,9 @@
 class_name WorldConfig
 extends RefCounted
 ## How the planet is laid out: its size, its layers and where ores appear.
-## Everything here is in meters. "Depth" means meters below SURFACE_Y.
+## Lengths are in meters. New worlds measure depth towards the planet center.
 
-## Fixed seed so everyone gets the same planet. Set to 0 for a random one each run.
+## Original quarry seed, also useful for reproducible test worlds.
 const SEED := 1337
 
 ## Size of one voxel in meters. Smaller = smoother terrain, but slower to build and dig.
@@ -11,10 +11,17 @@ const SEED := 1337
 const VOXEL_SIZE := 0.5
 
 ## World size in meters (x, y, z).
-const WORLD_SIZE := Vector3(80, 96, 80)
+const WORLD_SIZE := Vector3(64, 64, 64)
+const LEGACY_WORLD_SIZE := Vector3(80, 96, 80)
+const PLANET_RADIUS := 22.0
+const CORE_RADIUS := 1.55
+const PLANET_BASALT_DEPTH := 6.5
+const PLANET_MAGMA_DEPTH := 14.0
+const PLANET_DIRT_DEPTH := 1.45
 
 ## Average ground height and how much the hills vary around it.
-const SURFACE_Y := 80.0
+const LEGACY_SURFACE_Y := 80.0
+const SURFACE_Y := WORLD_SIZE.y * 0.5 + PLANET_RADIUS
 const HILL_HEIGHT := 6.0
 const HILL_FREQUENCY := 0.02
 ## Small bumps on top of the hills.
@@ -33,7 +40,8 @@ const CORE_DEPTH := 1.5
 
 ## Ores. They replace stone and basalt inside noise "veins".
 ## Weight controls how often an ore wins inside a vein at a given depth.
-const ORES := [
+const ORES := preload("res://scripts/data/minerals.gd").BANDS
+const LEGACY_ORES := [
 	{"id": Blocks.COAL,     "min_depth": 2,  "max_depth": 30, "weight": 6.0},
 	{"id": Blocks.IRON,      "min_depth": 8,  "max_depth": 50, "weight": 4.0},
 	{"id": Blocks.GOLD,      "min_depth": 18, "max_depth": 60, "weight": 2.0},

@@ -44,9 +44,11 @@ func _run() -> void:
 	_save(out_dir + "/shot_craters.png")
 
 	# 3: a big pit dug down to the ore layers
-	var pit := base + Vector3(18, 0, -14)
-	for depth in range(0, 40, 2):
-		world.dig(pit + Vector3(0, -depth, 0), 5.0)
+	var pit := base + Vector3(12, 0, -8)
+	pit.y = world.surface_height(pit.x, pit.z)
+	var outward: Vector3 = world.up_at(pit)
+	for depth in range(0, 16, 2):
+		world.dig(pit - outward * depth, 3.5)
 	await _settle(world)
 	player.global_position = pit + Vector3(-7, 1.5, 0)
 	player.rotation.y = deg_to_rad(-90)
@@ -57,11 +59,15 @@ func _run() -> void:
 	# 4: down in the pit with a drill
 	g.tool_level = Upgrades.TOOLS.size() - 1
 	g.upgraded.emit("tool")
-	player.global_position = pit + Vector3(0, -40, 0)
+	player.global_position = pit - outward * 13.0
 	player.rotation.y = deg_to_rad(30)
 	player.camera.rotation.x = -0.1
 	await _frames(30)
 	_save(out_dir + "/shot_deep.png")
+	main.survey_map.open()
+	await _frames(3)
+	_save(out_dir + "/shot_survey.png")
+	main.survey_map.close()
 
 	# 5: in a cave, with monsters
 	main.spawner.enabled = false
@@ -229,13 +235,15 @@ func _run() -> void:
 	quit()
 
 
-## Finds a spot about 25-40m down with open cave space ahead (+x).
+## Finds a spot inside the shell with open cave space ahead (+x).
 func _find_cave(world) -> Vector3:
 	var vs: float = world.voxel_size
 	for gz in range(20, world.size.z - 20, 3):
 		for gx in range(20, world.size.x - 40, 3):
-			for depth in range(25, 40, 2):
-				var p := Vector3(gx * vs, WorldConfig.SURFACE_Y - depth, gz * vs)
+			for gy in range(8, world.size.y - 8, 2):
+				var p := Vector3(gx * vs, gy * vs, gz * vs)
+				if world.depth_at(p) < 5.0:
+					continue
 				var ok := true
 				for k in 8:
 					if not world.is_air(p + Vector3(k * 1.0, 0, 0)) or not world.is_air(p + Vector3(k * 1.0, 1.5, 0)):

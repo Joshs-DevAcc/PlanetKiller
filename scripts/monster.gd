@@ -50,7 +50,7 @@ func _physics_process(delta: float) -> void:
 	_flash = maxf(_flash - delta * 5.0, 0.0)
 	_body_mat.emission_energy_multiplier = _base_glow() + _flash * 3.0
 
-	var target := player.global_position + Vector3(0, 0.3, 0)
+	var target := player.global_position + player.global_basis.y * 0.3
 	var to_player := target - global_position
 	var dist := to_player.length()
 	var size: float = kind["size"]
@@ -71,7 +71,9 @@ func _physics_process(delta: float) -> void:
 	_knockback = _knockback.lerp(Vector3.ZERO, minf(delta * 6.0, 1.0))
 
 	if dist > 0.1:
-		look_at(target, Vector3.UP)
+		var up := world.up_at(global_position)
+		if absf(up.dot(to_player.normalized())) < 0.999:
+			look_at(target, up)
 	# Breathing / bobbing.
 	_visual.scale = _visual.scale.lerp(Vector3.ONE * (1.0 + sin(_time * 4.0) * 0.05), minf(delta * 8.0, 1.0))
 	_visual.position.y = sin(_time * 2.5) * 0.08
@@ -116,7 +118,7 @@ func _die() -> void:
 	p.spread = 180.0
 	p.initial_velocity_min = 2.0
 	p.initial_velocity_max = 5.0
-	p.gravity = Vector3(0, -9, 0)
+	p.gravity = -world.up_at(global_position) * 9.0
 	get_parent().add_child(p)
 	p.global_position = global_position
 	p.emitting = true

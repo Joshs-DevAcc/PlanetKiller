@@ -17,10 +17,15 @@ const int CORE = 12;
 const int BASE_FLOOR = 13;
 const int MAGMA = 14;
 const int STARSTONE = 17;
+const int QUARTZ = 22;
+const int AMETHYST = 23;
+const int HELIODOR = 24;
 
 // A neutral, photographic value map. Sample the source channel values as data
 // so the same fissures modulate chalk, basalt and magma under either renderer.
 uniform sampler2D cleaved_stone : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool radial_surface = false;
+uniform vec3 planet_center = vec3(0.0);
 const float STONE_TILE_METERS = 4.2;
 varying vec3 planet_pos;
 varying vec3 planet_normal;
@@ -28,6 +33,7 @@ varying vec3 host_color;
 varying vec4 cover; // grass, leaves, bark, bedrock
 varying vec4 deposit;
 varying vec3 ore_family; // coal, metal, starstone, each weighted by coverage
+varying vec3 crystal_habit; // quartz needles, amethyst clusters, heliodor tablets
 
 float hash3(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -68,15 +74,23 @@ vec3 rock_projection(vec3 p) {
 	return vec3(p.x, -p.y + 0.095 * p.x - 0.075 * p.z, p.z) / STONE_TILE_METERS;
 }
 
+// Cross-section of a six-sided prism with a point at each end.
+float prism_distance(vec3 q, float width, float tip_height) {
+	float hex = max(abs(q.z), abs(q.x) * 0.866 + abs(q.z) * 0.5);
+	return max(hex * width + max(abs(q.y) - tip_height, 0.0) * 1.45, abs(q.y));
+}
+
 void vertex() {
 	planet_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	planet_normal = MODEL_NORMAL_MATRIX * NORMAL;
+	vec3 outward = planet_pos - planet_center;
+	float upward = radial_surface ? dot(normalize(planet_normal), outward / max(length(outward), 0.001)) : NORMAL.y;
 	int host_id = int(UV.x + 0.5);
 	int ore_id = int(UV.y + 0.5);
 	cover = vec4(0.0);
 	host_color = COLOR.rgb;
 	if (host_id == GRASS) {
-		cover.x = smoothstep(0.42, 0.76, NORMAL.y);
+		cover.x = smoothstep(0.42, 0.76, upward);
 		host_color = mix(vec3(0.43, 0.375, 0.265), vec3(0.45, 0.51, 0.32), cover.x);
 	} else if (host_id == LEAVES) {
 		cover.y = 1.0;
@@ -87,7 +101,7 @@ void vertex() {
 	} else if (host_id == DIRT) {
 		// A single dense soil sample can outweigh several grassy corners. Read
 		// their blended tint so shallow topsoil melts into the surrounding turf.
-		cover.x = smoothstep(-0.145, 0.09, COLOR.g - COLOR.r) * smoothstep(0.42, 0.76, NORMAL.y);
+		cover.x = smoothstep(-0.145, 0.09, COLOR.g - COLOR.r) * smoothstep(0.42, 0.76, upward);
 		host_color = mix(vec3(0.45, 0.375, 0.28), vec3(0.45, 0.51, 0.32), cover.x);
 	} else if (host_id == STONE) {
 		cover.w = 1.0;
@@ -105,12 +119,19 @@ void vertex() {
 	host_color = mix(host_color, COLOR.rgb, 0.15);
 	deposit = CUSTOM0;
 	ore_family = vec3(0.0);
+	crystal_habit = vec3(0.0);
 	if (ore_id == COAL) {
 		ore_family.x = deposit.a;
 	} else if (ore_id == IRON || ore_id == GOLD) {
 		ore_family.y = deposit.a;
 	} else if (ore_id == STARSTONE) {
 		ore_family.z = deposit.a;
+	} else if (ore_id == QUARTZ) {
+		crystal_habit.x = deposit.a;
+	} else if (ore_id == AMETHYST) {
+		crystal_habit.y = deposit.a;
+	} else if (ore_id == HELIODOR) {
+		crystal_habit.z = deposit.a;
 	}
 }
 
@@ -131,11 +152,12 @@ void fragment() {
 
 	// Gently folded beds cut continuously across cave walls, ceilings and new digs.
 	if (cover.w > 0.005) {
-		float tilt = dot(p, vec3(0.075, 0.57, -0.115));
+		float bed_height = radial_surface ? length(p - planet_center) : p.y;
+		float tilt = 0.57 * bed_height + 0.075 * p.x - 0.115 * p.z;
 		float fold_noise = stone_noise(p * vec3(0.14, 0.29, 0.14) + vec3(6.4, 0.0, 3.2));
 		float matrix_noise = stone_noise(p * vec3(0.85, 1.35, 0.85) + vec3(3.1, 9.7, 0.6));
 		float fold = tilt + fold_noise * 1.95 + (broad - 0.5) * 0.72
-			+ (flake - 0.5) * 0.18 + 0.17 * sin(1.23 * p.y + fold_noise);
+			+ (flake - 0.5) * 0.18 + 0.17 * sin(1.23 * bed_height + fold_noise);
 		float aa = clamp(pixel_m * 0.8, 0.009, 0.12);
 		float layer_strength = smoothstep(0.30, 0.69, matrix_noise + (flake - 0.5) * 0.43);
 		float parting = seam(fold, 0.018 + flake * 0.034, aa) * layer_strength;
@@ -213,16 +235,30 @@ void fragment() {
 			float rotation = (seed - 0.5) * 1.3;
 			q.xz = mat2(vec2(cos(rotation), sin(rotation)), vec2(-sin(rotation), cos(rotation))) * q.xz;
 			float planes = abs(q.x) * 1.35 + abs(q.y) * 0.85 + abs(q.z) * 1.35;
+			vec3 habits = clamp(crystal_habit / amount, vec3(0.0), vec3(1.0));
+			if (dot(habits, vec3(1.0)) > 0.005) {
+				float needle = prism_distance(q, 2.9, 0.20);
+				// Twin shorter purple points share a base but lean apart.
+				vec3 twin_a = vec3(q.x - 0.11 - q.y * 0.24, q.y + 0.06, q.z);
+				vec3 twin_b = vec3(q.x + 0.10 + q.y * 0.18, q.y - 0.05, q.z + 0.02);
+				float cluster = min(prism_distance(twin_a, 3.6, 0.06), prism_distance(twin_b * 1.14, 3.8, 0.07));
+				float tablet = max(abs(q.y) * 2.5 + abs(q.x) * 0.22, 1.55 * max(abs(q.z), 0.866 * abs(q.x) + 0.5 * abs(q.z)));
+				planes = planes * max(0.0, 1.0 - dot(habits, vec3(1.0))) + dot(habits, vec3(needle, cluster, tablet));
+			}
 			float size = 0.27 + 0.12 * seed + 0.17 * amount;
 			float rim = (1.0 - smoothstep(size, size + 0.085, planes)) * exposure * gem_family;
 			float crystal = (1.0 - smoothstep(size - aa, size + aa, planes)) * exposure * gem_family;
 			float facet = (q.x > 0.0 ? 0.18 : 0.0) + (q.y > 0.0 ? 0.13 : 0.0) + (q.z < 0.0 ? 0.12 : 0.0);
 			vec3 mineral = mix(ore_color * (0.59 + flake * 0.22), vec3(0.93, 0.96, 0.96), facet);
+			float cloudy_base = 1.0 - smoothstep(-0.30, 0.13, q.y);
+			mineral = mix(mineral, vec3(0.89, 0.80, 0.91), habits.y * cloudy_base * 0.57);
+			float growth_ring = seam(planes * 7.2 + 0.12 * seed, 0.08, aa * 2.0);
+			mineral = mix(mineral, vec3(1.0, 0.81, 0.41), habits.z * growth_ring * 0.68);
 			albedo *= 1.0 - 0.19 * rim;
 			albedo = mix(albedo, mineral, crystal);
 			rough = mix(rough, 0.24, crystal);
 			relief += crystal * (0.018 + 0.06 * max(size - planes, 0.0));
-			glow = crystal * (0.025 + families.z * 0.24);
+			glow = crystal * (0.025 + families.z * 0.24 + habits.z * growth_ring * 0.18);
 		}
 	}
 

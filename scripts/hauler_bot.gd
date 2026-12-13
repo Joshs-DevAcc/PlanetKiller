@@ -48,7 +48,7 @@ func sync_from_game() -> void:
 		return
 	trail.clear()
 	if player:
-		global_position = player.global_position + Vector3(1.0, 1.2, 1.0)
+		global_position = player.global_position + player.global_basis * Vector3(1.0, 1.2, 1.0)
 	# A load left over from a save gets delivered first.
 	state = State.TO_BASE if not Game.hauler_cargo.is_empty() else State.FOLLOW
 
@@ -105,7 +105,7 @@ func _process(delta: float) -> void:
 	var speed: float = Upgrades.HAULERS[Game.hauler_level]["speed"]
 	match state:
 		State.FOLLOW:
-			var want := player.global_position + Vector3(0, 1.3, 0) + player.global_basis.z * FOLLOW_DISTANCE + player.global_basis.x * 0.9
+			var want := player.global_position + player.global_basis * Vector3(0.9, 1.3, FOLLOW_DISTANCE)
 			var gap := global_position.distance_to(want)
 			if gap > 25.0:
 				global_position = want # you teleported: catch up
@@ -149,7 +149,7 @@ func _step_along(dir: int, distance: float) -> bool:
 			else:
 				_index = next
 			continue
-		var to := p + Vector3(0, 1.2, 0) - global_position
+		var to := p + world.up_at(p) * 1.2 - global_position
 		if to.length() <= distance:
 			global_position += to
 			distance -= to.length()
@@ -201,7 +201,8 @@ func _record_trail() -> void:
 func _animate(delta: float) -> void:
 	for r in _rotors:
 		r.rotate_y(delta * 40.0)
-	position.y += sin(_time * 3.0) * 0.003
+	global_basis = PlanetFrame.align(global_basis, world.up_at(global_position))
+	position += global_basis.y * sin(_time * 3.0) * 0.003
 	var fill := clampf(cargo_amount() / maxf(float(Upgrades.HAULERS[Game.hauler_level]["capacity"]), 1.0), 0.0, 1.0)
 	_bin_fill.scale = Vector3(1.0, maxf(fill, 0.02), 1.0)
 	_bin_fill.position.y = -0.18 + 0.12 * fill

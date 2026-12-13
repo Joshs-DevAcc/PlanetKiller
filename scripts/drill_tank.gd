@@ -71,10 +71,11 @@ func sync_from_game() -> void:
 		return
 	if Game.tank_position == Vector3.INF:
 		global_position = garage
-		rotation.y = 0.0
+		global_basis = Basis.IDENTITY
 	else:
 		global_position = Game.tank_position
-		rotation.y = Game.tank_yaw
+		up_direction = world.up_at(global_position)
+		global_basis = PlanetFrame.align(Basis.IDENTITY, up_direction) * Basis(Vector3.UP, Game.tank_yaw)
 	_refresh_look()
 
 
@@ -90,7 +91,7 @@ func _on_upgraded() -> void:
 
 func is_player_near() -> bool:
 	return visible and player != null and not Game.driving \
-		and player.global_position.distance_to(global_position + Vector3(0, 0.8, 0)) < ENTER_DISTANCE
+		and player.global_position.distance_to(global_position + global_basis.y * 0.8) < ENTER_DISTANCE
 
 
 func enter() -> void:
@@ -115,16 +116,17 @@ func exit() -> void:
 	# Step out behind the tank: in a tunnel that's the open side.
 	var back := global_basis.z
 	player.set_driving(false)
-	player.global_position = global_position + back * (LENGTH * 0.5 + 0.9) + Vector3(0, 0.6, 0)
+	player.global_position = global_position + back * (LENGTH * 0.5 + 0.9) + global_basis.y * 0.6
 	player.velocity = Vector3.ZERO
-	player.rotation.y = rotation.y
+	player.global_basis = global_basis
 	player.camera.current = true
 	_save_spot()
 
 
 func recall() -> void:
 	global_position = garage
-	rotation.y = 0.0
+	global_basis = Basis.IDENTITY
+	up_direction = world.up_at(global_position)
 	velocity = Vector3.ZERO
 	Sfx.play("teleport", -6.0)
 	Game.show_toast("Tank back at the base")
@@ -133,7 +135,7 @@ func recall() -> void:
 
 func _save_spot() -> void:
 	Game.tank_position = global_position
-	Game.tank_yaw = rotation.y
+	Game.tank_yaw = PlanetFrame.heading(global_basis, world.up_at(global_position))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -170,18 +172,20 @@ func _physics_process(delta: float) -> void:
 	if Game.driving and not Game.ui_open:
 		throttle = Input.get_axis("move_back", "move_forward")
 		steer = Input.get_axis("move_right", "move_left")
-	rotation.y += steer * TURN_SPEED * delta * (1.0 if throttle >= 0.0 else -1.0) * (1.0 if absf(throttle) > 0.0 else 0.7)
+	up_direction = world.up_at(global_position)
+	global_basis = PlanetFrame.align(global_basis, up_direction)
+	rotate_object_local(Vector3.UP, steer * TURN_SPEED * delta * (1.0 if throttle >= 0.0 else -1.0) * (1.0 if absf(throttle) > 0.0 else 0.7))
 	var forward := -global_basis.z
 	var top_speed: float = stats["speed"]
 	if drilling:
 		top_speed = minf(top_speed, DRILL_SPEED + float(stats["power"]) * 0.15)
 	var target := forward * throttle * top_speed
-	velocity.x = move_toward(velocity.x, target.x, 20.0 * delta)
-	velocity.z = move_toward(velocity.z, target.z, 20.0 * delta)
+	var rise := velocity.dot(up_direction)
 	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
+		rise -= GRAVITY * delta
+	velocity = velocity.slide(up_direction).move_toward(target, 20.0 * delta) + up_direction * rise
 	move_and_slide()
-	if global_position.y < -10.0:
+	if world.legacy_quarry and global_position.y < -10.0:
 		recall()
 
 	drilling = Game.driving and not Game.ui_open and (auto_drill or (Input.is_action_pressed("mine") \
@@ -197,9 +201,10 @@ func _physics_process(delta: float) -> void:
 			Sfx.stop_loop("drill")
 
 	if Game.driving:
-		player.global_position = global_position + Vector3(0, 1.0, 0)
+		player.global_position = global_position + up_direction
+		player.global_basis = global_basis
 		_save_spot()
-		var depth := int(WorldConfig.SURFACE_Y - global_position.y)
+		var depth := floori(world.depth_at(global_position))
 		if depth > Game.stats["max_depth"]:
 			Game.stats["max_depth"] = depth
 
@@ -210,10 +215,9 @@ func _process(delta: float) -> void:
 	_hint.visible = is_player_near()
 	if Game.driving:
 		# Chase camera behind and above, looking along the drill.
-		var yaw := rotation.y + _cam_yaw
-		var look_dir := Vector3(0, 0, -1).rotated(Vector3.RIGHT, drill_pitch * 0.6 - 0.12).rotated(Vector3.UP, yaw)
-		var pivot := global_position + Vector3(0, 2.1, 0)
-		var want := pivot - look_dir * 6.0 + Vector3(0, 0.6, 0)
+		var look_dir := global_basis * Vector3.FORWARD.rotated(Vector3.RIGHT, drill_pitch * 0.6 - 0.12).rotated(Vector3.UP, _cam_yaw)
+		var pivot := global_position + global_basis.y * 2.1
+		var want := pivot - look_dir * 6.0 + global_basis.y * 0.6
 		# Pull the camera in if rock is in the way.
 		var q := PhysicsRayQueryParameters3D.create(pivot, want)
 		q.exclude = [get_rid()]
@@ -221,7 +225,7 @@ func _process(delta: float) -> void:
 		if not hit.is_empty():
 			want = pivot.lerp(hit["position"], 0.85)
 		_camera.global_position = _camera.global_position.lerp(want, minf(delta * 10.0, 1.0))
-		_camera.look_at(pivot + look_dir * 8.0)
+		_camera.look_at(pivot + look_dir * 8.0, global_basis.y)
 
 
 ## Where the next bore is centered. Placed so the tunnel floor stays level with the
@@ -230,7 +234,7 @@ func drill_center() -> Vector3:
 	var r: float = Game.tank()["bore"]
 	var rise := r - sqrt(maxf(r * r - (WIDTH * 0.5) * (WIDTH * 0.5), 0.0))
 	var dir := (-global_basis.z).rotated(global_basis.x, drill_pitch)
-	return global_position + Vector3(0, r - rise + 0.05, 0) + dir * (LENGTH * 0.5 + r * 0.55)
+	return global_position + global_basis.y * (r - rise + 0.05) + dir * (LENGTH * 0.5 + r * 0.55)
 
 
 ## One tick of drilling. Public so tests can drive it.
