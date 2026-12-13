@@ -129,7 +129,6 @@ func _ready() -> void:
 		_since_hurt = 0.0
 		_shake = maxf(_shake, 0.15))
 	Game.player_died.connect(_on_died)
-	Game.health = Game.max_health()
 
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(55)
@@ -139,6 +138,8 @@ func _ready() -> void:
 
 func respawn() -> void:
 	global_position = spawn_position
+	up_direction = world.up_at(global_position)
+	global_basis = PlanetFrame.align(global_basis, up_direction)
 	velocity = Vector3.ZERO
 
 
@@ -147,7 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens: float = MOUSE_SENSITIVITY * Game.settings["mouse_sensitivity"]
-		rotate_y(-event.relative.x * sens)
+		rotate_object_local(Vector3.UP, -event.relative.x * sens)
 		_pitch = clampf(_pitch - event.relative.y * sens, -1.5, 1.5)
 		camera.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -178,14 +179,17 @@ func _check_ladder() -> bool:
 		_ladder_query.collide_with_areas = true
 		_ladder_query.collide_with_bodies = false
 		_ladder_query.collision_mask = BaseBuilder.LADDER_LAYER
-	_ladder_query.transform = global_transform.translated(Vector3(0, 0.9, 0))
+	_ladder_query.transform = global_transform.translated(up_direction * 0.9)
 	return not get_world_3d().direct_space_state.intersect_shape(_ladder_query, 1).is_empty()
 
 
 func _physics_process(delta: float) -> void:
 	if driving:
 		return
+	up_direction = world.up_at(global_position)
+	global_basis = PlanetFrame.align(global_basis, up_direction)
 	on_ladder = _check_ladder()
+	var rise := velocity.dot(up_direction)
 	if on_ladder:
 		# Climb with W (or Space), go down with S, hang on otherwise.
 		var climb := 0.0
@@ -194,38 +198,36 @@ func _physics_process(delta: float) -> void:
 				climb = 1.0
 			elif Input.is_action_pressed("move_back"):
 				climb = -1.0
-		velocity.y = climb * 3.5
+		rise = climb * 3.5
 	elif not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	_update_jetpack(delta)
+		rise -= GRAVITY * delta
+	rise = _update_jetpack(delta, rise)
 	var input := Vector2.ZERO
 	var speed := WALK_SPEED
 	if not Game.ui_open:
 		if Input.is_action_just_pressed("jump") and is_on_floor() and not on_ladder:
-			velocity.y = JUMP_VELOCITY
+			rise = JUMP_VELOCITY
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		if Input.is_action_pressed("sprint"):
 			speed = SPRINT_SPEED
 		if on_ladder:
 			speed *= 0.25 # hold on: W climbs instead of walking off the ladder
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	if dir != Vector3.ZERO:
-		velocity.x = dir.x * speed
-		velocity.z = dir.z * speed
-	else:
-		velocity.x = move_toward(velocity.x, 0, speed * 10.0 * delta)
-		velocity.z = move_toward(velocity.z, 0, speed * 10.0 * delta)
+	var tangent := dir * speed
+	if dir == Vector3.ZERO:
+		tangent = velocity.slide(up_direction).move_toward(Vector3.ZERO, speed * 10.0 * delta)
+	velocity = tangent + up_direction * rise
 	var was_on_floor := is_on_floor()
-	var falling := -velocity.y
+	var falling := -rise
 	move_and_slide()
 	# Fall damage for hard landings.
 	if not was_on_floor and is_on_floor() and falling > FALL_DAMAGE_SPEED:
 		Game.damage_player((falling - FALL_DAMAGE_SPEED) * 6.0)
 		Game.show_toast("Ouch! Hard landing")
 
-	if global_position.y < -10.0:
+	if world.legacy_quarry and global_position.y < -10.0:
 		respawn()
-	var depth := int(WorldConfig.SURFACE_Y - (global_position.y - 0.85))
+	var depth := floori(world.depth_at(global_position - up_direction * 0.85))
 	if depth > Game.stats["max_depth"]:
 		Game.stats["max_depth"] = depth
 	_cave_check -= delta
@@ -234,7 +236,7 @@ func _physics_process(delta: float) -> void:
 		if in_natural_cave():
 			Game.contract_event("cave", 0, depth)
 	# Footsteps.
-	if is_on_floor() and Vector2(velocity.x, velocity.z).length() > 1.0:
+	if is_on_floor() and velocity.slide(up_direction).length() > 1.0:
 		_step_time -= delta * (1.5 if Input.is_action_pressed("sprint") else 1.0)
 		if _step_time <= 0.0:
 			_step_time = 0.38
@@ -242,7 +244,7 @@ func _physics_process(delta: float) -> void:
 
 
 ## Jetpack: jump, then press and hold Space in the air. Fuel refills when you let go.
-func _update_jetpack(delta: float) -> void:
+func _update_jetpack(delta: float, rise: float) -> float:
 	var jp := Game.jetpack()
 	var max_fuel: float = jp["fuel"]
 	var was_jetting := jetting
@@ -256,7 +258,7 @@ func _update_jetpack(delta: float) -> void:
 		if _jet_armed and Input.is_action_pressed("jump") and Game.jet_fuel > 0.0:
 			jetting = true
 	if jetting:
-		velocity.y = minf(velocity.y + jp["thrust"] * delta, 7.0)
+		rise = minf(rise + jp["thrust"] * delta, 7.0)
 		Game.jet_fuel = maxf(Game.jet_fuel - delta, 0.0)
 		if Game.jet_fuel <= 0.0:
 			Game.show_toast("Jetpack empty. It recharges when you let go")
@@ -267,6 +269,7 @@ func _update_jetpack(delta: float) -> void:
 		Sfx.play_loop("jet")
 	elif was_jetting and not jetting:
 		Sfx.stop_loop("jet")
+	return rise
 
 
 func _build_jet_flame() -> void:
@@ -359,7 +362,8 @@ func use_spike() -> ListeningSpike:
 ## True when you're standing in open space underground that you didn't dig yourself.
 func in_natural_cave() -> bool:
 	var p := global_position
-	return p.y < world.surface_height(p.x, p.z) - 4.0 and world.is_air(p) and not world.is_dug(p)
+	var depth := world.surface_height(p.x, p.z) - p.y if world.legacy_quarry else world.depth_at(p)
+	return depth > 4.0 and world.is_air(p) and not world.is_dug(p)
 
 
 ## Strikes the seam splitter into the ore you're aiming at: peels out a run of the
@@ -525,13 +529,13 @@ func _spawn_falling_tree(tree: Dictionary) -> void:
 	var pivot := Node3D.new()
 	pivot.top_level = true
 	get_parent().add_child(pivot)
-	var ground := Vector3(tree["base"].x, tree["ground"], tree["base"].z)
+	var ground: Vector3 = tree.get("foot", Vector3(tree["base"].x, tree["ground"], tree["base"].z))
+	var up: Vector3 = tree.get("up", Vector3.UP)
 	pivot.global_position = ground
-	var away := ground - global_position
-	away.y = 0.0
-	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
-	pivot.look_at(ground + away, Vector3.UP)
-	var height: float = tree["top"].y - tree["ground"]
+	var away := (ground - global_position).slide(up)
+	away = away.normalized() if away.length() > 0.01 else -PlanetFrame.align(Basis.IDENTITY, up).z
+	pivot.look_at(ground + away, up)
+	var height: float = ground.distance_to(tree["top"])
 	var trunk := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.22
@@ -558,7 +562,7 @@ func _spawn_falling_tree(tree: Dictionary) -> void:
 		s.rotation.z = 0.12 * sin(s.position.x * 2.5)
 		pivot.add_child(s)
 	var tween := pivot.create_tween()
-	tween.tween_property(pivot, "rotation:x", pivot.rotation.x - PI / 2, 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(pivot, "quaternion", pivot.quaternion * Quaternion(Vector3.RIGHT, -PI / 2), 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tween.tween_callback(func() -> void:
 		_shake = maxf(_shake, 0.2)
 		Sfx.play("dig", 2.0, 0.5))
@@ -636,7 +640,7 @@ func _animate(delta: float, wants_to_mine: bool) -> void:
 			Sfx.stop_loop("drill")
 
 	# Walking bob.
-	var flat_speed := Vector2(velocity.x, velocity.z).length()
+	var flat_speed := velocity.slide(up_direction).length()
 	if is_on_floor() and flat_speed > 0.5:
 		_bob_time += delta * flat_speed * 1.7
 	var bob := clampf(flat_speed / SPRINT_SPEED, 0.0, 1.0)
@@ -742,6 +746,7 @@ func _spawn_debris(at: Vector3, normal: Vector3, tint: Color, breakthrough: bool
 	var chips := _chip_emitters[_next_chip]
 	_next_chip = (_next_chip + 1) % _chip_emitters.size()
 	chips.global_position = at + normal * 0.06
+	chips.gravity = -world.up_at(at) * 12.0
 	chips.direction = normal
 	chips.color = tint
 	chips.amount = 13 if breakthrough else 4
@@ -752,6 +757,7 @@ func _spawn_debris(at: Vector3, normal: Vector3, tint: Color, breakthrough: bool
 		var dust := _dust_emitters[_next_dust]
 		_next_dust = (_next_dust + 1) % _dust_emitters.size()
 		dust.global_position = chips.global_position
+		dust.gravity = world.up_at(at) * 0.35
 		dust.direction = normal
 		dust.color = Color(tint.lightened(0.22), 0.35)
 		dust.restart()
