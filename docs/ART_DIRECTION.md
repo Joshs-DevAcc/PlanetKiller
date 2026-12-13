@@ -1,5 +1,13 @@
 # Planet Killer art direction
 
+## Living Worlds preview
+
+A world should be recognizable from the silhouette on the horizon, the stone under the pick and the species that live there. Vesper pairs copper plateaus with split sandstone ridges. Follow the pale horns of the grazers to open ground. Look for a blue signal light on a ruined archive. The weathered panel edges, painted rails and instrument strip distinguish a site from the orange equipment a player can build.
+
+Use planetary coordinates for terrain shading, vegetation roots and wildlife motion. Match the regional masks in the shader and the density generator. Retain clear ore colours across climate transitions. Leave the central reticle clear of particles. When land disappears, remove the plants and collapse the unsupported modules. The five stages of habitat loss should read from both orbit and ground level.
+
+Use the [rendered test](LIVING_WORLDS.md) to compare the Vesper landing, wildlife, ruins, journal and Ilyra. Low reduces draw distance, vegetation density, animals and weather. Keep the same terrain and discovery opportunities across presets.
+
 ## Windows playtest and store artwork
 
 The desktop icon uses the same copper orbit, split globe and dark background as the title. The small build number at the bottom left identifies playtest reports. Steam capsules frame Cinder just before the core breaks through its surface. The library hero leaves the title out so Steam can position the transparent logo separately.

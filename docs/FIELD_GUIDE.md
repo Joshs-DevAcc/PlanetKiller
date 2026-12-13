@@ -1,5 +1,12 @@
 # Field guide inspector
 
+## Living Worlds
+
+Choose **New expedition** in the preview. Approach a herd in clear view or walk up to a fossil, crystal fan or ruin. Open **M → Journal** to see the places and animals you have found. The selected world appears first. Coordinates are relative to the centre of that planet.
+
+Right-click any standing ruin module on foot. The first recovery adds two deck panels, a belt and the **Field shelter** blueprint. Future ruins each provide another set of salvage. The journal can turn three stone and two iron from your backpack into two decks, one wall and a window. Finding a fossil gives the journal amber trim. All discoveries are optional. Collect the archive before mining its foundations.
+
+
 The Workshop, Market and research tree each explain the selected entry in a panel beside the list. Click a row, or move focus to its action button, and the panel shows:
 
 - what the item changes

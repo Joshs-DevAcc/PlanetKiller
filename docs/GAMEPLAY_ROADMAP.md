@@ -1,5 +1,11 @@
 # Planet Killer gameplay roadmap
 
+## Living Worlds preview
+
+- Test a fresh expedition and compare the landing, cave route, journal and first salvage with the [playtest checklist](LIVING_WORLDS.md). An existing save retains its terrain.
+- Compare the five-seed campaigns with the progression baseline. Keep the 50% flight threshold and look for automation stalls at ruins. Check the physical cut, ore carry, hopper and terrain after a mid-pass reload.
+- Next, measure exploration and mining separately with players. Test a visible industrial district on slower hardware and compare discovery rates across presets. Keep 0.50 m cells experimental until generation and collision rebuilds fit the frame budget.
+
 ## Progression playtest after 0.1.0-rc.1
 
 - Start on Vesper. Check that the first sale and powered tools still work. Inspect a level-locked skill for current XP. Land on Rime and confirm the first visit gives 258 XP once.
