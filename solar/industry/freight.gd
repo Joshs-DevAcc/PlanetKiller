@@ -1,6 +1,7 @@
 extends RefCounted
 ## The hopper, traveling lot and stockpile own a unit in turn. Destination
 ## reservations leave room for arrivals even when the player deposits supplies.
+const Beacon = preload("res://solar/industry/status_beacon.gd")
 const Plans = preload("res://solar/industry/blueprints.gd")
 const Ports = preload("res://solar/industry/belt_ports.gd")
 const Rail = preload("res://solar/industry/conveyor_path.gd")
@@ -496,6 +497,11 @@ func _signals(sources: Array, speed: float) -> void:
 			part.set_meta("flow_speed",speed)
 			var lamp := part.get_meta("signal_lamp") as MeshInstance3D
 			lamp.material_override = paint
+			var state := Beacon.IDLE
+			if running: state = Beacon.OPERATING
+			elif status == "Stockpile full": state = Beacon.FULL
+			elif not reachable.has(id): state = Beacon.DISCONNECTED
+			Beacon.show_state(part,state)
 			Fittings.set_flow(part,running)
 
 func step(delta: float, pieces: Array, sources: Array) -> void:

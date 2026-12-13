@@ -102,6 +102,26 @@ static func _check_tool_strokes(check: Callable) -> void:
 			max_side = maxf(max_side,absf(tip.x))
 		check.call(tip.distance_to(motion.CONTACT_TIP)<.004 and lift.z-tip.z>3.0*max_side,
 			"the %s drives its sharp point forward in a narrow plane through the reticle" % id)
+		# The point lands on the struck face at whatever distance it is in reach.
+		var landed := true
+		for distance: float in [.75,1.0,1.3,4.0]:
+			for i in 90:
+				motion.apply(mount,head,id,dt,3.0,false,0,0,0,true,0)
+			motion.contact_depth = motion.depth_for(distance)
+			for i in ceili(motion.contact_time(id)/dt)+1:
+				motion.apply(mount,head,id,dt,i*dt,false,0,0,0,true,0)
+			tip = mount.transform * motion.PICK_TIP
+			var expected := minf(distance-.015,motion.FURTHEST_CONTACT)
+			landed = landed and absf(tip.x)<.004 and absf(tip.y)<.004 and absf(-tip.z-expected)<.006
+		motion.contact_depth = -motion.CONTACT_TIP.z
+		check.call(landed,"the %s point lands on the reticle at the depth of the struck face" % id)
+	var runner := preload("res://solar/pilot/fieldworks/tool_motion.gd").new()
+	for i in 60:
+		runner.apply(mount,head,"pick",dt,3.0,false,0,0,8.0,true,0)
+	var low := mount.position.y
+	for i in 60:
+		runner.apply(mount,head,"pick",dt,3.0,false,0,0,3.0,true,0)
+	check.call(low < mount.position.y-.04,"sprinting carries the pick low and clears the view")
 	for id: String in ["auger_drill","bore_drill","industrial_drill","prism_drill","laser_drill","plasma_drill","resonance_drill"]:
 		for i in 120:
 			motion.apply(mount,head,id,dt,5.0,false,0,0,0,true,0)

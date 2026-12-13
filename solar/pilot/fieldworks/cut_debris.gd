@@ -18,14 +18,21 @@ static var finish: ShaderMaterial
 
 
 func scatter(terrain: Body, point: Vector3, normal: Vector3, gravity: Vector3,
-		yielded: Dictionary, stone: Color, blast: bool) -> void:
+		yielded: Dictionary, stone: Color, blast: bool, breaks := {}) -> void:
 	rock = terrain
 	rock.add_child(self)
 	name = "CutFragments"
 	global_position = point + normal*.045
 	acceleration = gravity
 	lifetime = 1.45 if blast else .96
-	var count := 46 if blast else 16
+	# The host rock's break profile shapes how many chips fly, how big and
+	# slender they are, how fast they leave and how much they glint.
+	var count := maxi(yielded.size(),int(round((46 if blast else 16)*float(breaks.get("count",1.0)))))
+	var size_scale := float(breaks.get("size",1.0))
+	var slender := float(breaks.get("slender",1.0))
+	var speed_scale := float(breaks.get("speed",1.0))
+	var gloss := float(breaks.get("gloss",0.0))
+	var host_tint: Color = breaks.get("tint",stone)
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_custom_data = true
@@ -50,21 +57,27 @@ func scatter(terrain: Body, point: Vector3, normal: Vector3, gravity: Vector3,
 		var ore: String = ores[i] if i < ores.size() else _draw_ore(yielded,total)
 		var index := Body.MATERIALS.find(ore)
 		var color: Color = Body.ORE_COLORS[index] if index > 0 else stone
-		var crystalline := ore in ["quartz","crystal","amber","prism","aether"]
-		var gem := 1.0 if crystalline else (.5 if index > 0 else 0.0)
+		if index <= 0 and gloss > 0.0 and i%3 != 0:
+			color = stone.lerp(host_tint,.65)
+		var crystalline := ore in ["quartz","crystal","amber","prism","aether"] or (index <= 0 and slender > 1.9)
+		var gem := 1.0 if crystalline else (.5 if index > 0 else gloss*.75)
 		var pigment := color.srgb_to_linear() * rng.randf_range(.72,1.12)
 		batch.set_instance_custom_data(i,Color(pigment,gem))
 		var axis := tangent.rotated(normal,phase + i*2.39996)
 		var launch := (normal*rng.randf_range(.27,1.0)+axis*rng.randf_range(.42,1.0)+up*.22).normalized()
-		var size := rng.randf_range(.17,.49) if i >= ores.size() else .54
+		var size := (rng.randf_range(.17,.49) if i >= ores.size() else .54)*size_scale
 		if blast: size *= 1.42
 		var proportions := Vector3(.70,1.65,.66) if crystalline else Vector3(1.2,rng.randf_range(.38,.86),.74)
+		if slender > 1.2:
+			proportions *= Vector3(.8/sqrt(slender),slender*.75,.8/sqrt(slender))
+		elif slender < 1.0:
+			proportions = proportions.lerp(Vector3.ONE*.9,1.0-slender)
 		var shape := Basis(axis,rng.randf_range(0,TAU)) * Basis.from_scale(proportions*size)
 		var start := axis*rng.randf_range(.025,.55 if blast else .17)
 		var pose := Transform3D(shape,start)
 		poses.append(pose)
 		batch.set_instance_transform(i,pose)
-		speeds.append(launch*rng.randf_range(1.6,7.9 if blast else 3.9))
+		speeds.append(launch*rng.randf_range(1.6,7.9 if blast else 3.9)*speed_scale)
 		spins.append(axis*rng.randf_range(4.0,17.0))
 
 

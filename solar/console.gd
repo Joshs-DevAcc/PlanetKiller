@@ -982,6 +982,12 @@ func settings(page := "controls") -> void:
 			_toggle(rows,"Invert vertical look","invert_y")
 			_slider(rows,"Field of view",60,100,1,float(settings_values["fov"]),func(x: float) -> String: return "%d°" % int(x),func(x: float,save: bool) -> void: _setting("fov",x,save))
 		"video":
+			var presets := []
+			for q in Settings.QUALITY_NAMES.size():
+				presets.append([Settings.QUALITY_NAMES[q],q])
+			_choice(rows,"Graphics quality",presets,int(settings_values["quality"]),func(value: Variant) -> void:
+				_setting("quality",value)
+				settings("video"))
 			_toggle(rows,"Fullscreen","fullscreen")
 			_toggle(rows,"Vertical sync","vsync")
 			_slider(rows,"Render scale",50,100,5,roundf(float(settings_values["render_scale"])*100.0),func(x: float) -> String: return "%d%%" % int(x),func(x: float,save: bool) -> void: _setting("render_scale",snappedf(x*.01,0.01),save))
@@ -989,7 +995,13 @@ func settings(page := "controls") -> void:
 				_setting("shadows",value)
 				settings("video"))
 			_toggle(rows,"Ambient occlusion","ambient_occlusion")
+			_toggle(rows,"Bounce light","bounce_light")
 			_toggle(rows,"Glow","glow")
+			_toggle(rows,"Cave haze","cave_fog")
+			_toggle(rows,"Headlamp shadows","headlamp_shadows")
+			_choice(rows,"Anti-aliasing",[["Off",0],["FXAA",1],["MSAA 2x",2]],int(settings_values["antialiasing"]),func(value: Variant) -> void:
+				_setting("antialiasing",value)
+				settings("video"))
 		_:
 			var mixer := get_node_or_null("/root/Sfx")
 			if mixer != null:
