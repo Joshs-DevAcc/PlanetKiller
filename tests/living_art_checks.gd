@@ -57,6 +57,9 @@ func _animals() -> void:
 	for w in 9:
 		for s in 2:
 			var rig = LivingArt.specimen(w, s, "Medium")
+			ok(rig != null, "%s species %d builds" % [LivingArt.WORLD_NAMES[w], s])
+			if rig == null:
+				continue
 			var tag := "%s %s" % [LivingArt.WORLD_NAMES[w], rig.display_name]
 			ok(rig is Node3D and rig.has_method("pose"), tag + ": root is a Node3D with pose()")
 			ok(_colliders(rig) == 0, tag + ": no collision nodes")

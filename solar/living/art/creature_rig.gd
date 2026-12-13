@@ -155,6 +155,10 @@ func _pose_wings(phase: float, rest: float, fly: float, flee: float, gait: float
 		var airborne := fly + flee * (1.0 if flier else 0.0)
 		var flutter := sin(t * 1.3) * 0.12 * (1.0 - airborne) * (gait + graze * 0.5)
 		var fold: float = w.fold
+		# Folded wings shorten along the span so a resting flier tucks them in.
+		var membrane := root.get_child(0) as Node3D
+		if membrane:
+			membrane.scale = Vector3(side * lerpf(float(w.get("folded_span", 0.45)), 1.0, clampf(airborne + flutter, 0.0, 1.0)), 1, 1)
 		root.rotation = Vector3(
 			float(w.pitch) * airborne,
 			-side * fold * (1.0 - airborne),
