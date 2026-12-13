@@ -98,17 +98,21 @@ func _arch() -> void:
 		return
 	game._load_state(start)
 	game._play()
+	# The sunniest arch makes the clearest picture.
 	var arch: Node3D = dressing.arches[0]
+	for candidate: Node3D in dressing.arches:
+		if candidate.position.normalized().dot(world.SUN_DIR.normalized()) > arch.position.normalized().dot(world.SUN_DIR.normalized()):
+			arch = candidate
 	var body = world.bodies[0]
 	var mid: Vector3 = arch.position
 	var up: Vector3 = mid.normalized()
 	var side: Vector3 = arch.transform.basis.z.normalized()
-	var stand: Vector3 = body.surface((mid + side*7.5 + arch.transform.basis.x*2.0).normalized())
+	var stand: Vector3 = body.surface((mid + side*5.6 + arch.transform.basis.x*1.2).normalized())
 	pilot.global_position = world.center_of(0) + stand + up*1.2
 	pilot.velocity = Vector3.ZERO
 	var toward: Vector3 = (mid - stand).normalized()
 	pilot.global_basis = pilot._heading(stand.normalized(),toward)
-	pilot._pitch = .05
+	pilot._pitch = .16
 	await hold(40)
 	await snap("02-vesper-arch")
 

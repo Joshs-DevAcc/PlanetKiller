@@ -21,7 +21,7 @@ const RUBBLE := [
 ]
 ## Worlds with free-standing arches and how many.
 const ARCHES := {0: 3, 4: 2}
-const ARCH_BANDS := [Color("#8a4a30"),Color("#c9774c"),Color("#e7a777"),Color("#b05f3c"),Color("#f0c29a")]
+const ARCH_BANDS := [Color("#7a3d27"),Color("#b8643d"),Color("#d98d5c"),Color("#9c4f30"),Color("#e2a678"),Color("#a85a37")]
 
 var terrain: Body
 var rubble: MultiMeshInstance3D
@@ -130,8 +130,8 @@ func _raise_arch(index: int, rng: RandomNumberGenerator, k: int) -> void:
 		if dir.dot(Vector3.UP) > .80:
 			continue
 		var frame := terrain.surface_frame(dir,0.0,rng.randf()*TAU)
-		var span := rng.randf_range(4.2,6.6)
-		var rise := span*rng.randf_range(.62,.88)
+		var span := rng.randf_range(5.0,7.2)
+		var rise := span*rng.randf_range(.55,.75)
 		var feet: Array[Vector3] = []
 		for side in [-1.0,1.0]:
 			var out: Vector3 = (frame.origin + frame.basis.x*float(side)*span*.5).normalized()
@@ -154,10 +154,7 @@ func _raise_arch(index: int, rng: RandomNumberGenerator, k: int) -> void:
 		var skin := MeshInstance3D.new()
 		skin.mesh = mesh
 		skin.visibility_range_end = 120.0
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.roughness = .88
-		skin.material_override = mat
+		skin.material_override = _arch_material()
 		arch.add_child(skin)
 		var shape := CollisionShape3D.new()
 		shape.shape = mesh.create_trimesh_shape()
@@ -171,37 +168,41 @@ func _raise_arch(index: int, rng: RandomNumberGenerator, k: int) -> void:
 
 
 ## A layered sandstone arch in local space: x spans the feet, y rises, the
-## cross-section thins toward the crown. Bands of colour follow the height.
+## cross-section thins toward the crown and swells in weathered bulges.
+## Colour follows height in horizontal strata, as in the terrain beds.
 static func _arch_mesh(half: float, rise: float, rng: RandomNumberGenerator) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var steps := 18
-	var sides := 8
+	st.set_smooth_group(0)
+	var steps := 28
+	var sides := 12
 	var rings: Array[PackedVector3Array] = []
-	var heights := PackedFloat32Array()
+	var phase := rng.randf_range(0,TAU)
+	var bumps := PackedFloat32Array()
+	for i in sides:
+		bumps.append(rng.randf_range(-.12,.12))
 	for s in steps+1:
 		var t := float(s)/steps
 		var angle := PI*(1.0-t)
-		var center := Vector3(cos(angle)*half,sin(angle)*rise - .6*(1.0-sin(angle)),0)
+		var center := Vector3(cos(angle)*half,sin(angle)*rise - .8*(1.0-sin(angle)),0)
 		var tangent := Vector3(-sin(angle)*half,cos(angle)*rise,0).normalized()*-1.0
 		var normal := Vector3(-tangent.y,tangent.x,0)
-		var thick := lerpf(1.0,.42,sin(angle))*rng.randf_range(.92,1.08)
-		var depth := lerpf(1.1,.62,sin(angle))
+		var crown := sin(angle)
+		# Wide, buttressed feet; a slimmer, deeper lintel at the crown.
+		var swell := 1.0 + .16*sin(t*TAU*2.0+phase) + .08*sin(t*TAU*5.0+phase*2.0)
+		var thick := lerpf(1.75,.95,crown)*swell
+		var depth := lerpf(1.9,1.25,crown)*(2.0-swell)
 		var ring := PackedVector3Array()
 		for i in sides:
 			var a := TAU*i/sides
-			var wobble := 1.0 + rng.randf_range(-.08,.08)
-			ring.append(center + normal*cos(a)*thick*.5*wobble + Vector3.BACK*sin(a)*depth*.5*wobble)
+			var rough := 1.0 + bumps[i]*(.6+.4*sin(t*9.0+i)) + .05*sin(t*31.0+i*2.3)
+			ring.append(center + normal*cos(a)*thick*.5*rough + Vector3.BACK*sin(a)*depth*.5*rough)
 		rings.append(ring)
-		heights.append(center.y)
 	for s in steps:
 		for i in sides:
 			var j := (i+1)%sides
-			var band := int(floor((heights[s]+.6)/maxf(.1,rise)*7.0 + float(i%2)*.4))
-			var color: Color = ARCH_BANDS[posmod(band,ARCH_BANDS.size())]
 			for p in [rings[s][i],rings[s+1][i],rings[s+1][j], rings[s][i],rings[s+1][j],rings[s][j]]:
-				st.set_color(color)
+				st.set_color(_stratum(p.y,rise))
 				st.add_vertex(p)
 	# Cap the buried ends.
 	for end in [0,steps]:
@@ -214,6 +215,17 @@ static func _arch_mesh(half: float, rise: float, rng: RandomNumberGenerator) -> 
 			st.add_vertex(rings[end][i]); st.add_vertex(c); st.add_vertex(rings[end][j])
 	st.generate_normals()
 	return st.commit()
+
+
+## Horizontal sandstone beds: soft gradients between bands, darker at the base.
+static func _stratum(height: float, rise: float) -> Color:
+	var bed := (height+.8)*2.3 + .35*sin(height*7.0)
+	var k := int(floor(bed))
+	var blend := smoothstep(.75,1.0,bed-floor(bed))
+	var a: Color = ARCH_BANDS[posmod(k,ARCH_BANDS.size())]
+	var b: Color = ARCH_BANDS[posmod(k+1,ARCH_BANDS.size())]
+	var base := 1.0 - .28*(1.0-clampf((height+.8)/maxf(.5,rise),0.0,1.0))
+	return a.lerp(b,blend)*Color(base,base,base,1.0)
 
 
 func _on_excavated() -> void:
@@ -281,6 +293,23 @@ func _collapse(arch: StaticBody3D) -> void:
 	blocks.gravity = (terrain.global_position-blocks.global_position).normalized()*9.0
 	blocks.emitting = true
 	blocks.finished.connect(blocks.queue_free)
+
+
+static var _sandstone: StandardMaterial3D
+
+## Vertex-coloured strata over the shared cleaved-stone grain, projected
+## in world space so the texture never stretches along the span.
+static func _arch_material() -> StandardMaterial3D:
+	if _sandstone:
+		return _sandstone
+	_sandstone = StandardMaterial3D.new()
+	_sandstone.vertex_color_use_as_albedo = true
+	_sandstone.albedo_texture = Body.STONE_TEXTURE
+	_sandstone.uv1_triplanar = true
+	_sandstone.uv1_world_triplanar = false
+	_sandstone.uv1_scale = Vector3.ONE*.55
+	_sandstone.roughness = .9
+	return _sandstone
 
 
 ## Counts for tests: instances still standing and arches still up.
