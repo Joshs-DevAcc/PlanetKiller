@@ -41,7 +41,7 @@ func _ready() -> void:
 	glass = _material(Color(0.28, 0.78, 0.87, 0.45), 0.32)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	online = _material(Color("#57efc6"),.12)
-	standby = _material(Color("#79b8c6"),.18)
+	standby = _material(Color("#dce8ea"),.18)
 	warning = _material(Color("#ee916a"),.20)
 	for mat in [online,standby,warning]:
 		mat.emission_enabled = true
