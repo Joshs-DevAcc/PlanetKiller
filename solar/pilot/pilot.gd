@@ -327,6 +327,8 @@ func _landing_site(id: int, center: Vector3, preferred: Vector3) -> Variant:
 			var tangent := frame.x*cos(phi) + frame.z*sin(phi)
 			var direction := (preferred*cos(angle) + tangent*sin(angle)).normalized()
 			var surface: Vector3 = _system.call("surface_point",id,direction)
+			if _system.has_method("reserved_site") and _system.reserved_site(id,surface-center):
+				continue
 			var height := (surface-center).dot(direction)
 			if height < 0.9:
 				continue
@@ -880,29 +882,73 @@ func play_strike(heavy := false) -> void:
 func set_cave_dust(underground: bool) -> void:
 	_rig.set_dust(underground and mode == "foot" and not _on_station)
 
-## Surface weather per world: tint, density, wind speed in m/s.
-const WEATHER := {0: [Color(1.0,.80,.50,.75),.75,1.6], 1: [Color(.95,.98,1.0,.9),1.0,2.6],
-	2: [Color(.55,.50,.52,.7),.55,.9], 4: [Color(1.0,.86,.58,.8),.9,2.1], 7: [Color(.78,.6,1.0,.55),.3,.7]}
+# In biome order: colour, coverage, tangential acceleration, radial drift.
+# Positive radial drift lifts spores; negative drift settles snow and ash.
+const WEATHER := [
+	[[Color("ffc589"),.55,.97,-.06],[Color("fdad80"),.38,.78,-.04],[Color("ffda98"),.72,1.18,-.09]],
+	[[Color("ebf9ff"),.81,.82,-.52],[Color("a6dcfa"),.45,.44,-.21],[Color("f8fcff"),.76,1.26,-.42]],
+	[[Color("f79870"),.45,.38,.28],[Color("bfabb3"),.62,.64,-.22],[Color("ffdb83"),.42,.32,.31]],
+	[[Color("d0eda2"),.44,.28,.12],[Color("e6d475"),.51,.38,.06],[Color("84ffda"),.37,.19,.18]],
+	[[Color("ffdf95"),.74,1.33,-.08],[Color("ffb380"),.5,.85,-.06],[Color("ffd0e8"),.4,.64,.06]],
+	[[Color("dae6f0"),.37,.66,-.19],[Color("87d5ed"),.36,.25,.23],[Color("caae97"),.57,.94,-.13]],
+	[[Color("ffc594"),.63,.17,.14],[Color("daed7e"),.52,.29,-.09],[Color("fb98bf"),.38,.22,.21]],
+	[[Color("bdabf8"),.4,.38,-.14],[Color("c1a1a1"),.48,.61,-.22],[Color("fa844e"),.45,.35,.27]],
+	[[Color("d9f5ff"),.72,.59,-.36],[Color("ffa074"),.51,.41,.32],[Color("69edd6"),.52,.29,.14],
+		[Color("dc97ff"),.48,.36,.02],[Color("ffe2a7"),.46,.76,-.04]]]
+const AIR_DENSITY := [1.0,1.24,.76,.34,.045]
+const AIR_LIGHT := [1.0,.97,.79,.48,.16]
+
+
+func set_weather_quality(quality: int) -> void:
+	_rig.set_weather_quality(quality)
+
+
+func _surface_weather(terrain, stage: int) -> void:
+	var p: Vector3 = global_position - _system.center_of(body_id)
+	var ceiling := 1.0-smoothstep(5.5,10.0,p.length()-float(terrain.radius))
+	var weights: PackedFloat32Array = terrain.biome_weights(p) if terrain.layout >= 3 else PackedFloat32Array([1.0])
+	var tint := Color(0,0,0,0)
+	var amount := 0.0
+	var drift := Vector2.ZERO
+	for j in weights.size():
+		if weights[j] <= 0.0: continue
+		var climate: Array = WEATHER[body_id][j]
+		tint += Color(climate[0])*weights[j]
+		amount += float(climate[1])*weights[j]
+		drift += Vector2(climate[2],climate[3])*weights[j]
+	var up := p.normalized()
+	var wind := up.cross(terrain.climate_axis).normalized()*drift.x + up*drift.y
+	if stage > 0:
+		tint = tint.lerp(Color("ddba9a"),.28)
+	if stage == 2:
+		# Patches of dust drift through gaps in the thinning atmosphere.
+		amount *= .76+.22*sin(float(_system.orbit_seconds)*.86+p.dot(terrain.ridge_axis)*.36)
+	tint.a = .68*AIR_LIGHT[stage]
+	_rig.set_weather(tint,amount*AIR_DENSITY[stage]*ceiling,wind)
+
 
 ## Depth-driven atmosphere: cave motes, the headlamp, optional cave haze
 ## (volumetric fog, Forward+ only) and wind-borne surface weather.
 func set_surroundings(depth: float, environment: Environment) -> void:
 	var on_foot := mode == "foot" and not _on_station
-	set_cave_dust(depth > 0.0)
+	var terrain = null
+	if _system != null and not _on_station and mode in ["foot","hovercraft"]:
+		if body_id >= 0 and body_id < _system.bodies.size() and not _system.is_fractured(body_id):
+			terrain = _system.bodies[body_id]
+	var stage := 0
+	if terrain != null:
+		stage = mini(4,floori(5.0*(terrain.initial_solid-terrain.remaining)/maxi(1,terrain.initial_solid)))
+	_rig.set_dust(on_foot and depth > 0.0 and terrain != null, AIR_DENSITY[stage])
 	var shadows := environment == null or bool(environment.get_meta(&"headlamp_shadows",true))
 	_rig.set_headlamp(clampf((depth-.25)/1.8,0.0,1.0) if on_foot else 0.0,shadows)
 	if environment != null:
-		var haze := on_foot and depth > .8 and bool(environment.get_meta(&"cave_fog",false)) and bool(environment.get_meta(&"bounce_supported",false))
+		var haze := on_foot and stage < 4 and depth > .8 and bool(environment.get_meta(&"cave_fog",false)) and bool(environment.get_meta(&"bounce_supported",false))
 		if environment.volumetric_fog_enabled != haze:
 			environment.volumetric_fog_enabled = haze
 		if haze:
-			environment.volumetric_fog_density = lerpf(.006,.028,clampf((depth-.8)/5.0,0.0,1.0))
-	var outside := depth <= 0.0 and mode in ["foot","hovercraft"] and not _on_station
-	if outside and WEATHER.has(body_id) and _system != null:
-		var w: Array = WEATHER[body_id]
-		var up := _outward()
-		var wind := up.cross(Vector3(.3,1,.2).normalized()).normalized()*float(w[2])
-		_rig.set_weather(w[0],float(w[1]),wind)
+			environment.volumetric_fog_density = lerpf(.006,.028,clampf((depth-.8)/5.0,0.0,1.0))*AIR_LIGHT[stage]
+	if depth <= 0.0 and terrain != null:
+		_surface_weather(terrain,stage)
 	else:
 		_rig.set_weather(Color.WHITE,0.0,Vector3.ZERO)
 

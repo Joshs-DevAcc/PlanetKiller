@@ -28,6 +28,8 @@ var industry := Industry.new()
 static var use_saves := true
 static var settings_path := Settings.PATH
 var settings: Dictionary = {}
+var wildlife := preload("res://solar/living/wildlife.gd").new()
+var journal := preload("res://solar/living/journal.gd").new()
 var settings_origin := "title"
 var save_path := SAVE
 const Library = preload("res://solar/saves/expeditions.gd")
@@ -36,7 +38,7 @@ var library := Library.new()
 var expedition_id := ""
 var play_seconds := 0.0
 ## Screens where the expedition clock does not run.
-const CLOCK_STOPPED := ["pause", "settings", "library", "complete", "breakup"]
+const CLOCK_STOPPED := ["journal", "pause", "settings", "library", "complete", "breakup"]
 ## Underground music starts past DEEP_MUSIC_ENTER metres and ends above DEEP_MUSIC_LEAVE.
 const DEEP_MUSIC_ENTER := 3.5
 const DEEP_MUSIC_LEAVE := 2.0
@@ -167,6 +169,9 @@ func _ready() -> void:
 	fauna.name = "CaveFauna"
 	add_child(fauna)
 	fauna.setup(world, pilot)
+	add_child(wildlife)
+	wildlife.setup(world, pilot, extractors)
+	wildlife.observed.connect(journal.observe)
 	fauna.pilot_hurt.connect(_pilot_hurt)
 	fauna.creature_killed.connect(_creature_killed)
 	suit.tick(0.0, economy)
@@ -229,6 +234,7 @@ func _title() -> void:
 	started = false
 	extractors.set_active(false)
 	fauna.set_active(false)
+	wildlife.clear_all()
 	fauna.clear_all()
 	chart_from_title = true
 	pilot.set_active(false)
@@ -432,6 +438,8 @@ func _desk(topic: String) -> void:
 
 func _apply_settings() -> void:
 	pilot.configure_view(float(settings["mouse_sensitivity"]),bool(settings["invert_y"]),float(settings["fov"]))
+	world.set_quality(int(settings.quality))
+	pilot.set_weather_quality(int(settings.quality))
 	Settings.apply(settings,get_viewport(),world.environment,world.sun)
 	if score != null: score.set_volume(float(settings["music"]))
 
@@ -445,7 +453,9 @@ func _pause() -> void:
 	ui.pause()
 
 func _close_menu() -> void:
-	if ui.screen == "pause":
+	if ui.screen == "journal":
+		_draw_chart()
+	elif ui.screen == "pause":
 		_play()
 	elif ui.screen == "settings":
 		match settings_origin:
@@ -493,6 +503,7 @@ func _command(action: String, argument: String) -> void:
 		"deploy":
 			var id := argument.to_int()
 			if pilot.at_station() and world.can_land(id) and pilot.deploy_from_station(id):
+				wildlife.clear_all()
 				fauna.clear_all()
 				_cut_in(.6)
 				_play()
@@ -593,6 +604,14 @@ func _command(action: String, argument: String) -> void:
 			if ui.screen == "title":
 				ui.show_globe(ui.globe_index + argument.to_int())
 				_update_orbit()
+		"journal":
+			if ui.screen == "chart" and world.layout_version == 3 and not chart_from_title:
+				ui.journal(journal, selected)
+		"return_chart":
+			if ui.screen == "journal": _draw_chart()
+		"salvage_plan":
+			if ui.screen == "journal" and not chart_from_title and journal.fabricate(economy):
+				ui.journal(journal,selected)
 		"chart": _open_chart()
 		"clear_site":
 			if ui.screen == "chart" and section_view:
@@ -636,6 +655,7 @@ func _command(action: String, argument: String) -> void:
 				excavated[selected] = dug
 				dig_sites.erase(selected)
 				outposts.retire_body(selected)
+				wildlife.clear_all()
 				fauna.clear_body(selected)
 				outposts.network.retire_body(selected)
 				extractors.retire_body(selected)
@@ -809,7 +829,7 @@ func _input(event: InputEvent) -> void:
 			_: return
 	elif ui.screen in ["desk", "station"] and key == KEY_S:
 		_command("sell_cargo", "")
-	elif ui.screen in ["chart", "desk", "station", "help","industry","pause","settings"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
+	elif ui.screen in ["chart", "journal", "desk", "station", "help","industry","pause","settings"] and key in [KEY_ESCAPE, KEY_TAB, KEY_M]:
 		_command("close", "")
 	else:
 		return
@@ -833,6 +853,10 @@ func _physics_process(delta: float) -> void:
 	outposts.network.follow_worlds(previous,world.centers,extractors._sites)
 	pilot.follow_worlds(previous)
 	fauna.follow_worlds(previous)
+	if running and world.layout_version >= 3:
+		wildlife.tick(delta,Settings.QUALITY_NAMES[int(settings.quality)])
+		if ui.screen == "play" and pilot.mode in ["foot","hovercraft"] and not pilot.at_station():
+			journal.survey(world,pilot.body_id,pilot.global_position,delta)
 
 
 func _process(delta: float) -> void:
@@ -1290,6 +1314,7 @@ func _pilot_hurt(amount: float) -> void:
 ## The suit failed: a recovery drone carries the pilot home, and the hold loses
 ## a share of every carried ore. Credits, kits and the Skimrunner pod are kept.
 func _knockout() -> void:
+	wildlife.clear_all()
 	fauna.clear_all()
 	pick_contact = null
 	_cancel_fuse()
@@ -1334,6 +1359,9 @@ func _interact() -> void:
 		return
 	if hit.is_empty():
 		_notice("Point the scanner at a nearby rock face.")
+	elif hit.collider.has_meta("site_id") and pilot.mode == "foot":
+		_notice(journal.salvage(world,pilot.body_id,hit.collider,economy))
+		_update_instruments()
 	elif pilot.mode == "foot" and hit.collider is StaticBody3D and industry.open(self,hit.collider):
 		return
 	elif outposts.operate(hit.collider):
@@ -1477,6 +1505,9 @@ func _update_aim(plan: Dictionary = {}) -> void:
 		ui.aim("none")
 		return
 	if not hit.collider.has_meta("solar_body"):
+		if hit.collider.has_meta("site_id"):
+			ui.aim("use","Right click · Survey site")
+			return
 		var kit := str(hit.collider.get_meta("kit",""))
 		if kit in Plans.MACHINES or kit in Plans.SERVICES:
 			ui.aim("use","Right click · "+Plans.label(kit))
@@ -1593,6 +1624,7 @@ func _dust_billboard() -> QuadMesh:
 func _mode_changed(value: String) -> void:
 	economy.vehicle_access = value == "hovercraft"
 	if value == "shuttle":
+		wildlife.clear_all()
 		fauna.clear_all()
 	if value == "hovercraft":
 		slot = 0
@@ -1726,13 +1758,15 @@ func snapshot() -> Dictionary:
 	return {"version":4 if world.layout_version >= 3 else 3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
 		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "dig_sites":dig_sites.duplicate(), "slot_kind":SLOTS[slot],
-		"suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
+		"journal":journal.serialize(), "suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
 
 func _load_state(data: Dictionary) -> void:
 	pick_contact = null
 	_stop_breakup()
 	_cancel_fuse()
+	wildlife.clear_all()
 	world.restore(data.world)
+	journal.restore(data.get("journal",{}),world)
 	economy.set_layout(world.layout_version)
 	dig_sites.clear()
 	var marks: Variant = data.get("dig_sites",{})
@@ -1758,6 +1792,7 @@ func _load_state(data: Dictionary) -> void:
 	pilot.set_stats(economy)
 	pilot.restore(data.pilot)
 	economy.vehicle_access = pilot.mode == "hovercraft"
+	wildlife.clear_all()
 	fauna.clear_all()
 	var killed: Variant = data.get("fauna_kills", 0)
 	fauna.kills = maxi(0, int(killed)) if (killed is int or killed is float) else 0
@@ -1827,7 +1862,9 @@ func _new_expedition() -> void:
 	var previous := snapshot()
 	dig_sites.clear()
 	spoil.restore(world,[])
+	journal.clear()
 	var veteran: bool = shift.status == "complete" or shift.hidden
+	wildlife.clear_all()
 	fauna.clear_all()
 	if not fresh_system:
 		var next_seed := randi_range(1,2000000000)

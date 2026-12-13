@@ -1058,7 +1058,10 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	chart_sidebar = _panel(self,false,13)
 	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
 	var all := _stack(chart_sidebar,8)
-	_txt(all,"Star chart",34,TEXT,true)
+	var chart_head := _row(all)
+	_txt(chart_head,"Star chart",30,TEXT,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if world.get("layout_version") == 3 and not at_title:
+		_cmd(chart_head,"Journal","journal","",false,true).tooltip_text = "Expedition Journal"
 	var orbital: bool = world.get("layout_version") in [2,3]
 	var overview_hint := "Eight worlds orbit Ilyra, the crownworld. Select a world to inspect it." if orbital else "Select a world to inspect its surface."
 	var hint := "Drag to rotate. Scroll to zoom."
@@ -1124,6 +1127,42 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	_toasts()
 
 # Bores keep working while the chart is open. Preserve zoom, focus and scroll.
+func journal(book, selected: int) -> void:
+	_clear("journal")
+	_gradient()
+	var page := _panel(self,true,18)
+	_anchor(page,Vector4(0,0,1,1),Vector4(34,24,-34,-24))
+	var col := _stack(page,10)
+	var heading := _row(col)
+	var accent: Color = AMBER if book.has_trim() else MINT
+	_readout(heading,"FIELDWORKS    /    EXPEDITION JOURNAL",18,accent).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd(heading,"Back to chart","return_chart","",false,true)
+	_txt(col,"Approach wildlife, fossils and formations to record them. Right-click ruins on foot to recover kits and blueprints.",16,MUTED,false,true)
+	if book.has_blueprint():
+		var plan := _row(col)
+		_txt(plan,"Field shelter    /    2 decks + wall + window    ·    3 stone + 2 iron in backpack",15,accent,false,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cmd(plan,"Fabricate","salvage_plan","",true,true).disabled = not book.can_fabricate(eco)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var stream := _stack(scroll,10)
+	stream.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for offset in world.body_count():
+		var id: int = (selected+offset)%world.body_count()
+		if not world.sites.has(id): continue
+		var found: Array = book.pages(world,id)
+		var entry := _stack(_panel(stream,false,12),5)
+		var label := _row(entry)
+		_txt(label,world.body_name(id),22,TEXT,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_readout(label,"%02d / %02d    •    %d%% removed" % [found.size(),world.sites[id].records.size()+2,roundi(world.progress(id)*100)],15,accent)
+		if found.is_empty():
+			_txt(entry,"No field observations yet.",15,MUTED)
+		for observation in found:
+			var pos: Vector3 = observation[3]
+			_txt(entry,"%s    ·    %s    /    (%.1f, %.1f, %.1f) m" % [observation[0],observation[1],pos.x,pos.y,pos.z],16,accent,true,true)
+			_txt(entry,observation[2],15,TEXT,false,true)
+
 func refresh_chart(selected: int) -> void:
 	if is_instance_valid(section_progress):
 		section_progress.text = "%s  ·  %.1f%% cleared" % [world.body_name(selected),world.progress(selected)*100.0]

@@ -23,6 +23,20 @@ var radii: Array[float] = []
 var inherited_permits: Array[int] = []
 const Orbits := preload("res://solar/world/orbits.gd")
 const CURRENT_LAYOUT := 3
+const Sites = preload("res://solar/living/sites.gd")
+const Habitat = preload("res://solar/living/habitat.gd")
+var sites := {}
+var habitats := {}
+var quality := 2
+
+func set_quality(value: int) -> void:
+	quality = value
+	for plants in habitats.values():
+		plants.set_quality(quality)
+
+func reserved_site(id: int, point: Vector3) -> bool:
+	return sites.has(id) and sites[id].near_site(point,4.25)
+
 var orbits := Orbits.new()
 var orbit_seconds := 0.0
 var layout_version := 0
@@ -50,6 +64,8 @@ func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
 		field.free()
 	bodies.clear()
 	dressings.clear()
+	sites.clear()
+	habitats.clear()
 	decorations.clear()
 	debris.clear()
 	inherited_permits.clear()
@@ -125,6 +141,11 @@ func _build_bodies() -> void:
 		var terrain := bodies[i]
 		add_child(terrain)
 		terrain.finish_build()
+		if layout_version >= 3:
+			var campus := Sites.new()
+			terrain.add_child(campus)
+			sites[i] = campus
+			campus.setup(terrain,expedition_seed)
 		_decorate(i)
 		var field := Node3D.new()
 		field.name = "%sFragments" % NAMES[i]
@@ -268,6 +289,9 @@ func fracture(i: int) -> bool:
 	if i < 0 or i >= bodies.size() or fractures[i]:
 		return false
 	fractures[i] = true
+	if sites.has(i):
+		sites[i].enabled = false
+		sites[i].refresh()
 	bodies[i].hide()
 	bodies[i].body.collision_layer = 0
 	bodies[i].body.collision_mask = 0
@@ -336,6 +360,10 @@ func restore(data: Dictionary) -> void:
 			bodies[i].restore(encoded)
 		elif bodies[i].changed:
 			bodies[i].reset_volume()
+		if sites.has(i):
+			sites[i].enabled = true
+			sites[i].refresh()
+		if habitats.has(i): habitats[i].refresh()
 		bodies[i].carry.clear()
 		if layout_version >= 3 and entry.get("carry") is Dictionary:
 			for ore in Body.MATERIALS:
@@ -485,6 +513,12 @@ func _decorate(i: int) -> void:
 		dust.set_shader_parameter("body_radius",radius_of(i))
 		belt.material_override = dust
 		group.add_child(belt)
+	if layout_version >= 3:
+		var plants := Habitat.new()
+		bodies[i].add_child(plants)
+		plants.setup(bodies[i],expedition_seed)
+		plants.set_quality(quality)
+		habitats[i] = plants
 	_outcrops(i)
 	if layout_version >= 2:
 		preload("res://solar/world/landmarks.gd").populate(bodies[i],expedition_seed+793+i)

@@ -17,6 +17,8 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	check.call(system.expedition_seed > 0 and system.layout_version == system.CURRENT_LAYOUT, "a first expedition receives a new procedural system seed")
 	await preload("res://solar/world/world_checks.gd").run(system, check)
 	await preload("res://solar/world/orbit_checks.gd").run(game, check)
+	preload("res://solar/living/terrain_checks.gd").run(system,check)
+	preload("res://solar/living/wildlife_checks.gd").run(game,check)
 	await preload("res://solar/station/station_checks.gd").run(game.station,check)
 	check.call(game.ui.screen == "title" and ProjectSettings.get_setting("application/run/main_scene") == "res://solar/frontier.tscn", "a fresh launch opens the Solar Frontier title")
 	var menu_labels := PackedStringArray()
@@ -56,6 +58,13 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	game._command("home","")
 	# Use a reproducible expedition for input and collision regressions.
 	system.regenerate(15731)
+	preload("res://solar/living/site_checks.gd").run(game,check)
+	game._command("chart","")
+	game._command("journal","")
+	check.call(game.ui.screen == "journal","open the expedition journal from the station chart")
+	game._command("close","")
+	check.call(game.ui.screen == "chart","closing the journal returns to the current star chart")
+	game._command("close","")
 	game._command("deploy","0")
 	for i in 35:
 		await tree.physics_frame

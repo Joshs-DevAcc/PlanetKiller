@@ -48,7 +48,8 @@ static func populate(body: Body, index: int, seed_value: int) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	dressing._scatter_rubble(index,rng)
-	for k in int(ARCHES.get(index,0)):
+	# Living worlds carve a mineable bridge into the actual geology.
+	for k in (0 if body.layout >= 3 else int(ARCHES.get(index,0))):
 		dressing._raise_arch(index,rng,k)
 	body.excavated.connect(dressing._on_excavated.unbind(2))
 	return dressing

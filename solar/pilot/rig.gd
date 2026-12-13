@@ -355,8 +355,8 @@ func _update_headlamp(delta: float) -> void:
 	headlamp.visible = _lamp_level > .01
 	headlamp.light_energy = 2.4*_lamp_level*_lamp_level*(3.0-2.0*_lamp_level)
 
-## Wind-borne motes on the surface: golden dust on Vesper and Aurelia, snow
-## on Rime, ash on Cinder. `wind` is a world-space drift in m/s.
+## Wind-borne particles use world-space acceleration, tangent to the globe
+## for gusts and along the local vertical for snowfall and rising spores.
 func _make_weather(camera: Camera3D) -> void:
 	weather = GPUParticles3D.new()
 	weather.name = "SurfaceWeather"
@@ -410,6 +410,23 @@ func _make_weather(camera: Camera3D) -> void:
 	weather.draw_pass_1 = quad
 	camera.add_child(weather)
 
+# Reduce the actual emitter pool, not just the visible fraction, on
+# low-power settings. Only a preset change should restart particles.
+const WEATHER_BUDGET := [32,76,140,196,110]
+const DUST_BUDGET := [14,26,48,64,36]
+
+
+func set_weather_quality(value: int) -> void:
+	var quality := clampi(value,0,4)
+	if weather != null and weather.amount != WEATHER_BUDGET[quality]:
+		weather.amount = WEATHER_BUDGET[quality]
+		weather.preprocess = .5 if quality == 0 else 2.0
+		_weather_motion.turbulence_enabled = quality >= 2
+	if dust != null and dust.amount != DUST_BUDGET[quality]:
+		dust.amount = DUST_BUDGET[quality]
+		dust.preprocess = .5 if quality == 0 else 3.0
+
+
 func set_weather(tint: Color, density: float, wind: Vector3) -> void:
 	if weather == null: return
 	var on := density > .01
@@ -422,8 +439,10 @@ func set_weather(tint: Color, density: float, wind: Vector3) -> void:
 	_weather_motion.gravity = wind
 
 ## Shows the drifting cave motes while the pilot is under rock.
-func set_dust(underground: bool) -> void:
-	if dust == null or dust.emitting == underground:
+func set_dust(underground: bool, density := 1.0) -> void:
+	if dust == null: return
+	dust.amount_ratio = clampf(.79*density,0.0,1.0)
+	if dust.emitting == underground:
 		return
 	dust.emitting = underground
 	dust.visible = underground
