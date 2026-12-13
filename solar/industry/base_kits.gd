@@ -5,12 +5,26 @@ extends RefCounted
 
 const CONSTRUCTION := ["foundation", "glass_wall", "archway", "shutter", "railing", "skylight", "ramp"]
 const UTILITY := ["lamp_post", "floodlight", "beacon", "locker", "medbay", "jump_pad", "turret", "crusher"]
-const DECOR := ["flag", "planter", "crates", "mess_table", "bench", "antenna"]
+const DECOR := ["flag", "planter", "crates", "mess_table", "bench", "antenna", "wall_lamp", "wall_shelf", "banner", "wall_screen", "potted_fern", "toolbox", "lantern"]
 const SUPPLIES := ["headlamp", "suit_liner", "repair_patch", "fuel_cell", "power_cell"]
 
 ## Snap families used by outposts.layout().
 const PANELS := ["foundation", "skylight"]
 const WALLS := ["glass_wall", "archway", "shutter", "railing"]
+
+## Decor placement (decor_snap.gd). Wall mounts hang on a wall face or bare
+## rock; their model's back sits at z = 0 and faces out along +z.
+const WALL_MOUNTS := ["wall_lamp", "wall_shelf", "banner", "wall_screen"]
+## Small pieces that can also stand on a table, shelf, locker or crate stack.
+const TABLETOP := ["potted_fern", "toolbox", "lantern", "planter"]
+## Fixtures with a usable top: [height, centre x, centre z, half x, half z].
+const SURFACES := {
+	"mess_table": [0.825, 0.0, 0.0, 1.0, 0.55], "bench": [0.525, 0.0, 0.0, 0.9, 0.22],
+	"wall_shelf": [0.0, 0.0, 0.17, 0.6, 0.16], "locker": [1.95, 0.0, 0.0, 0.7, 0.4],
+	"crates": [1.155, -0.3, 0.05, 0.27, 0.27],
+}
+## Hosts a wall mount can hang on.
+const MOUNT_HOSTS := ["wall", "bulkhead", "support", "railing"]
 
 const LOCKER_CAPACITY := 160
 
@@ -26,6 +40,10 @@ const SIZES := {
 	"flag": Vector3(1.4, 3.3, 0.4), "planter": Vector3(1.5, 0.95, 0.75),
 	"crates": Vector3(1.5, 1.3, 1.3), "mess_table": Vector3(2.1, 1.0, 1.3),
 	"bench": Vector3(1.8, 0.55, 0.5), "antenna": Vector3(0.9, 4.35, 0.9),
+	"wall_lamp": Vector3(0.3, 0.42, 0.26), "wall_shelf": Vector3(1.2, 0.3, 0.34),
+	"banner": Vector3(0.8, 1.3, 0.08), "wall_screen": Vector3(0.96, 0.6, 0.08),
+	"potted_fern": Vector3(0.36, 0.62, 0.36), "toolbox": Vector3(0.56, 0.28, 0.26),
+	"lantern": Vector3(0.2, 0.36, 0.2),
 }
 
 const RECIPES := {
@@ -53,6 +71,13 @@ const RECIPES := {
 	"mess_table": {"name": "Mess table", "desc": "A crew table with a lamp, for the base kitchen.", "group": "Decor", "cost": {"stone": 2, "iron": 1}, "count": 1},
 	"bench": {"name": "Crew bench", "desc": "A simple steel bench.", "group": "Decor", "cost": {"iron": 1}, "count": 1},
 	"antenna": {"name": "Radio mast", "desc": "A lattice mast with a blinking tip.", "group": "Decor", "cost": {"iron": 2, "copper": 1}, "count": 1},
+	"wall_lamp": {"name": "Wall sconce", "desc": "A warm lamp that hangs on a wall, a railing or bare cave rock.", "group": "Decor", "cost": {"copper": 1, "iron": 1}, "count": 2},
+	"wall_shelf": {"name": "Wall shelf", "desc": "Hangs on a wall. Lanterns, ferns and toolboxes sit on top.", "group": "Decor", "cost": {"stone": 1, "iron": 1}, "count": 1},
+	"banner": {"name": "Expedition banner", "desc": "A cloth banner for a wall or a rock face.", "group": "Decor", "cost": {"stone": 1, "copper": 1}, "count": 1},
+	"wall_screen": {"name": "Status screen", "desc": "A glowing wall display for a control room.", "group": "Decor", "cost": {"copper": 2, "quartz": 1}, "count": 1},
+	"potted_fern": {"name": "Potted fern", "desc": "A small plant for tables, shelves and deck corners.", "group": "Decor", "cost": {"stone": 1}, "count": 2},
+	"toolbox": {"name": "Toolbox", "desc": "A red toolbox for a bench, a table or a shelf.", "group": "Decor", "cost": {"iron": 1}, "count": 1},
+	"lantern": {"name": "Field lantern", "desc": "A small warm light for a table, a shelf or the ground.", "group": "Decor", "cost": {"copper": 1, "quartz": 1}, "count": 2},
 	# Supplies (not placed)
 	"headlamp": {"name": "Helmet headlamp", "desc": "Lights the way ahead whenever you are underground.", "group": "Supplies", "cost": {"copper": 2, "quartz": 1}, "equipment": true},
 	"suit_liner": {"name": "Plated suit liner", "desc": "+25 suit integrity and 10% armour against creature attacks.", "group": "Supplies", "cost": {"iron": 6, "copper": 3, "cobalt": 2}, "level": 4, "equipment": true, "bonus": {"suit_integrity": 25.0, "suit_armor": 0.1}},
@@ -81,6 +106,8 @@ static func mat(id: String) -> StandardMaterial3D:
 		"leaf_dark": [Color("#3d7f45"), 0.0, 0.8, null], "soil": [Color("#2c2119"), 0.0, 1.0, null],
 		"warm": [Color("#ffd59a"), 0.0, 0.3, Color("#ffc677")], "red": [Color("#e0524a"), 0.1, 0.4, Color("#ff4a3d")],
 		"grow": [Color("#f3a6ff"), 0.0, 0.3, Color("#e98cff")], "rubber": [Color("#202326"), 0.0, 0.95, null],
+		"clay": [Color("#b0613f"), 0.0, 0.85, null], "toolred": [Color("#c2412f"), 0.25, 0.5, null],
+		"screen": [Color("#57efc6"), 0.0, 0.25, Color("#2fbf9a")],
 	}
 	var spec: Array = specs.get(id, [Color.MAGENTA, 0.0, 0.5, null])
 	var m := StandardMaterial3D.new()
@@ -128,8 +155,11 @@ static func furnish(b, body: StaticBody3D, kind: String) -> void:
 	var lamp: Material = b.online
 	match kind:
 		"foundation":
-			b._box(body, Vector3(2.8, 0.73, 2.8), Vector3(0, -0.185, 0), trim)
+			# The block stops 3 cm under the deck plate. A plate whose top face
+			# shares the block's top plane z-fights into dark stripes.
+			b._box(body, Vector3(2.8, 0.70, 2.8), Vector3(0, -0.20, 0), trim, false)
 			b._box(body, Vector3(2.74, 0.05, 2.74), Vector3(0, 0.155, 0), steel, false)
+			_collide(body, Vector3(2.8, 0.73, 2.8), Vector3(0, -0.185, 0))
 			for s in [-1, 1]:
 				b._box(body, Vector3(2.82, 0.07, 0.07), Vector3(0, 0.12, s * 1.38), amber, false)
 				b._box(body, Vector3(0.07, 0.07, 2.82), Vector3(s * 1.38, 0.12, 0), amber, false)
@@ -137,7 +167,10 @@ static func furnish(b, body: StaticBody3D, kind: String) -> void:
 				for z in [-1, 1]:
 					b._box(body, Vector3(0.5, 0.5, 0.06), Vector3(x * 0.9, -0.2, z * 1.405), steel, false)
 		"skylight":
-			b._box(body, Vector3(2.8, 0.13, 2.8), Vector3(0, 0.065, 0), trim, false)
+			# An open frame: only the rim and ribs are opaque, so the sky shows
+			# through the glass from below.
+			for side in [-1, 1]:
+				b._box(body, Vector3(2.8, 0.13, 0.14), Vector3(0, 0.065, side * 1.33), trim, false)
 			for i in 3:
 				b._box(body, Vector3(0.12, 0.17, 2.8), Vector3((i - 1) * 1.34, 0.085, 0), steel, false)
 			for i in 2:
@@ -299,6 +332,63 @@ static func furnish(b, body: StaticBody3D, kind: String) -> void:
 			b._box(body, Vector3(1.82, 0.03, 0.47), Vector3(0, 0.51, 0), amber, false)
 			for s in [-1, 1]:
 				b._box(body, Vector3(0.08, 0.44, 0.38), Vector3(s * 0.78, 0.22, 0), trim)
+		"wall_lamp":
+			b._box(body, Vector3(0.18, 0.3, 0.03), Vector3(0, 0, 0.015), trim, false)
+			b._box(body, Vector3(0.05, 0.05, 0.16), Vector3(0, 0.05, 0.1), steel, false)
+			_cyl(body, 0.11, 0.15, Vector3(0, 0.08, 0.19), amber, 0.06, 10)
+			_cyl(body, 0.07, 0.06, Vector3(0, -0.02, 0.19), mat("warm"), -1.0, 10)
+			_collide(body, Vector3(0.24, 0.3, 0.26), Vector3(0, 0.02, 0.13))
+		"wall_shelf":
+			b._box(body, Vector3(1.2, 0.04, 0.32), Vector3(0, -0.02, 0.17), mat("crate"))
+			b._box(body, Vector3(1.22, 0.035, 0.03), Vector3(0, -0.02, 0.33), amber, false)
+			for x in [-0.42, 0.42]:
+				b._box(body, Vector3(0.04, 0.26, 0.03), Vector3(x, -0.15, 0.015), trim, false)
+				var brace := BoxMesh.new()
+				brace.size = Vector3(0.035, 0.035, 0.33)
+				_shape(body, brace, Vector3(x, -0.15, 0.14), trim, Vector3(-0.72, 0, 0))
+		"banner":
+			_cyl(body, 0.02, 0.86, Vector3(0, 0.62, 0.05), steel).rotation.z = PI / 2
+			for x in [-0.4, 0.4]:
+				b._box(body, Vector3(0.03, 0.03, 0.05), Vector3(x, 0.62, 0.025), trim, false)
+			b._box(body, Vector3(0.76, 1.18, 0.02), Vector3(0, 0.02, 0.05), mat("cloth"), false)
+			b._box(body, Vector3(0.76, 0.09, 0.026), Vector3(0, -0.36, 0.05), amber, false)
+			b._box(body, Vector3(0.26, 0.26, 0.026), Vector3(0, 0.2, 0.05), trim, false)
+			b._box(body, Vector3(0.12, 0.12, 0.03), Vector3(0, 0.2, 0.05), amber, false)
+			b._box(body, Vector3(0.8, 0.04, 0.04), Vector3(0, -0.59, 0.05), steel, false)
+			_collide(body, Vector3(0.8, 1.3, 0.08), Vector3(0, 0, 0.05))
+		"wall_screen":
+			b._box(body, Vector3(0.96, 0.6, 0.05), Vector3(0, 0, 0.025), trim)
+			b._box(body, Vector3(0.86, 0.5, 0.02), Vector3(0, 0, 0.055), mat("screen"), false)
+			for i in 4:
+				var h := 0.08 + 0.06 * i
+				b._box(body, Vector3(0.1, h, 0.012), Vector3(-0.24 + 0.16 * i, -0.19 + h * 0.5, 0.068), amber, false)
+			b._box(body, Vector3(0.3, 0.025, 0.012), Vector3(0.22, 0.16, 0.068), b.standby, false)
+			b._box(body, Vector3(0.22, 0.025, 0.012), Vector3(0.18, 0.1, 0.068), b.standby, false)
+		"potted_fern":
+			_cyl(body, 0.15, 0.22, Vector3(0, 0.11, 0), mat("clay"), 0.17, 10)
+			_cyl(body, 0.15, 0.02, Vector3(0, 0.21, 0), mat("soil"), -1.0, 10)
+			for i in 6:
+				var frond := PrismMesh.new()
+				frond.size = Vector3(0.1, 0.34 + (i % 2) * 0.08, 0.05)
+				var lean := Vector3(0.45, i * TAU / 6.0, 0)
+				_shape(body, frond, Vector3(sin(i * TAU / 6.0) * 0.07, 0.37, cos(i * TAU / 6.0) * 0.07), mat("leaf" if i % 2 else "leaf_dark"), lean)
+			_collide(body, Vector3(0.3, 0.6, 0.3), Vector3(0, 0.3, 0))
+		"toolbox":
+			b._box(body, Vector3(0.56, 0.2, 0.26), Vector3(0, 0.1, 0), mat("toolred"))
+			b._box(body, Vector3(0.57, 0.03, 0.27), Vector3(0, 0.2, 0), trim, false)
+			b._box(body, Vector3(0.3, 0.03, 0.03), Vector3(0, 0.27, 0), steel, false)
+			for x in [-0.14, 0.14]:
+				b._box(body, Vector3(0.03, 0.06, 0.03), Vector3(x, 0.235, 0), steel, false)
+			b._box(body, Vector3(0.06, 0.04, 0.01), Vector3(0, 0.15, -0.135), amber, false)
+			_collide(body, Vector3(0.56, 0.28, 0.26), Vector3(0, 0.14, 0))
+		"lantern":
+			_cyl(body, 0.09, 0.04, Vector3(0, 0.02, 0), trim, -1.0, 8)
+			_cyl(body, 0.065, 0.2, Vector3(0, 0.14, 0), mat("warm"), -1.0, 8)
+			for i in 4:
+				b._box(body, Vector3(0.015, 0.2, 0.015), Vector3(cos(i * PI / 2) * 0.075, 0.14, sin(i * PI / 2) * 0.075), trim, false)
+			_cyl(body, 0.09, 0.06, Vector3(0, 0.27, 0), trim, 0.04, 8)
+			b._box(body, Vector3(0.1, 0.06, 0.015), Vector3(0, 0.33, 0), steel, false)
+			_collide(body, Vector3(0.18, 0.36, 0.18), Vector3(0, 0.18, 0))
 		"antenna":
 			b._box(body, Vector3(0.9, 0.12, 0.9), Vector3(0, 0.06, 0), trim)
 			for x in [-1, 1]:
@@ -324,6 +414,12 @@ static func decorate(b, body: StaticBody3D, kind: String) -> void:
 			_light(body, OmniLight3D.new(), Vector3(0, 2.3, 0), Color("#ffd59a"), 1.6, 12.0)
 		"mess_table":
 			_light(body, OmniLight3D.new(), Vector3(0.6, 1.2, 0.1), Color("#ffd59a"), 0.6, 4.0)
+		"wall_lamp":
+			_light(body, OmniLight3D.new(), Vector3(0, -0.05, 0.3), Color("#ffd59a"), 0.9, 6.0)
+		"lantern":
+			_light(body, OmniLight3D.new(), Vector3(0, 0.2, 0), Color("#ffd59a"), 0.6, 4.5)
+		"wall_screen":
+			_light(body, OmniLight3D.new(), Vector3(0, 0, 0.3), Color("#57efc6"), 0.25, 2.0)
 		"floodlight":
 			var spot := SpotLight3D.new()
 			_light(body, spot, Vector3(0, 3.3, -0.25), Color("#fff0d6"), 3.0, 34.0)

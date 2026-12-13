@@ -513,7 +513,7 @@ func refresh_port() -> void:
 	var next := port_target+1
 	var unlock := ""
 	if next < world.body_count() and not world.can_land(next):
-		unlock = "   /   50%% for %s" % world.body_name(next)
+		unlock = "   /   %d%% for %s" % [roundi(world.route_threshold(port_target)*100.0), world.body_name(next)]
 	port_fraction.text = "%.1f%%%s" % [cleared*100.0,unlock]
 
 
@@ -1113,7 +1113,8 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 			if selected == Orbits.CROWN:
 				_txt(v,"Ilyra · Central crownworld",18,AMBER,true,true)
 			else:
-				_txt(v,"Orbit · %d min per revolution" % roundi(Orbits.PERIODS[selected]/60.0),15,MUTED,false,true)
+				_txt(v,"Orbit · %d min per revolution" % roundi(world.orbits.periods[selected]/60.0),15,MUTED,false,true)
+			_txt(v,world.size_label(selected),15,MUTED,false,true)
 		_txt(v,world.geology(selected),16,TEXT,true,true)
 		if not core_status.is_empty() and world.can_land(selected):
 			_txt(v,core_status,14,MUTED,false,true)

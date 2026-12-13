@@ -7,6 +7,7 @@ const BeltPreview = preload("res://solar/industry/belt_preview.gd")
 const Freight = preload("res://solar/industry/freight.gd")
 const Catalog = preload("res://solar/economy/catalog.gd")
 const Kits = preload("res://solar/industry/base_kits.gd")
+const DecorSnap = preload("res://solar/industry/decor_snap.gd")
 const KITS := Plans.KITS
 const BAY := 2.8
 const HEIGHT := 2.45
@@ -93,6 +94,9 @@ func layout(kind: String, hit: Dictionary, center: Vector3, heading: Vector3, tu
 	if kind in Plans.LINKS:
 		var snap: Variant = BeltSnap.layout(self, kind, hit, center, turns, deck_up)
 		if snap is Dictionary: return snap
+	if DecorSnap.handles(kind):
+		var decor: Variant = DecorSnap.layout(self, kind, hit, center, turns, deck_up)
+		if decor is Dictionary: return decor
 	var point: Vector3 = hit.position
 	var normal := (point - center).normalized() if deck_up.is_zero_approx() else deck_up
 	var direction := heading.slide(normal)
@@ -459,6 +463,9 @@ func validate_supports() -> void:
 		if not part.get_meta("anchored"): continue
 		var anchor: Vector3 = part.global_position - world.center_of(id)
 		var up: Vector3 = part.global_basis.y
+		if part.get_meta("kit") in Kits.WALL_MOUNTS:
+			if not DecorSnap.supported(world.bodies[id], anchor, part.global_basis): _remove_piece(part)
+			continue
 		if not world.bodies[id].solid_at(anchor-up*.65) and not world.bodies[id].solid_at(anchor-up*1.40):
 			_remove_piece(part)
 	# Parents precede their children in the construction/save order.

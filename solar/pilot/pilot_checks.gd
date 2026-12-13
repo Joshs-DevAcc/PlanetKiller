@@ -197,7 +197,8 @@ static func _check_excavated_landing(tree: SceneTree, pilot, check: Callable) ->
 	world.inherit_landing(planet)
 	pilot.global_position = center + Vector3.UP*(radius + 9.0)
 	# Cut past the center but leave a far wall that a naive radial ray could hit.
-	for i in range(7):
+	# Varied world sizes: enough cuts to pass the centre of a larger Rime too.
+	for i in range(ceili((radius+1.0)/3.6)+1):
 		world.mine(planet, center + Vector3.UP*(radius+1.0-i*3.6), 3.5)
 	var shaft_hit: Vector3 = world.surface_point(planet,Vector3.UP) - center
 	var landed: bool = pilot.land_at(planet)

@@ -95,7 +95,41 @@ static func run(world, check: Callable) -> void:
 	test_body.remaining = floori(test_body.initial_solid * 0.5)
 	check.call(world.can_land(1) and not world.can_land(2), "crossing exactly half of a world opens only the following route")
 	test_body.remaining = prior
+	_size_checks(world, check)
 	world.restore(original)
+
+
+static func _size_checks(world, check: Callable) -> void:
+	const Orbits = preload("res://solar/world/orbits.gd")
+	world.restore({"layout":3,"seed":32918})
+	var classic: Array = world.radii.duplicate()
+	check.call(world.size_scheme == 0 and world.radius_of(8) < 32.0, "a save from before varied worlds keeps its original planet sizes")
+	world.regenerate(32918)
+	var giants := 0
+	var dwarfs := 0
+	var apart := true
+	for i in world.body_count():
+		giants += int(i > 0 and i < 8 and world.radius_of(i) >= 33.0)
+		dwarfs += int(world.radius_of(i) <= 14.5)
+		if i < Orbits.CROWN:
+			var inner: float = Orbits.reach(Orbits.CROWN if i == 0 else i - 1, world.radius_of(Orbits.CROWN if i == 0 else i - 1))
+			var floor_gap: float = world.orbits.lane_floor[i] - (world.orbits.lane_floor[i-1] if i > 0 else 0.0)
+			apart = apart and floor_gap >= inner + Orbits.reach(i, world.radius_of(i)) + 6.0
+			apart = apart and world.orbits.position_at(i, 0.0).distance_to(world.orbits.position_at(i, 1.0)) < 1.0
+	check.call(world.radius_of(0) == classic[0] and giants == 2 and dwarfs >= 1 and world.radius_of(8) > world.radii.slice(0, 8).max(), "a new expedition keeps Vesper's size and draws two giants, a dwarf and a larger Ilyra")
+	check.call(apart, "varied worlds push their orbits apart so neighbours and Cinder's rings never touch")
+	var giant: int = world.radii.find(world.radii.slice(1, 8).max())
+	check.call(world.route_threshold(giant) < 0.25 and world.route_threshold(0) == 0.5, "a giant opens the next route at a smaller share than an average world")
+	var saved: Dictionary = world.serialize()
+	world.restore({"layout":3,"seed":32918})
+	world.restore(saved)
+	check.call(saved.get("sizes") == 1 and world.radii == saved_radii(saved), "varied planet sizes round-trip through a save")
+
+
+static func saved_radii(saved: Dictionary) -> Array:
+	var centers: Array[Vector3] = []
+	centers.assign(preload("res://solar/world/system.gd").CENTERS)
+	return preload("res://solar/world/system.gd")._layout_radii(int(saved.seed), int(saved.layout), centers, int(saved.get("sizes", 0)))
 
 
 static func _ray(world, center: Vector3, surface: Vector3, outward: Vector3) -> Dictionary:

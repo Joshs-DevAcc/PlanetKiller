@@ -130,6 +130,7 @@ static func _placement(tree: SceneTree, Kits, check: Callable) -> bool:
 	var over: Dictionary = build.layout("ceiling", {"collider": rail, "position": rail.global_position + up, "normal": up}, world.center_of(0), Vector3.FORWARD, 0)
 	check.call(over.is_empty(), "nothing snaps on top of a safety railing")
 	check.call(build.get_node_or_null("Services") != null, "every base runs its fixture services")
+	preload("res://solar/industry/decor_checks.gd").run(build, world, check)
 	view.queue_free()
 	return true
 
