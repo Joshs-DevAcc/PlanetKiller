@@ -1,5 +1,12 @@
 # Planet Killer gameplay roadmap
 
+## Progression playtest after 0.1.0-rc.1
+
+- Start on Vesper. Check that the first sale and powered tools still work. Inspect a level-locked skill for current XP. Land on Rime and confirm the first visit gives 258 XP once.
+- At **Market → Buy supplies**, compare the pack and hopper preview for **Freight expansion** with an operating auto-bore. Rank one costs 4,000 cr before discounts. Revisit a world, resume a manual save and check the rank and balance stay put.
+- Compare a full run with and without the optional ranks. Record sales, credits spent, and when new research becomes available. Ask playtesters whether they prefer freight to gear or additional rigs and whether they can identify the next unlock.
+- Run `godot --headless --fixed-fps 60 --path . -s res://tests/campaign_run.gd -- 15731` after import. Repeat with `--invest` and with `--drills --invest`. The bot prioritizes its research route and retains a 2,000 cr reserve when buying freight. The investment check requires all nine ranks after the final reload on these test routes. Normal play has no purchase requirement.
+
 ## Early Access candidate
 
 The [release test report](STEAM_EARLY_ACCESS.md) covers five campaign seeds and a second route using picks and powered drills alone. Recheck the atlas, restored progress and all nine breakups before shipping a change to world generation or progression. Keep the automated hour of mixed freight, the 24-rig fleet and the four conveyor-trial mining paths as separate load tests.

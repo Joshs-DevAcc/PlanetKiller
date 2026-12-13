@@ -9,6 +9,20 @@ For the integrated quarry art and current screenshots, read docs/ART_DIRECTION.m
 Proposed campaign features and the first physics encounter are in docs/GAMEPLAY_ROADMAP.md.
 
 
+EXPEDITION PROGRESSION PLAYTEST
+-------------------------------
+
+After 0.1.0-rc.1, the cost of the next level is 24 + 18L + 16 max(0,L-5)^2
+at level L. Level six still takes 390 total XP. A first landing pays 8 XP
+plus 250 per previously visited world. Returning pilots keep their level, XP,
+equipment and prior landings. Repeated landings pay nothing.
+
+Market > Buy supplies > Freight expansion offers one optional rank per distinct
+world visited. A rank adds 60 backpack units after compression and 8 hopper
+units to every auto-bore. Trade discounts apply to the 1,300,000 cr total.
+The expedition saves freight_rank separately from research and lifetime income.
+Older slots start at rank zero and immediately qualify for past landings.
+
 WINDOWS EARLY ACCESS CANDIDATE
 ------------------------------
 
