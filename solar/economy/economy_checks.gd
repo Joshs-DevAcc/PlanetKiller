@@ -5,11 +5,12 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 
 static func run(check: Callable) -> void:
 	preload("res://solar/economy/technology_checks.gd").run(check)
+	_freight(check)
 	var pace := Progression.new()
 	pace.gain_xp(390)
-	check.call(pace.level == 6 and pace.xp == 0 and pace.xp_next() == 136, "the first five level costs still total 390 XP before progression slows")
+	check.call(pace.level == 6 and pace.xp == 0 and pace.xp_next() == 148, "the first five level costs still total 390 XP before progression slows")
 	pace.gain_xp(9610)
-	check.call(pace.level >= 19 and pace.level <= 22, "10,000 XP reaches advanced research without racing past it (level %d)" % pace.level)
+	check.call(pace.level >= 15 and pace.level <= 17, "10,000 XP reaches advanced research without racing past it (level %d)" % pace.level)
 	pace.restore({"level":132, "xp":2300})
 	check.call(pace.level == 132 and pace.xp == 2300, "returning miners keep levels and banked XP above the research tree")
 	var state := Progression.new()
@@ -114,3 +115,41 @@ static func run(check: Callable) -> void:
 	check.call(previous.has_vehicle("hovercraft") and previous.installed("hover_vector") and previous.atlas_complete(),"legacy rover ownership and its upgrades transfer into the hovercraft tree; completed atlases remain filed")
 	check.call(state.stat("hover_speed") > 12.0 and state.stat("hover_radius") > 3.6 and state.stat("hover_reach") > 8 and state.stat("hover_cycle") < .50,"specializing the surface craft improves handling, cutter reach and throughput")
 	check.call(reloaded.serialize() == stored and reloaded.tool_id() == "prism_drill" and reloaded.atlas_complete(), "JSON save round-trip preserves cargo, kits, equipment, research, contracts and level")
+
+static func _freight(check: Callable) -> void:
+	var eco := Progression.new()
+	eco.set_world_count(9)
+	eco.credits = 1300000
+	var first: String = eco.freight_offer().id
+	check.call(eco.perform("market",first) == "Unavailable", "freight ranks require distinct landings even with enough money")
+	eco.visit(0)
+	eco.credits = 3999
+	check.call(eco.perform("market",first) == "Unavailable" and eco.credits == 3999, "freight rejects an unaffordable rank without charging")
+	eco.credits = 1300000
+	var all_paid := true
+	for i in 9:
+		eco.visit(i)
+		var offer := eco.freight_offer()
+		var balance := eco.credits
+		var income := eco.lifetime_credits
+		if not offer.enabled or eco.perform("market",offer.id) == "Unavailable":
+			all_paid = false
+			break
+		eco.visit(i)
+		all_paid = all_paid and balance - eco.credits == offer.price and eco.lifetime_credits == income
+		all_paid = all_paid and eco.hold_capacity() == 120 + 60 * (i+1) and eco.stat("bore_capacity") == 16 + 8 * (i+1)
+		all_paid = all_paid and not eco.freight_offer().enabled and eco.perform("market",offer.id) == "Unavailable"
+		if i == 0:
+			eco.visit(1)
+			check.call(eco.freight_offer().enabled and eco.perform("market",first) == "Unavailable", "a stale rank cannot spend credits on its unlocked successor")
+	check.call(all_paid and eco.credits == 0 and eco.freight_rank == 9 and eco.next_landing_xp() == 0, "nine freight ranks cost 1.3M and increase both live capacities exactly once per world")
+	var equivalent := Progression.new()
+	equivalent.gain_xp(9072)
+	check.call(eco.level == equivalent.level and eco.xp == equivalent.xp, "only first landings award the nine discovery grants")
+	var packed := eco.serialize()
+	eco.restore(JSON.parse_string(JSON.stringify(packed)))
+	check.call(eco.freight_rank == 9 and eco.collect({"stone":800},0).stone == 660 and not eco.can_mine(), "a restored freight pack collects up to its new limit")
+	eco.restore({"landings":{"0":true}, "research":{"market_contacts":true}})
+	check.call(eco.freight_rank == 0 and eco.hold_capacity() == 120 and eco.freight_offer().price == 3600, "a legacy slot keeps landing eligibility and trade discounts without inheriting freight")
+	eco.restore({"landings":{"0":true}, "freight_rank":55})
+	check.call(eco.freight_rank == 1 and eco.stat("bore_capacity") == 24, "invalid stored ranks are bounded by real landings")

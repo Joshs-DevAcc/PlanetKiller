@@ -425,6 +425,8 @@ static func describe(eco, tab: String, id: String) -> Dictionary:
 			if Catalog.TOOLS.has(id):
 				return _tool(eco, id)
 		"market":
+			if id.begins_with("buy_freight_"):
+				return _freight(eco)
 			if id == "sell_all":
 				return _sell_all(eco)
 			if id.begins_with("sell_") and Catalog.ORES.has(id.trim_prefix("sell_")):
@@ -751,6 +753,29 @@ static func _sell_all(eco) -> Dictionary:
 		{"key": "cargo", "label": "Cargo used", "now": "%d/%d" % [eco.cargo_used(), eco.hold_capacity()], "next": "0/%d" % eco.hold_capacity(), "same": eco.cargo_used() == 0, "better": true},
 		{"key": "credits", "label": "Credits", "now": str(eco.credits), "next": str(eco.credits + total), "same": total == 0, "better": true},
 	]
+	return facts
+
+static func _freight(eco) -> Dictionary:
+	var offer: Dictionary = eco.freight_offer()
+	var facts := _empty("Logistics", offer.title)
+	facts.what = "Permanent backpack and hopper space for this expedition. Includes deployed auto-bores."
+	facts.use = "Land on a different world to unlock each rank. Buy unlocked ranks here whenever you can afford them."
+	if eco.next_landing_xp() > 0:
+		facts.notes.append("Next new world · +%d XP and one more rank available." % eco.next_landing_xp())
+	if not offer.has("price"):
+		facts.example = "All ranks installed. " + offer.detail
+		return facts
+	var before := metrics(eco)
+	var after := _with(eco, func(copy): copy.freight_rank += 1)
+	facts.example = "With three bores, this rank buffers %d extra ore across their hoppers." % (3 * eco.HOPPER_PER_RANK)
+	facts.compare_label = "Now → after buying"
+	facts.stats = compare(before, after, ["cargo", "bore_capacity"])
+	if eco.metric("visited") <= eco.freight_rank:
+		facts.requires.append("Distinct landings · %d/%d" % [eco.metric("visited"), eco.freight_rank + 1])
+	if eco.credits < offer.price:
+		facts.requires.append("Earn %d more credits." % (offer.price - eco.credits))
+	else:
+		facts.notes.append("%d cr left after purchase." % (eco.credits - offer.price))
 	return facts
 
 static func _stock(eco, item: String) -> Dictionary:

@@ -2,6 +2,11 @@ extends RefCounted
 
 const Catalog = preload("res://solar/economy/catalog.gd")
 
+# One optional freight expansion per distinct landing, paid for once per expedition.
+const FREIGHT_PRICES := [4000, 16000, 35000, 65000, 100000, 150000, 210000, 300000, 420000]
+const PACK_PER_RANK := 60
+const HOPPER_PER_RANK := 8
+var freight_rank := 0
 var credits: int = 18
 ## Every credit ever paid to this expedition (sales, contracts, bounties).
 var lifetime_credits: int = 0
@@ -78,6 +83,9 @@ func stat(id: String) -> float:
 		for contract in _claimed:
 			_add_bonuses(Catalog.CONTRACTS[contract].get("bonus", {}))
 		_stats.cargo_capacity = floorf(float(_stats.cargo_capacity) * (1.0 + float(_stats.get("stack_bonus", 0.0))) * (1.0 + float(_stats.get("compression", 0.0))))
+		# Flat additions after compression keep the listed gains exact for every build.
+		_stats.cargo_capacity += freight_rank * PACK_PER_RANK
+		_stats.bore_capacity += freight_rank * HOPPER_PER_RANK
 	return float(_stats.get(id, 0.0))
 
 func _add_bonuses(bonuses: Dictionary) -> void:
@@ -165,10 +173,13 @@ func collect(yields: Dictionary, body: int) -> Dictionary:
 	_xp_remainder = clampf(earned - floori(earned + 0.000001), 0.0, 0.999999)
 	return accepted
 
+func next_landing_xp() -> int:
+	return 8 + 250 * _landings.size() if _landings.size() < _world_count else 0
+
 func visit(body: int) -> void:
 	if body >= 0 and body < _world_count and not _landings.has(str(body)):
+		_gain_xp(next_landing_xp())
 		_landings[str(body)] = true
-		_gain_xp(8)
 
 func record_excavation(body: int, fraction: float) -> void:
 	if body >= 0 and body < _world_count:
@@ -187,7 +198,7 @@ func xp_next() -> int:
 	# Keep the starter tools on their original schedule through level six.
 	# Later, a full industrial load should not skip several research tiers.
 	var advanced := maxi(0, level - 5)
-	return 24 + 18 * level + 4 * advanced * advanced
+	return 24 + 18 * level + 16 * advanced * advanced
 
 ## Experience earned outside mining, such as a creature bounty.
 func gain_xp(amount: int) -> void:
@@ -300,8 +311,31 @@ func sale_multiplier(id: String) -> float:
 	return 1.0 + stat("sale_bonus") + (stat("rare_sale") if _rare(id) else 0.0)
 
 ## Station stock price after Trade discounts. Discounts never exceed 40%.
+func _discounted(price: int) -> int:
+	return maxi(1, roundi(price * (1.0 - clampf(stat("stock_discount"), 0.0, 0.4))))
+
 func stock_price(id: String) -> int:
-	return maxi(1, roundi(int(Catalog.STOCK[id].price) * (1.0 - clampf(stat("stock_discount"), 0.0, 0.4))))
+	return _discounted(int(Catalog.STOCK[id].price))
+
+func freight_limit() -> int:
+	return mini(_world_count, FREIGHT_PRICES.size())
+
+func freight_offer() -> Dictionary:
+	var limit := freight_limit()
+	if freight_rank >= limit:
+		return _row("buy_freight_max", "Freight expansion · %d/%d" % [limit,limit],
+			"+%d pack · +%d per bore" % [limit * PACK_PER_RANK, limit * HOPPER_PER_RANK], "Installed", false)
+	var rank := freight_rank + 1
+	var price := _discounted(FREIGHT_PRICES[freight_rank])
+	var unlocked := _landings.size() >= rank
+	var detail := "%d cr · +%d pack · +%d per bore" % [price, PACK_PER_RANK, HOPPER_PER_RANK]
+	if not unlocked:
+		detail += " · Land on %d/%d worlds" % [_landings.size(),rank]
+	# Include the rank in the action so double-clicks cannot buy the next tier.
+	var offer := _row("buy_freight_%d" % rank, "Freight expansion · %d/%d" % [rank,limit],
+		detail, "Buy" if unlocked else "Locked", unlocked and credits >= price)
+	offer.price = price
+	return offer
 
 ## Commission pay after Trade and Base bonuses.
 func contract_pay(id: String) -> int:
@@ -319,6 +353,7 @@ func _market_rows() -> Array:
 		var value := _sale_value(id)
 		var detail := "%d in cargo · %d cr base/unit · %d cr for lot" % [amount_of(id), ore.price, value]
 		results.append(_row("sell_" + id, ore.name, detail, "Sell lot", value > 0))
+	results.append(freight_offer())
 	for id in Catalog.STOCK:
 		var article: Dictionary = Catalog.STOCK[id]
 		var price := stock_price(id)
@@ -491,6 +526,11 @@ func perform(tab: String, id: String) -> String:
 				credits += earned
 				lifetime_credits += earned
 				return "Sold cargo for %d cr" % earned
+			if id.begins_with("buy_freight_"):
+				credits -= int(selection.price)
+				freight_rank += 1
+				_stats.clear()
+				return "Freight %d · +%d pack · +%d per bore" % [freight_rank, PACK_PER_RANK, HOPPER_PER_RANK]
 			var purchase := id.trim_prefix("buy_")
 			var article: Dictionary = Catalog.STOCK[purchase]
 			credits -= stock_price(purchase)
@@ -525,7 +565,7 @@ func serialize() -> Dictionary:
 		"items": items.duplicate(), "equipment": _equipment.duplicate(), "research": _research.duplicate(),
 		"claimed": _claimed.duplicate(), "landings": _landings.duplicate(), "samples": _samples.duplicate(),
 		"best_cut": _best_cut.duplicate(), "lifetime_ores": _lifetime_ores.duplicate(), "batches": _batches,
-		"lifetime_credits": lifetime_credits,
+		"lifetime_credits": lifetime_credits, "freight_rank": freight_rank,
 	}
 
 func _counts(raw: Variant, allowed: Array) -> Dictionary:
@@ -610,13 +650,15 @@ func restore(data: Dictionary) -> void:
 			_research["hover_coils"] = true
 			_research["hover_vector"] = true
 	_claimed = _flags(data.get("claimed", {}), Catalog.CONTRACTS.keys())
-	_stats.clear()
-	tool_energy = clampf(float(data.get("tool_energy", stat("tool_capacity"))), 0.0, stat("tool_capacity"))
-	_restore_specialist(data.get("specialist", {}))
 	var worlds := []
 	for i in _world_count:
 		worlds.append(str(i))
 	_landings = _flags(data.get("landings", {}), worlds)
+	var rank: Variant = data.get("freight_rank", 0)
+	freight_rank = clampi(int(rank), 0, mini(_landings.size(), freight_limit())) if rank is int or rank is float else 0
+	_stats.clear()
+	tool_energy = clampf(float(data.get("tool_energy", stat("tool_capacity"))), 0.0, stat("tool_capacity"))
+	_restore_specialist(data.get("specialist", {}))
 	_samples = _flags(data.get("samples", {}), worlds)
 	_lifetime_ores = _counts(data.get("lifetime_ores", {}), Catalog.ORES.keys())
 	_batches = maxi(0, int(data.get("batches", 0)))

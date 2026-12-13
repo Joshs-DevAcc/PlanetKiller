@@ -1501,7 +1501,7 @@ func _describe_skill(id: String) -> void:
 			var worth: int = eco.cargo_value()
 			_txt(inspector,"Earn %d more credits.%s" % [shortfall," Your cargo sells for %d cr (press S)." % worth if worth > 0 else ""],15,MUTED,false,true)
 		if eco.level < item.level:
-			_txt(inspector,"Reach level %d (current level %d)." % [item.level,eco.level],15,AMBER,false,true)
+			_txt(inspector,"Requires level %d. Level %d · %d/%d XP." % [item.level,eco.level,eco.xp,eco.xp_next()],15,AMBER,false,true)
 		if item.get("equipment","") == "hovercraft" and not eco.has_vehicle("hovercraft"):
 			_txt(inspector,"A hovercraft is required.",15,AMBER,false,true)
 			_act(inspector,"View hovercraft blueprint",_show_vehicle_recipe,false,true)

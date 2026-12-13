@@ -23,6 +23,7 @@ static func _coverage(check: Callable) -> void:
 	for id in Catalog.RECIPES: entries.append(["craft", id])
 	for id in Catalog.RESEARCH: entries.append(["research", id])
 	entries.append(["market", "sell_all"])
+	entries.append(["market", eco.freight_offer().id])
 	for id in Catalog.ORES: entries.append(["market", "sell_" + id])
 	for id in Catalog.STOCK: entries.append(["market", "buy_" + id])
 	var missing := PackedStringArray()
@@ -49,6 +50,13 @@ static func _formulas(check: Callable) -> void:
 	var eco := Progress.new()
 	eco.credits = 100000
 	eco.level = 30
+	var freight := Progress.new()
+	freight.visit(0)
+	freight.credits = 4000
+	var offer := freight.freight_offer()
+	var preview := Facts.describe(freight,"market",offer.id)
+	freight.perform("market",offer.id)
+	check.call(_row(preview,"cargo").get("next") == Facts.format("cargo",freight.hold_capacity()) and _row(preview,"bore_capacity").get("next") == Facts.format("bore_capacity",freight.stat("bore_capacity")), "freight previews match the installed pack and hopper")
 	var radius: Dictionary = _row(Facts.describe(eco, "research", "edge"), "radius")
 	eco.perform("research", "edge")
 	check.call(radius.get("now") == "1.55 m" and radius.get("next") == Facts.format("radius", eco.stat("radius")), "research shows the actual cut radius before and after (%s → %s)" % [radius.get("now"), radius.get("next")])
