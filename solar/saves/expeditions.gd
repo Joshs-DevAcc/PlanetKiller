@@ -88,7 +88,12 @@ func _meta(id: String) -> Dictionary:
 	return {}
 
 static func valid(data: Variant) -> bool:
-	return data is Dictionary and data.get("version") in [1,2,3] and data.get("world") is Dictionary and data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary and data.get("freight",{}) is Dictionary
+	if not data is Dictionary or not data.get("world") is Dictionary: return false
+	if data.get("version") == 4:
+		if not Worlds.valid_volumes(data.world): return false
+	elif not data.get("version") in [1,2,3] or not data.world.get("layout",0) in [0,1,2]:
+		return false
+	return data.get("economy") is Dictionary and data.get("pilot") is Dictionary and data.get("structures",[]) is Array and data.get("cores",[]) is Array and data.get("extractors",[]) is Array and data.get("shift",{}) is Dictionary and data.get("freight",{}) is Dictionary
 
 func _preview(data: Dictionary, seconds: float, stamp: int) -> Dictionary:
 	var pilot: Dictionary = data.pilot

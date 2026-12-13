@@ -3,6 +3,7 @@ extends Node3D
 ## are part of the expedition save; starting the game never simulates missed time.
 signal spoil_ejected(body: int, outlet: Vector3, ore: Dictionary)
 const Catalog = preload("res://solar/economy/catalog.gd")
+const Body = preload("res://solar/world/body.gd")
 const MAX_RIGS := 6
 const SEPARATION := 5.0
 const ROUTES := ["Straight", "Zigzag", "Spiral", "Open pit"]
@@ -89,9 +90,12 @@ func deploy(pos: Vector3, body: int, route := 0, front := Vector3.ZERO, attached
 
 func _frame(pos: Vector3, body: int, front: Vector3) -> Transform3D:
 	var up := (pos-Vector3(_world.center_of(body))).normalized()
+	return Transform3D(_orientation(up, front),pos)
+
+func _orientation(up: Vector3, front: Vector3) -> Basis:
 	var axis := (Vector3.BACK if front.is_zero_approx() else front).slide(up)
 	if axis.length_squared() < .01: axis = Vector3.RIGHT.slide(up)
-	return Transform3D(Basis.looking_at(axis.normalized(),up),pos)
+	return Basis.looking_at(axis.normalized(),up)
 
 func pit_width() -> float:
 	return maxf(3.0, _economy.stat("bore_width"))
@@ -265,7 +269,11 @@ func _physics_process(delta: float) -> void:
 			if not site.has("cells") and site.stop.is_empty() and not _hopper_blocked(site):
 				if planned_pit: continue
 				planned_pit = true
+			# Coalesce adjacent contacts on a fast cutter into one remesh per tick.
+			var terrain = _world.bodies[site.body]
+			terrain.begin_batch()
 			_advance_pit(site, delta)
+			terrain.end_batch()
 			_pose_cutter(site)
 			continue
 		if not site.stop.is_empty() or _hopper_blocked(site):
@@ -312,21 +320,29 @@ func _stroke(site: Dictionary) -> void:
 		_status(site)
 		return
 	site.power -= 1.0
-	# The 1 m density lattice is centered on each planet. A 1.13 m cut at a
-	# lattice site removes at most seven solid samples; a 0.76 m cut at most one.
-	# Using the narrower cut near capacity keeps every paid unit inside the hopper.
-	point = center + (point - center).round()
 	var room := _capacity() - _count(site.hopper)
-	var obtained: Dictionary = _world.mine(body, point, 1.13 if room >= 7 or _economy.installed("spoil_ejector") else 0.76)
-	site.depth += STROKE
-	if obtained.is_empty():
+	var eject: bool = _economy.installed("spoil_ejector")
+	var report := {}
+	var obtained: Dictionary
+	if _world.bodies[body].layout >= 3:
+		# A packed bin pauses a partially finished pass at the same depth.
+		# Editing only the rock we can store keeps a future pass recoverable.
+		report.max_units = PIT_SAMPLES if eject else mini(room, PIT_SAMPLES)
+		obtained = _world.mine_stroke(body, PackedVector3Array([point]), 1.13, report)
+	else:
+		# The legacy 1 m grid removes seven samples or one near capacity.
+		point = center + (point - center).round()
+		obtained = _world.mine(body, point, 1.13 if room >= 7 or eject else 0.76)
+	if not report.get("blocked",false):
+		site.depth += STROKE
+	if obtained.is_empty() and report.get("removed_samples",0) == 0:
 		site.skips += 1
 		if site.skips >= int(_economy.stat("bore_void_limit")):
 			site.stop = "Open cavity reached"
 	else:
 		site.skips = 0
 		_economy.record_excavation(body, _world.progress(body))
-		_store_cut(site,obtained)
+		if not obtained.is_empty(): _store_cut(site,obtained)
 	_status(site)
 
 # --- Open pit -------------------------------------------------------------
@@ -353,9 +369,16 @@ func _pit_center(site: Dictionary) -> Vector3:
 func _pit_cells(site: Dictionary) -> PackedVector3Array:
 	if site.has("cells"): return site.cells
 	var center: Vector3 = _world.center_of(site.body)
-	var rig_local: Vector3 = site.pos - center
+	var spacing: float = _world.bodies[site.body].spacing
+	var rig_local: Vector3 = site.pos - center if spacing == 1.0 else site.anchor
 	var reference := rig_local.length()
 	var axis := (_pit_center(site) - center).normalized()
+	if spacing != 1.0:
+		# Rebuild solely from the saved local frame. Small drift from subtracting
+		# moving world positions can otherwise reorder cells around the cursor.
+		var up := rig_local.normalized()
+		var forward := -_orientation(up,site.front).z
+		axis = up.rotated(up.cross(forward).normalized(), (site.width + PIT_SETBACK) / reference)
 	var toward := rig_local.normalized().slide(axis)
 	var e1 := toward.normalized() if toward.length_squared() > 1e-6 else axis.cross(Vector3.UP).normalized()
 	var e2 := axis.cross(e1)
@@ -363,14 +386,14 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 	var core := CORE_CLEARANCE + 1.2
 	var deepest := reference - core
 	var middle := axis * (reference - deepest*0.5)
-	var extent := ceili(maxf(width + 2.0, deepest*0.5 + 5.0))
-	var hub := middle.round()
+	var extent := ceili(maxf(width + 2.0, deepest*0.5 + 5.0) / spacing)
+	var hub := (middle / spacing).round()
 	var rows := []
 	var edge_cosine := cos(minf(PI*.5,width/reference))
 	for x in range(-extent, extent + 1):
 		for y in range(-extent, extent + 1):
 			for z in range(-extent, extent + 1):
-				var cell := hub + Vector3(x, y, z)
+				var cell := (hub + Vector3(x, y, z)) * spacing
 				var radius := cell.length()
 				if radius < core or radius > reference + 4.0: continue
 				var direction := cell / radius
@@ -390,8 +413,8 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 					if lap > 0 and floor_depth - depth >= RAMP_HEADROOM: continue
 				# Sweep concentric benches, then start the next layer at the
 				# same edge. The angular seam is beside the previous lap.
-				var layer := floori(depth)
-				var ring := floori(rho / 1.25)
+				var layer := floori(depth / spacing)
+				var ring := floori(rho / (1.25 * spacing))
 				var band := ring if posmod(layer,2) == 0 else -ring
 				rows.append([layer,band,turn,cell])
 	rows.sort_custom(func(a,b):
@@ -417,7 +440,7 @@ func _cut_blocked(site: Dictionary, point: Vector3, mask := 1 | 2) -> bool:
 	return false
 
 # The head must physically reach a solid cell before the terrain or hopper
-# changes. A motor stroke pays for seven contacts, spread across its interval.
+# changes. A motor stroke pays for seven cubic metres, spread across its interval.
 func _advance_pit(site: Dictionary, delta: float) -> void:
 	if not site.stop.is_empty() or _hopper_blocked(site): return
 	if _world.is_fractured(site.body):
@@ -426,8 +449,11 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 	var cells := _pit_cells(site)
 	var terrain = _world.bodies[site.body]
 	var center: Vector3 = _world.center_of(site.body)
-	var cadence: float = _economy.stat("bore_interval") / (PIT_SAMPLES * maxf(1.0,_economy.stat("bore_output")))
-	var speed := maxf(4.0,1.5 / cadence)
+	# Store unspent motor credit in the same exact shares as the ore ledger.
+	var share := Body.SAMPLE_SHARE if terrain.layout >= 3 else 1
+	var budget := PIT_SAMPLES * (Body.WHOLE_UNIT if terrain.layout >= 3 else 1)
+	var cadence: float = _economy.stat("bore_interval") * share / (budget * maxf(1.0,_economy.stat("bore_output")))
+	var speed := maxf(4.0,1.5 * terrain.spacing / cadence)
 	var head: MeshInstance3D = site.cutter
 	var left := delta
 	for scan in PIT_SCAN:
@@ -444,7 +470,7 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 		if not terrain.solid_at(cell):
 			site.step += 1
 			continue
-		if site.contacts == 0 and site.power < 1.0: return
+		if site.contacts < share and site.power < 1.0: return
 		var point := center + cell
 		var aim := point + cell.normalized() * 1.15
 		var travel := head.global_position.distance_to(aim) / speed
@@ -463,15 +489,16 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 		if _cut_blocked(site,point):
 			if site.deferred < 0: site.deferred = site.step-1
 			continue
-		var obtained: Dictionary = _world.mine(site.body,point,.76)
-		if obtained.is_empty(): continue
-		if site.contacts == 0:
+		# One contact crosses one sample. It can pay at most one whole unit,
+		# so even a hopper with a single slot left can accept this contact.
+		var obtained: Dictionary = _world.mine(site.body,point,.76 * terrain.spacing)
+		if site.contacts < share:
 			site.power -= 1.0
-			site.contacts = PIT_SAMPLES
-		site.contacts -= 1
+			site.contacts += budget
+		site.contacts -= share
 		site.timer = cadence
 		_economy.record_excavation(site.body,_world.progress(site.body))
-		_store_cut(site,obtained)
+		if not obtained.is_empty(): _store_cut(site,obtained)
 		site.dust.restart()
 		site.dust.emitting = true
 
@@ -626,7 +653,9 @@ func serialize() -> Array:
 			"step":site.step, "width":site.width, "deferred":site.deferred,"front":site.front})
 		if site.passes > 0: data[-1]["passes"] = site.passes
 		if site.route == PIT:
-			data[-1].merge({"sweep_version":1,"head":site.cutter.global_position,"contacts":site.contacts,"spin":site.spin})
+			var fine: bool = _world.bodies[site.body].layout >= 3
+			data[-1].merge({"sweep_version":2 if fine else 1,"head":site.cutter.global_position,"contacts":site.contacts,"spin":site.spin})
+			if fine: data[-1].anchor = site.anchor
 	return data
 
 func restore(data: Array) -> void:
@@ -657,7 +686,11 @@ func restore(data: Array) -> void:
 			var remaining := mini(int(site.power),int(_economy.stat("bore_output"))-1)
 			site.passes = clampi(int(entry.get("passes",0)),0,maxi(0,remaining))
 		else:
-			if entry.get("sweep_version",0) != 1:
+			var fine: bool = _world.bodies[body].layout >= 3
+			var anchor: Variant = entry.get("anchor")
+			if fine and anchor is Vector3 and anchor.is_finite() and anchor.distance_to(site.anchor) < 0.001:
+				site.anchor = anchor
+			if entry.get("sweep_version",0) != (2 if fine else 1):
 				# The old cursor used a different cell order. Rescan the saved
 				# density field: previously mined rock is skipped for free.
 				site.step = 0
@@ -667,6 +700,6 @@ func restore(data: Array) -> void:
 				var head_pos: Variant = entry.get("head")
 				if head_pos is Vector3 and head_pos.is_finite() and head_pos.distance_to(pos) <= site.width*3+16:
 					site.cutter.global_position = head_pos
-				site.contacts = clampi(int(entry.get("contacts",0)),0,PIT_SAMPLES-1)
+				site.contacts = clampi(int(entry.get("contacts",0)),0,PIT_SAMPLES * (Body.WHOLE_UNIT if fine else 1) - 1)
 				site.spin = float(entry.get("spin",0))
 				_pose_cutter(site)

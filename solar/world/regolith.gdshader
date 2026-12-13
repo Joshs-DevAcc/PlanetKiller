@@ -5,6 +5,10 @@ uniform sampler2D stone_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float biome;
 uniform float reference_radius;
 uniform bool living_provinces = false;
+uniform bool regional_biomes = false;
+uniform vec3 ridge_axis;
+uniform vec4 surface_palette[5];
+uniform float extraction_stage = 0.0;
 uniform vec3 climate_axis = vec3(0.0,1.0,0.0);
 varying vec3 rock_position;
 varying vec3 rock_normal;
@@ -110,11 +114,34 @@ void fragment() {
 		light_bed = mix(mix(vec3(.31,.54,.26),vec3(.74,.36,.18),ember),vec3(.85,.91,.93),ice);
 		dark_bed = mix(mix(vec3(.030,.11,.10),vec3(.078,.055,.080),ember),vec3(.09,.23,.35),ice);
 	}
-	float surface_cap = (1.0-exposed)*crest;
+	// Share the actual habitat boundaries, including the grade and rain
+	// shadow, with plants, wildlife and the survey. No polar seam.
+	float erosion = extraction_stage * .25;
+	if (regional_biomes) {
+		float latitude = dot(radial,climate_axis)+.14*sin(radial.x*5.0+radial.z*3.0)
+			+.21*cos(radial.y*4.2+radial.z*3.8)*sin(radial.x*3.7-radial.z*1.2);
+		float moisture = sin(dot(radial,ridge_axis)*6.2+radial.x*2.3)*cos(radial.y*3.3-radial.z*2.7);
+		float climate = latitude + .17*moisture + .055*clamp(-depth,-3.0,3.0);
+		float zones = biome > 7.5 ? 5.0 : 3.0;
+		float zone = clamp((1.0-climate)*.5*zones-.5,0.0,zones-1.0);
+		int low = int(floor(zone));
+		vec3 soil = mix(surface_palette[low].rgb, surface_palette[min(4,low+1)].rgb,
+			smoothstep(.26,.74,fract(zone)));
+		// The soil thins first on high, wind-exposed ridges. Intact colour
+		// remains in hollows; the rock beneath still carries mineral seams.
+		float topsoil = smoothstep(.06,.86,crest + .34*(mass-.5) - erosion*.46);
+		float patina = (1.0-.81*exposed)*(.35+.65*topsoil)*(1.0-.68*erosion);
+		base = mix(base,soil,patina);
+		light_bed = mix(light_bed,soil*1.16+vec3(.053),patina*.77);
+		dark_bed = mix(dark_bed,soil*.33,patina*.62);
+		dark_bed *= 1.0-erosion*.18;
+		light_bed *= 1.0+erosion*.14;
+	}
+	float surface_cap = (1.0-exposed)*crest*(1.0-.75*erosion);
 	float terraces = smoothstep(-.39,.33,province);
 	vec3 rock = mix(dark_bed,base,.23+.70*terraces);
 	float visible_bedding = (.17+.44*(1.0-crest))*(.30+.7*terraces);
-	rock = mix(rock,light_bed,bank*visible_bedding + surface_cap*.12);
+	rock = mix(rock,light_bed,bank*visible_bedding*(1.0+erosion*.36) + surface_cap*.12);
 	// Weathering follows the bedding on existing surfaces and freshly cut walls.
 	float flake = smoothstep(.61,.74,grain + .2*(fault-.5));
 	float patina = smoothstep(.11,.34,abs(fault-.54));

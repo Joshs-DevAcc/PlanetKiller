@@ -36,6 +36,11 @@ var _phase_routes := {}
 var _round_trip := false
 var _stats := {}
 var _world_count := 5
+var layout := 0
+
+func set_layout(version: int) -> void:
+	layout = version
+	_stats.clear()
 
 func set_world_count(count: int) -> void:
 	_world_count = maxi(1,count)
@@ -86,6 +91,10 @@ func stat(id: String) -> float:
 		# Flat additions after compression keep the listed gains exact for every build.
 		_stats.cargo_capacity += freight_rank * PACK_PER_RANK
 		_stats.bore_capacity += freight_rank * HOPPER_PER_RANK
+		if layout >= 3:
+			for key in ["radius", "hover_radius", "blast_radius"]:
+				if key != "radius" or tool_id() != "pick":
+					_stats[key] = float(_stats[key]) * 1.08
 	return float(_stats.get(id, 0.0))
 
 func _add_bonuses(bonuses: Dictionary) -> void:

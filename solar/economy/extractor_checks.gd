@@ -298,8 +298,62 @@ static func _open_pit(tree: SceneTree, check: Callable) -> void:
 	for cell in cells:
 		if world.bodies[0].solid_at(cell): standing += 1
 	check.call(standing == 0, "nothing planned is left standing in a finished pit, including where a structure stood")
+	rigs.set_active(false)
+	rigs.retire_body(0)
+	world.regenerate(15731,3)
+	for i in 2: await tree.physics_frame
+	_fine_hopper(world, rigs, state, check)
 	view.queue_free()
 	await tree.process_frame
+
+# A whole-unit delivery can land in the middle of a fine-grained shaft pass.
+# Pause with one slot free, reload, then resume without losing any rock or ore.
+static func _fine_hopper(world, rigs, state, check: Callable) -> void:
+	var terrain = world.bodies[0]
+	var up := Vector3.RIGHT
+	for direction: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN, Vector3.BACK, Vector3.UP]:
+		var p: Vector3 = direction * (terrain.radius - 3.0)
+		if terrain.solid_at(p) and terrain.solid_at(p+direction) and terrain.solid_at(p-direction):
+			up = direction
+			break
+	var depth := 3.0
+	var capacity := int(state.stat("bore_capacity"))
+	rigs._add_site(up * terrain.radius,0,depth,{"stone":capacity-1},0.0,"",0)
+	var site: Dictionary = rigs._sites[0]
+	var start: int = terrain.remaining
+	var excess := []
+	rigs.spoil_ejected.connect(func(_body,_outlet,stock): excess.append(stock))
+	rigs._stroke(site)
+	check.call(site.depth == depth and _sum(site.hopper) == capacity and terrain.remaining < start and excess.is_empty(),
+		"one free slot pauses a fine shaft mid-pass without premature ejection")
+	var snapshot: Array = rigs.serialize()
+	var partial: int = terrain.remaining
+	rigs.restore(snapshot)
+	site = rigs._sites[0]
+	rigs.set_active(true)
+	rigs._physics_process(5.0)
+	check.call(terrain.remaining == partial and site.depth == depth, "the full fine shaft waits at the same depth after reload")
+	state.perform("market","sell_all")
+	rigs.interact(site.rig)
+	rigs._physics_process(5.0)
+	var removed: int = start-terrain.remaining
+	var paid := 1 + _sum(site.hopper)
+	check.call(terrain.remaining < partial and site.depth > depth and site.skips == 0 and excess.is_empty()
+		and removed * System.Body.SAMPLE_SHARE == paid * System.Body.WHOLE_UNIT + _sum(terrain.carry),
+		"unloading resumes a fine shaft and preserves exact paid and fractional ore")
+	rigs.retire_body(0)
+	# One fine sample is less than one cargo unit, but is still a real cut.
+	rigs._add_site(-up * terrain.radius,0,.65,{},0.0,"",0,8.0,Bores.PIT)
+	site = rigs._sites[0]
+	var initial: int = terrain.remaining
+	for tick in 300:
+		rigs._advance_pit(site,.05)
+		if terrain.remaining < initial: break
+	var saved: Array = rigs.serialize()
+	rigs.restore(saved)
+	site = rigs._sites[0]
+	check.call(initial-terrain.remaining == 1 and site.power == 7.0 and site.contacts == Bores.PIT_SAMPLES * System.Body.WHOLE_UNIT - System.Body.SAMPLE_SHARE
+		and rigs.serialize() == saved, "the first fine pit contact spends power and retains exact motor credit across reload")
 
 static func _sum(data: Dictionary) -> int:
 	var result := 0

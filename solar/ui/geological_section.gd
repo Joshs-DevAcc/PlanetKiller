@@ -50,21 +50,37 @@ func _radius() -> float:
 	return maxf(1.0,minf(size.x,size.y)*.5-11.0)
 
 
+# Pack complete Z slices in square tiles to keep both texture dimensions small.
+static func _atlas(side: int, values: PackedByteArray) -> Image:
+	var cols := ceili(sqrt(float(side)))
+	var data := PackedByteArray()
+	data.resize(side*side*cols*cols)
+	for z in side:
+		var tile := ((z / cols) * side * cols + z % cols) * side
+		for y in side:
+			var dst := tile + y * side * cols
+			var src := (z*side+y)*side
+			for x in side:
+				data[dst+x] = values[src+x]
+	return Image.create_from_data(side*cols,side*cols,false,Image.FORMAT_R8,data)
+
+
 func sample(body: Body, across: Vector3, up: Vector3, zoom := 1.0) -> void:
 	# Ore identity stays fixed. Only upload the density again after a cut,
 	# including shallow cuts that modify the surface without yielding ore.
 	if terrain != body:
 		terrain = body
 		terrain_stamp = -1
-		var ores := Image.create_from_data(body.size,body.size*body.size,false,Image.FORMAT_R8,body.ores)
+		var ores := _atlas(body.size, body.ores)
 		ink.set_shader_parameter("minerals",ImageTexture.create_from_image(ores))
 		ink.set_shader_parameter("side",float(body.size))
+		ink.set_shader_parameter("spacing",body.spacing)
 		ink.set_shader_parameter("world_radius",body.radius)
 		ink.set_shader_parameter("bed",Body.SOILS[body.index])
 	if terrain_stamp != body.terrain_revision:
 		terrain_stamp = body.terrain_revision
-		var data := Image.create_from_data(body.size,body.size*body.size,false,Image.FORMAT_R8,body.density)
-		if not field or field.get_width() != body.size:
+		var data := _atlas(body.size, body.density)
+		if not field or field.get_width() != data.get_width():
 			field = ImageTexture.create_from_image(data)
 			ink.set_shader_parameter("field",field)
 		else:

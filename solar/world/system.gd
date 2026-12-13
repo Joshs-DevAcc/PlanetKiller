@@ -22,7 +22,7 @@ var centers: Array[Vector3] = []
 var radii: Array[float] = []
 var inherited_permits: Array[int] = []
 const Orbits := preload("res://solar/world/orbits.gd")
-const CURRENT_LAYOUT := 2
+const CURRENT_LAYOUT := 3
 var orbits := Orbits.new()
 var orbit_seconds := 0.0
 var layout_version := 0
@@ -49,6 +49,7 @@ func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
 	for field in debris:
 		field.free()
 	bodies.clear()
+	dressings.clear()
 	decorations.clear()
 	debris.clear()
 	inherited_permits.clear()
@@ -58,41 +59,79 @@ func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
 	_build_bodies()
 
 
-func _build_bodies() -> void:
-	centers.assign(CENTERS)
+static func _layout_radii(expedition_seed: int,layout_version: int,centers: Array[Vector3]) -> Array[float]:
+	var radii: Array[float] = []
 	radii.assign(RADII)
-	fractures.resize(body_count())
-	fractures.fill(false)
 	# A fixed starting orbit keeps the station above Vesper. The remaining routes,
 	# body sizes and terrain are reproducible from the expedition's saved seed.
 	if layout_version > 0:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = expedition_seed
 		var rotation_angle := rng.randf_range(-0.46, 0.46)
-		for i in body_count():
+		for i in NAMES.size():
 			radii[i] = float(rng.randi_range(15, 18)) if i == 0 else RADII[i] + rng.randi_range(-3, 3)
 			if i > 0:
 				centers[i] = centers[i].rotated(Vector3.UP, rotation_angle + rng.randf_range(-0.18, 0.18)) * rng.randf_range(0.86,1.16)
 				centers[i].y += rng.randf_range(-9.0,9.0)
 	if layout_version >= 2:
 		radii[Orbits.CROWN] = 29.0
+	if layout_version >= 3:
+		for i in radii.size():
+			radii[i] *= 1.08
+	return radii
+
+# Validate the complete fine-grid payload before switching slots. A malformed
+# volume must fall back to the backup, never silently regenerate a mined world.
+static func valid_volumes(data: Dictionary) -> bool:
+	if data.get("layout",0) != 3: return false
+	var positions: Array[Vector3] = []
+	positions.assign(CENTERS)
+	var sizes := _layout_radii(int(data.get("seed",0)),3,positions)
+	for i in NAMES.size():
+		if not data.has(str(i)): continue
+		var entry: Variant = data[str(i)]
+		if not entry is Dictionary: return false
+		if entry.get("fractured",false) == true: continue
+		var encoded: Variant = entry.get("density","")
+		if not encoded is String or encoded.is_empty(): return false
+		var side := 2 * ceili((sizes[i]+5.0)/Body.FINE_SPACING)+1
+		var bytes := side*side*side
+		var raw := Marshalls.base64_to_raw(encoded)
+		if raw.is_empty() or raw.decompress(bytes,FileAccess.COMPRESSION_DEFLATE).size() != bytes: return false
+	return true
+
+
+func _build_bodies() -> void:
+	centers.assign(CENTERS)
+	fractures.resize(body_count())
+	fractures.fill(false)
+	radii = _layout_radii(expedition_seed,layout_version,centers)
+	if layout_version >= 2:
 		orbits.configure(expedition_seed)
 		_position_orbits(orbit_seconds)
+	# Detached volumes share no mutable resources. Only the main thread builds
+	# collision, render meshes, and children, always in planet index order.
+	var jobs := PackedInt64Array()
+	var generation_start := Time.get_ticks_msec()
 	for i in body_count():
 		var terrain := Body.new()
 		terrain.name = NAMES[i]
 		terrain.position = center_of(i)
-		add_child(terrain)
-		var start_ms := Time.get_ticks_msec()
-		terrain.build(i, radius_of(i), expedition_seed, layout_version)
-		print("Planet generated in %d ms (%s)" % [Time.get_ticks_msec() - start_ms, NAMES[i]])
+		terrain.prepare(i, radius_of(i), expedition_seed, layout_version)
 		bodies.append(terrain)
+		jobs.append(WorkerThreadPool.add_task(terrain.generate_data))
+	for i in body_count():
+		WorkerThreadPool.wait_for_task_completion(jobs[i])
+		var terrain := bodies[i]
+		add_child(terrain)
+		terrain.finish_build()
 		_decorate(i)
 		var field := Node3D.new()
 		field.name = "%sFragments" % NAMES[i]
 		add_child(field)
 		field.position = center_of(i)
 		debris.append(field)
+	print("System generated in %d ms (layout %d)" % [Time.get_ticks_msec()-generation_start,layout_version])
 
 
 # The station and Vesper share a translating reference frame. Subtracting
@@ -254,6 +293,8 @@ func serialize() -> Dictionary:
 			out[str(i)] = {"fractured": true}
 		elif bodies[i].changed:
 			out[str(i)] = {"density": bodies[i].serialize()}
+			if layout_version >= 3:
+				out[str(i)].carry = bodies[i].carry.duplicate()
 	return out
 
 
@@ -295,6 +336,12 @@ func restore(data: Dictionary) -> void:
 			bodies[i].restore(encoded)
 		elif bodies[i].changed:
 			bodies[i].reset_volume()
+		bodies[i].carry.clear()
+		if layout_version >= 3 and entry.get("carry") is Dictionary:
+			for ore in Body.MATERIALS:
+				var value: Variant = entry.carry.get(ore,0)
+				if value is int and value > 0 and value < 64:
+					bodies[i].carry[ore] = value
 		if dressings.has(i) and is_instance_valid(dressings[i]):
 			dressings[i].refresh()
 		_refresh_air(i)

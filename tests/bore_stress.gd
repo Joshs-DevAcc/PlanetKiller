@@ -38,10 +38,12 @@ func _run() -> void:
 	bores.set_active(true)
 	bores.set_physics_process(false)
 	eco.set_world_count(world.body_count())
-	for route in Bores.ROUTES.size():
-		await _run_line(route)
-	await _temporary_obstacle()
-	await _fleet()
+	if not OS.get_cmdline_user_args().has("--fine-only"):
+		for route in Bores.ROUTES.size():
+			await _run_line(route)
+		await _temporary_obstacle()
+		await _fleet(2)
+	await _fleet(3)
 	print("BORE STRESS %s | %d checks | %d failures | %.1f wall seconds" % ["PASS" if failures == 0 else "FAIL",checks,failures,(Time.get_ticks_msec()-start)/1000.0])
 	quit(0 if failures == 0 else 1)
 
@@ -83,6 +85,17 @@ func _removed(before: PackedByteArray, id: int) -> Dictionary:
 		if before[i] >= body.ISO and body.density[i] < body.ISO:
 			var name: String = body.MATERIALS[body.ores[i]]
 			ore[name] = int(ore.get(name,0))+1
+	if body.layout >= 3:
+		# Reconstruct expected whole units and fractional residue from the raw
+		# changed density and static mineral IDs, independently of the cutter.
+		var carry := {}
+		for name in ore.keys():
+			var shares: int = ore[name] * body.SAMPLE_SHARE
+			if shares % body.WHOLE_UNIT:
+				carry[name] = shares % body.WHOLE_UNIT
+			ore[name] = shares / body.WHOLE_UNIT
+			if ore[name] == 0: ore.erase(name)
+		_expect(body.carry == carry, "exact fractional mineral conservation on " + world.body_name(id))
 	return ore
 
 
@@ -173,10 +186,10 @@ func _temporary_obstacle() -> void:
 	print("OBSTACLE | cleared | removed ",before-world.bodies[0].remaining)
 
 
-func _fleet() -> void:
+func _fleet(layout: int) -> void:
 	var upgrades := {}
 	for id in Economy.Catalog.RESEARCH: upgrades[id] = true
-	await _load({"world":{"layout":2,"seed":32918,"permits":[1,2,3,4,5,6,7,8]},
+	await _load({"world":{"layout":layout,"seed":32918,"permits":[1,2,3,4,5,6,7,8]},
 		"economy":{"level":25,"research":upgrades,"items":{"extractor":24}},
 		"structures":[],"extractors":[],"freight":{}})
 	var before := []
@@ -288,8 +301,15 @@ func _fleet() -> void:
 	_expect(peak_shafts == 1, "synchronized shaft strokes are spread over separate physics frames")
 	_expect(restored and stops.get("Open pit complete",0) == 3 and not stops.has(""), "loaded fleet finishes all three pits and all shafts")
 	_expect(standing == 0, "%d planned cells left standing after moving and reloading the fleet" % standing)
-	_expect(loose > 0 and accounted == expected and piles.units(accounted) == start, "all ejected and stored minerals balance real density loss by type")
+	var whole: int = piles.units(accounted)
+	var balance := whole == start
+	if layout >= 3:
+		var carry := 0
+		for terrain in world.bodies:
+			for fraction in terrain.carry.values(): carry += int(fraction)
+		balance = whole * System.Body.WHOLE_UNIT + carry == start * System.Body.SAMPLE_SHARE
+	_expect(loose > 0 and accounted == expected and balance, "all ejected and stored minerals balance real density loss by type")
 	_expect(eco.metric("mined") == 0 and eco.cargo.is_empty(), "automatic stock earns no collection credit")
 	times.sort()
-	print("MAX | tick ",worst_tick," | removed ",peak_rock," units | peak simultaneous shafts ",peak_shafts," | first four seconds at 60 Hz, max us ",burst_us)
-	print("FLEET | ",stops," | %d units | %d loose | %d piles | %d ticks | %.1f sim seconds | step p50/p95/max %d/%d/%d us" % [start,loose,piles.serialize().size(),ticks,elapsed,times[ticks/2],times[int(ticks*.95)],times[-1]])
+	print("MAX | tick ",worst_tick," | removed ",peak_rock," samples | peak simultaneous shafts ",peak_shafts," | first four seconds at 60 Hz, max us ",burst_us)
+	print("FLEET layout ",layout," | ",stops," | %d units | %d loose | %d piles | %d ticks | %.1f sim seconds | step p50/p95/max %d/%d/%d us" % [whole,loose,piles.serialize().size(),ticks,elapsed,times[ticks/2],times[int(ticks*.95)],times[-1]])

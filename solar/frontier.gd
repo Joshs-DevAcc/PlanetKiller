@@ -137,6 +137,7 @@ func _ready() -> void:
 	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else System.CURRENT_LAYOUT
 	add_child(world)
 	economy.set_world_count(world.body_count())
+	economy.set_layout(world.layout_version)
 	core_seen.resize(world.body_count())
 	core_seen.fill(false)
 	excavated.resize(world.body_count())
@@ -1081,7 +1082,7 @@ func _primary(at_contact := false) -> void:
 			pilot.add_shake(.65)
 		var report := {}
 		var removed: Dictionary = ExcavationHead.excavate(world, economy, id, hit.position, hit.normal, side, blast, mounted, report)
-		if removed.is_empty():
+		if removed.is_empty() and not report.get("removed_samples",0):
 			return
 		if blast:
 			economy.consume("dynamite")
@@ -1107,6 +1108,8 @@ func _primary(at_contact := false) -> void:
 		if not excess.is_empty():
 			var dropped := "%d loose ore dropped" % Spoil.units(excess)
 			message = dropped if pickup.is_empty() else message + "   ·   " + dropped
+		if removed.is_empty():
+			message = "Sample collected · partial unit"
 		if not first_offer_before and economy.rows("contracts")[0].enabled:
 			message += "   ·   First core sample ready! Tab → Contracts to claim %d cr." % economy.contract_pay("first_cut")
 		if previous_level != economy.level:
@@ -1214,7 +1217,7 @@ func _split_rock(point: Vector3, normal: Vector3) -> void:
 		return
 	var report := {}
 	var removed: Dictionary = world.mine_stroke(id, PackedVector3Array([point - normal * 0.25]), economy.stat("pistol_bore"), report)
-	if removed.is_empty():
+	if removed.is_empty() and not report.get("removed_samples",0):
 		return
 	var previous_level: int = economy.level
 	var accepted: Dictionary = economy.collect(removed, id) if economy.can_mine() else {}
@@ -1229,7 +1232,7 @@ func _split_rock(point: Vector3, normal: Vector3) -> void:
 		_notice("%s core exposed. Breakup recorded in the orbital survey." % world.body_name(id))
 	elif previous_level != economy.level:
 		_notice("Reached level %d" % economy.level)
-	elif accepted.is_empty():
+	elif accepted.is_empty() and not removed.is_empty():
 		_notice("Cargo full. Rock-splitter rounds still blast rock, but the ore is lost.")
 
 ## A brief arc of light from the muzzle to whatever the shot struck.
@@ -1720,7 +1723,7 @@ func _expedition_stats() -> Dictionary:
 		"research": int(economy.research_count()), "creatures": int(fauna.kills), "level": int(economy.level)}
 
 func snapshot() -> Dictionary:
-	return {"version":3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
+	return {"version":4 if world.layout_version >= 3 else 3, "shift":shift.serialize(), "world":world.serialize(), "economy":economy.serialize(), "pilot":pilot.serialize(),
 		"structures":outposts.serialize(), "extractors":extractors.serialize(), "freight":outposts.network.serialize(),
 		"spoil":spoil.serialize(), "cores":core_seen.duplicate(), "survey":survey_on, "dig_sites":dig_sites.duplicate(), "slot_kind":SLOTS[slot],
 		"suit":suit.serialize(), "fauna_kills":fauna.kills, "finale_seen":finale_seen, "excavated":excavated.duplicate()}
@@ -1730,6 +1733,7 @@ func _load_state(data: Dictionary) -> void:
 	_stop_breakup()
 	_cancel_fuse()
 	world.restore(data.world)
+	economy.set_layout(world.layout_version)
 	dig_sites.clear()
 	var marks: Variant = data.get("dig_sites",{})
 	if marks is Dictionary:
@@ -1837,6 +1841,7 @@ func _new_expedition() -> void:
 	outposts.network.restore({})
 	extractors.setup(world,economy)
 	economy.set_world_count(world.body_count())
+	economy.set_layout(world.layout_version)
 	ui.eco = economy
 	fauna.kills = 0
 	suit.restore({})

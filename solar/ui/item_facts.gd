@@ -210,6 +210,7 @@ const ADVICE := {
 static func clone(eco) -> RefCounted:
 	var copy: RefCounted = eco.get_script().new()
 	copy.set_world_count(int(eco._world_count))
+	copy.set_layout(eco.layout)
 	copy.restore(eco.serialize())
 	return copy
 

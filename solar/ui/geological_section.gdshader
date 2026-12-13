@@ -14,17 +14,24 @@ uniform vec4 ore_ink[12] : source_color;
 uniform vec4 bed : source_color;
 uniform float pixel_m;
 
+uniform float spacing = 1.0;
+
+vec2 atlas_xy(vec3 q) {
+	float cols = ceil(sqrt(side));
+	return q.xy + vec2(mod(q.z,cols),floor(q.z/cols))*side;
+}
+
 float density_at(vec3 q) {
-	vec2 xy = q.xy + 0.5;
-	vec2 dims = vec2(side, side*side);
-	vec2 uv = (xy + vec2(0.0,floor(q.z)*side))/dims;
-	return mix(texture(field,uv).r,texture(field,uv+vec2(0.0,1.0/side)).r,fract(q.z));
+	vec2 dims = vec2(textureSize(field,0));
+	vec3 slice = vec3(q.xy,floor(q.z));
+	return mix(texture(field,(atlas_xy(slice)+0.5)/dims).r,
+		texture(field,(atlas_xy(slice+vec3(0,0,1))+0.5)/dims).r,fract(q.z));
 }
 
 // Mix neighbouring mineral pigments near a sample boundary. The assay still
 // resolves to the nearest saved mineral cell, just as the mining tool does.
 vec4 pigment(vec3 g) {
-	int id = int(255.0*texelFetch(minerals,ivec2(int(g.x),int(g.y+side*g.z)),0).r + 0.5);
+	int id = int(255.0*texelFetch(minerals,ivec2(atlas_xy(g)),0).r + 0.5);
 	if (id <= 0 || id >= 12) return vec4(0.0);
 	float strength = id <= 2 ? .58 : .93;
 	return vec4(ore_ink[id].rgb*strength,strength);
@@ -46,9 +53,9 @@ void fragment() {
 	vec3 p = pos.x*east + pos.y*north;
 	float radius = length(pos);
 	float half_grid = (side-1.0)*0.5;
-	vec3 q = clamp(p+half_grid,vec3(0.0),vec3(side-1.001));
+	vec3 q = clamp(p/spacing+half_grid,vec3(0.0),vec3(side-1.001));
 	float d = density_at(q);
-	if (any(greaterThan(abs(p),vec3(half_grid)))) { d = 0.0; }
+	if (any(greaterThan(abs(p),vec3(half_grid*spacing)))) { d = 0.0; }
 	float edge = smoothstep(.47,.54,d);
 	float lip = 1.0-smoothstep(.50,.65,d);
 	// Fine strata and five-metre contours keep mineral fields legible at zoom.

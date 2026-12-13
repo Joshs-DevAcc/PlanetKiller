@@ -286,7 +286,9 @@ func land_at(i: int) -> bool:
 	_suit_ceiling_message = false
 	body_id = i
 	_cancel_transfer()
-	_pitch = -.57
+	# The extra relief can put the descending face of a slope beyond the
+	# pick's reach. Look down at the landing shelf for a first strike.
+	_pitch = -.94 if _system.get("layout_version") == 3 else -.57
 	basis = _heading(up,other_center-new_center)
 	global_position = Vector3(surface) + up*(BOOTS+.22)
 	up_direction = up

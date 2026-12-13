@@ -6,7 +6,10 @@ signal excavated(pockets: PackedVector3Array, brush: float)
 
 const CHUNK := 9
 const ISO := 128
-const SPACING := 1.0
+const FINE_SPACING := 0.75
+# A fine sample occupies exactly 27/64 m³. Credits and inventories stay integral.
+const SAMPLE_SHARE := 27
+const WHOLE_UNIT := 64
 const MATERIALS := ["stone", "iron", "copper", "quartz", "cobalt", "crystal", "gold", "prism", "nickel", "amber", "iridium", "aether"]
 const ORE_COLORS := [Color.WHITE, Color("#a48782"), Color("#d48456"), Color("#e5b3c5"),
 	Color("#528abb"), Color("#84e8e1"), Color("#ecc176"), Color("#e083ca"), Color("#bdcfd2"), Color("#ffb651"), Color("#d4bde6"), Color("#8bffee")]
@@ -40,6 +43,20 @@ var geodes := PackedVector3Array()
 var cavity_sizes := PackedFloat32Array()
 var formations: Array[Node3D] = []
 var layout := 0
+var spacing := 1.0
+var carry := {}
+var _prepared_chunks := {}
+var _batch_depth := 0
+var _batch_dirty := {}
+var _batch_points := PackedVector3Array()
+var _batch_brush := 0.0
+var branch_points := PackedVector3Array()
+var branch_bounds := AABB()
+var arch_points := PackedVector3Array()
+var arch_bounds := AABB()
+var arch_axis := Vector3.UP
+var _arch_walk := Vector3.RIGHT
+var _arch_width := 1.8
 var climate_axis := Vector3.UP
 var ridge_axis := Vector3.UP
 var cave_axis := Vector3.UP
@@ -48,11 +65,20 @@ var cave_bounds := AABB()
 
 
 func build(id: int, body_radius: float, expedition_seed: int, layout_version := 0) -> void:
+	prepare(id,body_radius,expedition_seed,layout_version)
+	generate_data()
+	finish_build()
+
+
+# Call prepare and finish_build only on the main thread. Each worker owns
+# one detached planet and computes plain volume and geometry arrays.
+func prepare(id: int, body_radius: float, expedition_seed: int, layout_version: int) -> void:
 	index = id
 	radius = body_radius
 	layout = layout_version
-	size = 2 * ceili(radius + 5.0) + 1
-	origin = Vector3.ONE * (-0.5 * float(size - 1) * SPACING)
+	spacing = FINE_SPACING if layout >= 3 else 1.0
+	size = 2 * ceili((radius + 5.0) / spacing) + 1
+	origin = Vector3.ONE * (-0.5 * float(size - 1) * spacing)
 	ground.seed = 43621 + id * 993 + expedition_seed
 	ground.frequency = 0.105
 	ground.fractal_octaves = 3
@@ -86,12 +112,31 @@ func build(id: int, body_radius: float, expedition_seed: int, layout_version := 
 	terrain_material.set_shader_parameter("biome", float(id))
 	terrain_material.set_shader_parameter("reference_radius", radius)
 	terrain_material.set_shader_parameter("climate_axis", climate_axis)
-	terrain_material.set_shader_parameter("living_provinces", layout >= 2 and index == 8)
+	terrain_material.set_shader_parameter("living_provinces", layout == 2 and index == 8)
+	if layout >= 3:
+		terrain_material.set_shader_parameter("regional_biomes", true)
+		terrain_material.set_shader_parameter("ridge_axis", ridge_axis)
 	var plane := size * size
 	corners = PackedInt32Array([0,1,size,size+1,plane,plane+1,plane+size,plane+size+1])
 	edges = PackedInt32Array([1,size,plane])
+
+
+func generate_data() -> void:
 	_generate()
-	_mesh_all()
+	var count := ceili(float(size - 1) / CHUNK)
+	for z in count:
+		for y in count:
+			for x in count:
+				var chunk := Vector3i(x,y,z)
+				var buffers := _geometry(chunk)
+				if not buffers.is_empty():
+					_prepared_chunks[chunk] = buffers
+
+
+func finish_build() -> void:
+	for key: Vector3i in _prepared_chunks:
+		_apply_geometry(key, _prepared_chunks[key])
+	_prepared_chunks.clear()
 
 
 func _prepare_landscape(rng: RandomNumberGenerator) -> void:
@@ -99,6 +144,22 @@ func _prepare_landscape(rng: RandomNumberGenerator) -> void:
 	ridge_axis = Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
 	# Vesper's first gallery sits on the ridge near the north landing shelf.
 	cave_axis = Vector3(-.30,.88,.36).normalized() if index == 0 else buttes[0]
+	if layout >= 3:
+		# Keep the shuttle's northern approach and walk-out shelf clear.
+		if cave_axis.y > .88:
+			cave_axis = -cave_axis
+		arch_axis = cave_axis.cross(Vector3.UP).normalized()
+		if arch_axis.is_zero_approx():
+			arch_axis = Vector3.RIGHT
+		if rng.randi_range(0,1) == 1:
+			arch_axis = -arch_axis
+		_arch_walk = Vector3.UP.rotated(arch_axis,rng.randf_range(.4,2.7))
+		_arch_width = rng.randf_range(1.7,2.15)
+		# A horizontal cut through a transverse ridge leaves a real
+		# destructible stone bridge that supports the player and structures.
+		var bridge := arch_axis * (radius + .15)
+		arch_points = PackedVector3Array([bridge - _arch_walk*6.8, bridge, bridge + _arch_walk*6.8])
+		arch_bounds = AABB(bridge, Vector3.ZERO).expand(arch_points[0]).expand(arch_points[2]).grow(3.75)
 	var across := cave_axis.cross(Vector3.FORWARD if absf(cave_axis.z) < .88 else Vector3.UP).normalized()
 	var left := (cave_axis * radius + across * 7.8).normalized()
 	var right := (cave_axis * radius - across * 7.5).normalized()
@@ -113,10 +174,89 @@ func _prepare_landscape(rng: RandomNumberGenerator) -> void:
 	for point in cave_points:
 		cave_bounds = cave_bounds.expand(point)
 	cave_bounds = cave_bounds.grow(4.0)
+	if layout >= 3:
+		# Branch downhill from the walkable gallery to a second geode.
+		var downhill := across.cross(cave_axis)
+		if downhill.y > 0.0:
+			downhill = -downhill
+		var turn := rng.randf_range(-2.6,2.6)
+		var spur := (cave_axis*radius + downhill*rng.randf_range(7.2,9.4) + across*turn).normalized()
+		geodes[1] = spur * (radius - 5.0)
+		cavity_sizes[1] = 2.45
+		branch_points = PackedVector3Array([chamber, chamber + downhill*2.8 - cave_axis + across*turn,
+			geodes[1].lerp(chamber,.33) - across*turn*.23, geodes[1]])
+		branch_bounds = AABB(chamber,Vector3.ZERO)
+		for p in branch_points:
+			branch_bounds = branch_bounds.expand(p)
+		branch_bounds = branch_bounds.grow(3.6)
 
 
-func climate(direction: Vector3) -> float:
-	return direction.dot(climate_axis) + .14*sin(direction.x*5.0+direction.z*3.0) + .21*cos(direction.y*4.2+direction.z*3.8)*sin(direction.x*3.7-direction.z*1.2)
+func climate(direction: Vector3, elevation := 0.0) -> float:
+	var latitude := direction.dot(climate_axis) + .14*sin(direction.x*5.0+direction.z*3.0) + .21*cos(direction.y*4.2+direction.z*3.8)*sin(direction.x*3.7-direction.z*1.2)
+	if layout < 3:
+		return latitude
+	var moisture := sin(direction.dot(ridge_axis)*6.2 + direction.x*2.3) * cos(direction.y*3.3-direction.z*2.7)
+	return latitude + .17*moisture + .055*clampf(elevation,-3.0,3.0)
+
+
+# Input points are planet-local metres, shared with the terrain shader.
+func _zone(direction: Vector3, elevation: float) -> float:
+	var count := 5 if index == 8 else 3
+	return clampf((1.0-climate(direction,elevation))*.5*count - .5, 0.0, count-1.0)
+
+
+func biome_at(point: Vector3) -> int:
+	return roundi(_zone(point.normalized(), point.length()-radius))
+
+
+func biome_weights(point: Vector3) -> PackedFloat32Array:
+	var result := PackedFloat32Array()
+	result.resize(5 if index == 8 else 3)
+	var zone := _zone(point.normalized(), point.length()-radius)
+	var lo := floori(zone)
+	var blend := smoothstep(.26,.74,zone-lo)
+	result[lo] = 1.0-blend
+	if blend > 0.0:
+		result[lo+1] = blend
+	return result
+
+
+# Blend landforms across climate boundaries. Periodic beds cut into ridges
+# and plains at different rates without using longitude seams or UV poles.
+func _regional_height(normal: Vector3, h: float, variation: float) -> float:
+	var zone := _zone(normal,h-radius)
+	var first := 1.0-smoothstep(.26,.74,zone)
+	var last := smoothstep(1.26,1.74,zone)
+	var middle := 1.0-first-last
+	var wrinkle := normal.dot(ridge_axis)*radius + variation*2.4
+	var cut := 1.0 - smoothstep(.03,.45,absf(sin(wrinkle*.48)))
+	var ledge := smoothstep(-.04,.12,variation) - .5
+	var wave := sin(wrinkle*1.37)
+	match index:
+		0: h += -1.65*cut*first + ledge*2.7*middle - .7*last
+		1: h += first*(.95-1.2*cut) + middle*ledge*2.1 - last*.55*(h-radius)
+		2: h += first*cut*1.65 - middle*.48*(h-radius) + last*wave*.43
+		3: h += first*wave*.22 + middle*ledge*2.8 - last*cut*.72
+		4: h += first*wave*.66 + middle*cut*1.25 + last*ledge
+		5: h += first*ledge*2.9 + middle*wave*.53 - last*cut*1.3
+		6: h += first*variation + middle*ledge*2.25 + last*cut*1.36
+		7: h += first*wave*.45 + middle*cut*1.75 - last*ledge
+		8:
+			var temperate := 1.0-smoothstep(.26,.74,absf(zone-2.0))
+			var plateau := smoothstep(3.26,3.74,zone)
+			h += first*1.1 + middle*cut*1.55 + temperate*wave*.33
+			h += plateau*ledge*2.7 - (last-temperate-plateau)*cut*1.38
+	var saddle := normal.dot(arch_axis)
+	if saddle > .65:
+		var along := absf(normal.dot(_arch_walk))*radius
+		var broad := absf(normal.dot(arch_axis.cross(_arch_walk)))*radius
+		var bridge := (1.0-smoothstep(1.35,3.85,along)) * (1.0-smoothstep(3.0,6.4,broad))
+		h = lerpf(h,radius+3.45+variation*.5,bridge)
+		var exit := smoothstep(3.2,5.1,along)*(1.0-smoothstep(6.5,8.5,along))
+		h = lerpf(h,radius-.72,exit*(1.0-smoothstep(1.9,3.8,broad)))
+	# Protect the gallery roof even when a canyon crosses the ridge.
+	h = maxf(h,radius-3.75+6.2*smoothstep(.90,.98,normal.dot(cave_axis)))
+	return lerpf(h,radius+.18,smoothstep(.965,.991,normal.y))
 
 
 func shell(normal: Vector3) -> float:
@@ -153,6 +293,8 @@ func shell(normal: Vector3) -> float:
 		var gallery_ridge := smoothstep(.905,.987,normal.dot(cave_axis))
 		h = radius + (h-radius)*.73 + 2.4*crest*crest - .68
 		h += 2.8*gallery_ridge
+		if layout >= 3:
+			h = _regional_height(normal,h,variation)
 		# Keep crests and tunnel mouths inside the editable volume's air border.
 		h = clampf(h,radius-3.75,radius+3.85)
 	return h
@@ -198,7 +340,7 @@ func _generate() -> void:
 	for z in size:
 		for y in size:
 			for x in size:
-				var p := origin + Vector3(x,y,z) * SPACING
+				var p := origin + Vector3(x,y,z) * spacing
 				var distance := p.length()
 				if distance <= radius + 4.7:
 					var direction := p / maxf(0.0001, distance)
@@ -209,7 +351,8 @@ func _generate() -> void:
 					var sdf := depth
 					var crystal_lining := false
 					var in_gallery := layout >= 2 and cave_bounds.has_point(p)
-					if depth > 3.2 or in_gallery:
+					var in_branch := layout >= 3 and branch_bounds.has_point(p)
+					if depth > 3.2 or in_gallery or in_branch:
 						for j in geodes.size():
 							var dist_sq := p.distance_squared_to(geodes[j])
 							var outer := cavity_sizes[j]+2.2
@@ -225,6 +368,15 @@ func _generate() -> void:
 							# The weathered footwall leaves a broad walking shelf.
 							var passage := maxf(offset.length()-span,-1.32-offset.dot(cave_axis))
 							sdf = minf(sdf,passage)
+					if in_branch:
+						for j in range(1,branch_points.size()):
+							var nearest := Geometry3D.get_closest_point_to_segment(p,branch_points[j-1],branch_points[j])
+							var offset := p - nearest
+							sdf = minf(sdf,maxf(offset.length()-1.73,-1.25-offset.dot(cave_axis)))
+					if layout >= 3 and arch_bounds.has_point(p):
+						var offset := p-arch_points[1]
+						var wall := offset.slide(_arch_walk).length()-_arch_width
+						sdf = minf(sdf,maxf(wall,-1.26-offset.dot(arch_axis)))
 					density[n] = _encode(sdf)
 					if density[n] > 0:
 						ores[n] = LINING[index] if crystal_lining else _ore(p, depth)
@@ -236,7 +388,7 @@ func _generate() -> void:
 
 
 func _encode(distance: float) -> int:
-	return clampi(roundi(127.5 + distance * (64.0 / SPACING)), 0, 255)
+	return clampi(roundi(127.5 + distance * (64.0 / spacing)), 0, 255)
 
 
 func _idx(p: Vector3i) -> int:
@@ -244,7 +396,7 @@ func _idx(p: Vector3i) -> int:
 
 
 func _grid(p: Vector3) -> Vector3i:
-	return Vector3i(((p - origin) / SPACING).round())
+	return Vector3i(((p - origin) / spacing).round())
 
 
 func solid_at(p: Vector3) -> bool:
@@ -258,10 +410,11 @@ func surface(direction: Vector3) -> Vector3:
 		dir = Vector3.UP
 	# Interpolate the actual edited field, including the lip of a dug shaft.
 	var high := radius + 4.0
-	var low := high - 0.75
+	var interval := spacing * 0.75
+	var low := high - interval
 	while low > -radius - 3.0 and _sample(dir * low) < ISO:
 		high = low
-		low -= 0.75
+		low -= interval
 	if low <= -radius - 3.0:
 		return Vector3.ZERO
 	for j in 6:
@@ -287,7 +440,7 @@ func surface_frame(direction: Vector3, inset: float, yaw: float) -> Transform3D:
 
 
 func _sample(p: Vector3) -> float:
-	var g := (p - origin) / SPACING
+	var g := (p - origin) / spacing
 	var a := Vector3i(g.floor())
 	if a.x < 0 or a.y < 0 or a.z < 0 or a.x >= size-1 or a.y >= size-1 or a.z >= size-1:
 		return 0.0
@@ -308,32 +461,64 @@ func mine(p: Vector3, brush: float) -> Dictionary:
 	return mine_stroke(PackedVector3Array([p]), brush, {})
 
 
+# Batching never defers field edits or rewards. Tools and subsequent
+# contacts see the new field immediately. Only rebuild each chunk once.
+func begin_batch() -> void:
+	_batch_depth += 1
+
+
+func end_batch() -> void:
+	assert(_batch_depth > 0)
+	_batch_depth -= 1
+	if _batch_depth != 0 or _batch_dirty.is_empty():
+		return
+	for chunk: Vector3i in _batch_dirty:
+		_mesh_chunk(chunk)
+	_batch_dirty.clear()
+	_refresh_formations()
+	var points := _batch_points
+	var brush := _batch_brush
+	_batch_points = PackedVector3Array()
+	_batch_brush = 0.0
+	excavated.emit(points,brush)
+
+
 func mine_stroke(points: PackedVector3Array, brush: float, report: Dictionary) -> Dictionary:
 	var rewards := {}
-	var dirty := {}
+	report.removed_samples = 0
+	report.blocked = false
 	if brush <= 0.0:
 		return rewards
+	var room := maxi(0, int(report.get("max_units", density.size())))
+	if room == 0:
+		report.blocked = true
+		return rewards
+	begin_batch()
+	var dirty := {}
 	for p in points:
 		if p.length() > radius + brush + 4.0:
 			continue
 		var before := remaining
-		_mine_pocket(p, brush, rewards, dirty)
+		room = _mine_pocket(p, brush, rewards, dirty, room)
+		report.removed_samples += before - remaining
 		if before > remaining and p.length() <= brush + 4.0:
 			report.core = true
-	# Overlapping cutter heads share collision, mesh and surface-dressing updates.
-	for chunk: Vector3i in dirty:
-		_mesh_chunk(chunk)
+		if room < 0:
+			report.blocked = true
+			break
 	if not dirty.is_empty():
 		terrain_revision += 1
-		_refresh_formations()
-		excavated.emit(points,brush)
+		_batch_dirty.merge(dirty)
+		_batch_points.append_array(points)
+		_batch_brush = maxf(_batch_brush, brush)
+	end_batch()
 	return rewards
 
 
-func _mine_pocket(p: Vector3, brush: float, rewards: Dictionary, dirty: Dictionary) -> void:
-	var margin := Vector3.ONE * (brush + SPACING * 2.1)
-	var lo := Vector3i(((p - margin - origin) / SPACING).floor()).clampi(1, size - 2)
-	var hi := Vector3i(((p + margin - origin) / SPACING).ceil()).clampi(1, size - 2)
+func _mine_pocket(p: Vector3, brush: float, rewards: Dictionary, dirty: Dictionary, room: int) -> int:
+	var margin := Vector3.ONE * (brush + spacing * 2.1)
+	var lo := Vector3i(((p - margin - origin) / spacing).floor()).clampi(1, size - 2)
+	var hi := Vector3i(((p + margin - origin) / spacing).ceil()).clampi(1, size - 2)
 	for z in range(lo.z, hi.z + 1):
 		for y in range(lo.y, hi.y + 1):
 			for x in range(lo.x, hi.x + 1):
@@ -342,16 +527,29 @@ func _mine_pocket(p: Vector3, brush: float, rewards: Dictionary, dirty: Dictiona
 				var old := int(density[i])
 				if old == 0:
 					continue
-				var value := _encode((origin + Vector3(g) * SPACING).distance_to(p) - brush)
+				var value := _encode((origin + Vector3(g) * spacing).distance_to(p) - brush)
 				if value >= old:
 					continue
+				if old >= ISO and value < ISO:
+					# Stop at the first solid sample beyond a bounded hopper.
+					# Never debit the field or fractional ledger for refused ore.
+					if room == 0:
+						return -1
+					remaining -= 1
+					var key: String = MATERIALS[ores[i]]
+					var share := WHOLE_UNIT
+					if layout >= 3:
+						share = int(carry.get(key,0)) + SAMPLE_SHARE
+						if share == WHOLE_UNIT:
+							carry.erase(key)
+						else:
+							carry[key] = share % WHOLE_UNIT
+					if share >= WHOLE_UNIT:
+						rewards[key] = int(rewards.get(key, 0)) + 1
+						room -= 1
 				density[i] = value
 				changed = true
 				encoded_density = ""
-				if old >= ISO and value < ISO:
-					remaining -= 1
-					var key: String = MATERIALS[ores[i]]
-					rewards[key] = int(rewards.get(key, 0)) + 1
 				# A changed sample touches adjacent cells, their normals, and
 				# faces owned by the cells one step across a chunk boundary.
 				var c0 := Vector3i((Vector3(g - Vector3i.ONE) / CHUNK).floor())
@@ -360,7 +558,7 @@ func _mine_pocket(p: Vector3, brush: float, rewards: Dictionary, dirty: Dictiona
 					for cy in range(c0.y, c1.y + 1):
 						for cx in range(c0.x, c1.x + 1):
 							dirty[Vector3i(cx,cy,cz)] = true
-
+	return room
 
 
 func serialize() -> String:
@@ -372,6 +570,7 @@ func serialize() -> String:
 
 
 func reset_volume() -> void:
+	carry.clear()
 	initial_solid = 0
 	density.clear()
 	_generate()
@@ -411,11 +610,19 @@ func _mesh_all() -> void:
 
 
 func _mesh_chunk(chunk: Vector3i) -> void:
+	_apply_geometry(chunk, _geometry(chunk))
+
+
+func _geometry(chunk: Vector3i) -> Array:
 	var start := chunk * CHUNK
 	var end := (start + Vector3i.ONE * CHUNK).clampi(0, size-1)
 	if start.x >= end.x or start.y >= end.y or start.z >= end.z:
-		return
+		return []
 	var low := (start - Vector3i.ONE).clampi(0, size - 1)
+	# A chunk owns faces where a positive-axis edge starts inside it. A
+	# uniform sample block, including the high edge, cannot own any face.
+	if _uniform(start, end):
+		return []
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -453,7 +660,7 @@ func _mesh_chunk(chunk: Vector3i) -> void:
 					a[2]+a[3]+a[6]+a[7]-a[0]-a[1]-a[4]-a[5],
 					a[4]+a[5]+a[6]+a[7]-a[0]-a[1]-a[2]-a[3]) * 0.25
 				var correction := gradient * ((127.5 - total * 0.125) / maxf(1.0, gradient.length_squared()))
-				var location := origin + (Vector3(cell) + Vector3.ONE * 0.5 + correction.clampf(-0.48, 0.48)) * SPACING
+				var location := origin + (Vector3(cell) + Vector3.ONE * 0.5 + correction.clampf(-0.48, 0.48)) * spacing
 				grid_verts[i] = vertices.size()
 				vertices.append(location)
 				var normal := -gradient.normalized()
@@ -484,6 +691,28 @@ func _mesh_chunk(chunk: Vector3i) -> void:
 					else:
 						indices.append_array(PackedInt32Array([a,b,c, a,c,d]))
 	if indices.is_empty():
+		return []
+	var faces := PackedVector3Array()
+	faces.resize(indices.size())
+	for j in indices.size():
+		faces[j] = vertices[indices[j]]
+	return [vertices, normals, colors, uv, indices, faces]
+
+
+func _uniform(start: Vector3i, end: Vector3i) -> bool:
+	var first := density[_idx(start)] >= ISO
+	for z in range(start.z, end.z+1):
+		for y in range(start.y, end.y+1):
+			var i := start.x + size*(y + z*size)
+			for x in range(start.x, end.x+1):
+				if (density[i] >= ISO) != first:
+					return false
+				i += 1
+	return true
+
+
+func _apply_geometry(chunk: Vector3i, data: Array) -> void:
+	if data.is_empty():
 		if chunks.has(chunk):
 			var old: Array = chunks[chunk]
 			old[0].queue_free()
@@ -504,22 +733,18 @@ func _mesh_chunk(chunk: Vector3i) -> void:
 	if DisplayServer.get_name() != "headless":
 		var buffers := []
 		buffers.resize(Mesh.ARRAY_MAX)
-		buffers[Mesh.ARRAY_VERTEX] = vertices
-		buffers[Mesh.ARRAY_NORMAL] = normals
-		buffers[Mesh.ARRAY_COLOR] = colors
-		buffers[Mesh.ARRAY_TEX_UV] = uv
-		buffers[Mesh.ARRAY_INDEX] = indices
+		buffers[Mesh.ARRAY_VERTEX] = data[0]
+		buffers[Mesh.ARRAY_NORMAL] = data[1]
+		buffers[Mesh.ARRAY_COLOR] = data[2]
+		buffers[Mesh.ARRAY_TEX_UV] = data[3]
+		buffers[Mesh.ARRAY_INDEX] = data[4]
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, buffers)
 		mesh.surface_set_material(0, terrain_material)
 		mi.mesh = mesh
-	var faces := PackedVector3Array()
-	faces.resize(indices.size())
-	for j in indices.size():
-		faces[j] = vertices[indices[j]]
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
-	shape.set_faces(faces)
+	shape.set_faces(data[5])
 	collider.shape = shape
 
 

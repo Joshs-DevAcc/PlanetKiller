@@ -25,7 +25,8 @@ static func excavate(world, economy, body: int, face: Vector3, normal: Vector3, 
 			offset = axis * [0.0,-1.0,1.0][pulse] * radius * 0.85
 		points.append(start + offset)
 	var yielded: Dictionary = world.mine_stroke(body, points, radius, report)
-	if not mounted and not blast and not yielded.is_empty():
+	# A fine cut can remove rock yet bank less than a whole unit of every ore.
+	if not mounted and not blast and (not yielded.is_empty() or report.get("removed_samples",0) > 0):
 		economy.record_powered_cut(tool, yielded)
 		economy.tool_energy = maxf(0.0, economy.tool_energy - economy.tool_energy_cost())
 		return economy.assay_cut(yielded)

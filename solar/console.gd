@@ -1059,7 +1059,7 @@ func chart(selected: int, flying: bool, at_title: bool, core_status := "", can_f
 	_anchor(chart_sidebar,Vector4(0,0,0,1),Vector4(22,25,371,-25))
 	var all := _stack(chart_sidebar,8)
 	_txt(all,"Star chart",34,TEXT,true)
-	var orbital: bool = world.get("layout_version") == 2
+	var orbital: bool = world.get("layout_version") in [2,3]
 	var overview_hint := "Eight worlds orbit Ilyra, the crownworld. Select a world to inspect it." if orbital else "Select a world to inspect its surface."
 	var hint := "Drag to rotate. Scroll to zoom."
 	if sliced: hint = "Drag to rotate. Scroll to zoom. Hover over rock to identify a seam."
