@@ -4,9 +4,10 @@ const PANELS := ["floor", "grate", "platform", "ceiling", "roof", "mount", "foun
 const WALLS := ["wall", "door", "window", "bulkhead", "support", "glass_wall", "archway", "shutter", "railing"]
 const LINKS := ["inlet", "belt", "splitter", "merger", "junction", "filter", "outlet", "collector", "depot"]
 const MACHINES := ["inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"]
-const KITS := ["floor","grate","platform","ceiling","roof","mount","wall","door","window","bulkhead","support","stairs","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
-## Base-building fixtures (base_kits.gd): stand on a deck centre or on open ground.
-const FIXTURES := ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
+const KITS := ["floor","grate","platform","ceiling","roof","mount","wall","door","window","bulkhead","support","stairs","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna","wall_lamp","wall_shelf","banner","wall_screen","potted_fern","toolbox","lantern"]
+## Base-building fixtures (base_kits.gd): stand anywhere on a deck or open ground,
+## hang on walls or sit on tables (decor_snap.gd).
+const FIXTURES := ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna","wall_lamp","wall_shelf","banner","wall_screen","potted_fern","toolbox","lantern"]
 ## Fixtures you right-click to use.
 const SERVICES := ["locker","medbay","crusher"]
 const STRUCTURES := ["floor","wall","window","door","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","foundation","glass_wall","archway","shutter","railing","skylight","ramp"]

@@ -9,7 +9,7 @@ var group := "Construction"
 const GROUPS := {
 	"Construction": Plans.STRUCTURES,
 	"Utility": ["lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher"],
-	"Decor": ["flag","planter","crates","mess_table","bench","antenna"],
+	"Decor": ["flag","planter","crates","mess_table","bench","antenna","wall_lamp","wall_shelf","banner","wall_screen","potted_fern","toolbox","lantern"],
 	"Industry": ["inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter"],
 }
 

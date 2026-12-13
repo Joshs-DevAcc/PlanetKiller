@@ -14,6 +14,13 @@ const SURFACE_G := [10.8, 8.4, 9.6, 7.2, 10.4, 14.4,8.2,12.8,4.3]
 const TINTS := [Color("#ff9a75"), Color("#87e1ff"), Color("#ef99d4"), Color("#70f4b3"), Color("#ffc772"), Color("#c4d2da"),Color("#90e9b5"),Color("#ff7356"),Color("#b5aaff")]
 const STONE_TINTS := [Color("#c38b71"), Color("#9abecb"), Color("#766b78"), Color("#528c71"), Color("#ccb07f"), Color("#697881"),Color("#617e54"),Color("#6a4553"),Color("#8683b6")]
 const ROUTE_THRESHOLD := 0.5
+## World size schemes. 0 is the original band of 16-26 m worlds and stays with
+## saves that predate it. 1 gives each expedition giants, large worlds, a dwarf
+## and an even bigger Ilyra. Saved as world.sizes, absent means 0.
+const CURRENT_SIZES := 1
+const SIZE_CLASSES := {"giant": Vector2(33.0, 39.0), "large": Vector2(26.0, 31.0), "standard": Vector2(19.0, 23.5), "dwarf": Vector2(12.0, 14.5)}
+## A world this size (the old average) keeps the 50% route gate.
+const ROUTE_REFERENCE_RADIUS := 21.6
 const SUN_DIR := Vector3(-0.78,0.42,0.46)
 
 var bodies: Array[Body] = []
@@ -40,6 +47,7 @@ func reserved_site(id: int, point: Vector3) -> bool:
 var orbits := Orbits.new()
 var orbit_seconds := 0.0
 var layout_version := 0
+var size_scheme := CURRENT_SIZES
 var debris: Array[Node3D] = []
 var decorations: Array[Node3D] = []
 var expedition_seed := 0
@@ -53,7 +61,7 @@ func _ready() -> void:
 	_build_bodies()
 
 
-func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
+func regenerate(seed_value: int, layout := CURRENT_LAYOUT, sizes := CURRENT_SIZES) -> void:
 	# Keep the system node alive so a pilot, camera or workbench can hold it
 	# across expeditions. The new volumes and their colliders swap together.
 	for terrain in bodies:
@@ -71,11 +79,12 @@ func regenerate(seed_value: int, layout := CURRENT_LAYOUT) -> void:
 	inherited_permits.clear()
 	orbit_seconds = 0.0
 	layout_version = layout
+	size_scheme = sizes
 	expedition_seed = seed_value
 	_build_bodies()
 
 
-static func _layout_radii(expedition_seed: int,layout_version: int,centers: Array[Vector3]) -> Array[float]:
+static func _layout_radii(expedition_seed: int,layout_version: int,centers: Array[Vector3],sizes := 0) -> Array[float]:
 	var radii: Array[float] = []
 	radii.assign(RADII)
 	# A fixed starting orbit keeps the station above Vesper. The remaining routes,
@@ -94,7 +103,37 @@ static func _layout_radii(expedition_seed: int,layout_version: int,centers: Arra
 	if layout_version >= 3:
 		for i in radii.size():
 			radii[i] *= 1.08
+		if sizes >= 1:
+			_vary_sizes(expedition_seed, radii)
 	return radii
+
+
+## Scheme 1: Vesper keeps its tutorial size. The seven worlds between it and
+## Ilyra draw two giants, two large worlds, two standard worlds and a dwarf in
+## a seeded order. Rime, the first route, is never a giant. Ilyra stays the
+## largest body because it anchors the orbits. A separate generator leaves the
+## route layout and every other seeded choice unchanged.
+static func _vary_sizes(expedition_seed: int, radii: Array[float]) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = expedition_seed ^ 0x5172e5
+	var classes := ["giant", "giant", "large", "large", "standard", "standard", "dwarf"]
+	for i in range(classes.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: String = classes[i]
+		classes[i] = classes[j]
+		classes[j] = swap
+	if classes[0] == "giant":
+		var later := rng.randi_range(1, classes.size() - 1)
+		while classes[later] == "giant":
+			later = later % (classes.size() - 1) + 1
+		classes[0] = classes[later]
+		classes[later] = "giant"
+	var largest := 0.0
+	for n in classes.size():
+		var band: Vector2 = SIZE_CLASSES[classes[n]]
+		radii[n + 1] = snappedf(rng.randf_range(band.x, band.y), 0.1)
+		largest = maxf(largest, radii[n + 1])
+	radii[Orbits.CROWN] = snappedf(maxf(41.0, largest + 3.0) + rng.randf_range(0.0, 2.5), 0.1)
 
 # Validate the complete fine-grid payload before switching slots. A malformed
 # volume must fall back to the backup, never silently regenerate a mined world.
@@ -102,7 +141,7 @@ static func valid_volumes(data: Dictionary) -> bool:
 	if data.get("layout",0) != 3: return false
 	var positions: Array[Vector3] = []
 	positions.assign(CENTERS)
-	var sizes := _layout_radii(int(data.get("seed",0)),3,positions)
+	var sizes := _layout_radii(int(data.get("seed",0)),3,positions,int(data.get("sizes",0)))
 	for i in NAMES.size():
 		if not data.has(str(i)): continue
 		var entry: Variant = data[str(i)]
@@ -121,9 +160,10 @@ func _build_bodies() -> void:
 	centers.assign(CENTERS)
 	fractures.resize(body_count())
 	fractures.fill(false)
-	radii = _layout_radii(expedition_seed,layout_version,centers)
+	radii = _layout_radii(expedition_seed,layout_version,centers,size_scheme)
 	if layout_version >= 2:
-		orbits.configure(expedition_seed)
+		# Varied worlds push their lanes apart so neighbours never touch.
+		orbits.configure(expedition_seed, radii if size_scheme >= 1 and layout_version >= 3 else [])
 		_position_orbits(orbit_seconds)
 	# Detached volumes share no mutable resources. Only the main thread builds
 	# collision, render meshes, and children, always in planet index order.
@@ -187,16 +227,35 @@ func geology(i: int) -> String:
 	return GEOLOGY[clampi(i,0,body_count()-1)]
 
 
+## "Giant world · 37 m radius" for the system chart.
+func size_label(i: int) -> String:
+	var r := radius_of(i)
+	var kind := "Dwarf world" if r < 16.0 else "Standard world" if r < 25.0 else "Large world" if r < 32.5 else "Giant world"
+	if i == Orbits.CROWN and layout_version >= 2: kind = "Crownworld"
+	return "%s · %d m radius" % [kind, roundi(r)]
+
+
 func can_land(i: int) -> bool:
 	if i < 0 or i >= body_count():
 		return false
-	return i == 0 or i in inherited_permits or progress(i-1) >= ROUTE_THRESHOLD
+	return i == 0 or i in inherited_permits or progress(i-1) >= route_threshold(i-1)
+
+
+## The share of world i to clear before the next route opens. Bigger worlds
+## ask for a smaller share so a giant is a longer job, not a wall: a 36 m
+## giant opens at 18%, which is still about 1.7 times the ore of an average
+## world at 50%.
+func route_threshold(i: int) -> float:
+	if size_scheme < 1 or layout_version < 3:
+		return ROUTE_THRESHOLD
+	var scale := pow(ROUTE_REFERENCE_RADIUS / maxf(1.0, radius_of(i)), 2.0)
+	return snappedf(ROUTE_THRESHOLD * clampf(scale, 0.25, 1.0), 0.01)
 
 
 func unlock_hint(i: int) -> String:
 	if can_land(i) or i < 1 or i >= body_count():
 		return ""
-	return "%s unlocks at 50%% of %s. You have cleared %.1f%%." % [body_name(i),body_name(i-1),progress(i-1)*100.0]
+	return "%s unlocks at %d%% of %s. You have cleared %.1f%%." % [body_name(i),roundi(route_threshold(i-1)*100.0),body_name(i-1),progress(i-1)*100.0]
 
 
 func inherit_landing(i: int) -> void:
@@ -308,6 +367,8 @@ func fracture(i: int) -> bool:
 
 func serialize() -> Dictionary:
 	var out := {"layout": layout_version, "permits": inherited_permits.duplicate()}
+	if size_scheme > 0:
+		out["sizes"] = size_scheme
 	if layout_version >= 2:
 		out["orbit_seconds"] = orbit_seconds
 	if expedition_seed != 0:
@@ -325,8 +386,9 @@ func serialize() -> Dictionary:
 func restore(data: Dictionary) -> void:
 	var saved_seed := int(data.get("seed",0))
 	var saved_layout := int(data.get("layout",0))
-	if saved_seed != expedition_seed or saved_layout != layout_version:
-		regenerate(saved_seed, saved_layout)
+	var saved_sizes := int(data.get("sizes",0))
+	if saved_seed != expedition_seed or saved_layout != layout_version or saved_sizes != size_scheme:
+		regenerate(saved_seed, saved_layout, saved_sizes)
 	if layout_version >= 2:
 		var seconds := float(data.get("orbit_seconds",0.0))
 		_position_orbits(maxf(0.0,seconds) if is_finite(seconds) else 0.0)

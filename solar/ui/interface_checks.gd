@@ -12,6 +12,7 @@ class RouteFixture extends RefCounted:
 	func geology(_i: int) -> String: return "Copper shelves"
 	func unlock_hint(_i: int) -> String: return "Excavate 50%% of Vesper. Current excavation %d%%." % roundi(excavation*100.0)
 	func progress(i: int) -> float: return excavation if i==0 else 0.0
+	func route_threshold(_i: int) -> float: return 0.5
 
 static func run(tree: SceneTree, check: Callable) -> bool:
 	var viewport := SubViewport.new()

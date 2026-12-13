@@ -23,7 +23,7 @@ const Score = preload("res://solar/audio/score.gd")
 const Breakup = preload("res://solar/world/breakup.gd")
 ## Share of each carried ore the recovery drone leaves behind when the suit fails.
 const KNOCKOUT_LOSS := 0.35
-const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna"]
+const SLOTS := ["tool","dynamite","floor","wall","door","window","extractor","grate","platform","stairs","support","ceiling","roof","bulkhead","mount","inlet","belt","splitter","merger","junction","filter","outlet","collector","depot","workbench","charger","teleporter","foundation","glass_wall","archway","shutter","railing","skylight","ramp","lamp_post","floodlight","beacon","locker","medbay","jump_pad","turret","crusher","flag","planter","crates","mess_table","bench","antenna","wall_lamp","wall_shelf","banner","wall_screen","potted_fern","toolbox","lantern"]
 var industry := Industry.new()
 static var use_saves := true
 static var settings_path := Settings.PATH
@@ -137,6 +137,7 @@ func _ready() -> void:
 	world = System.new()
 	world.expedition_seed = int(saved.world.get("seed",0)) if not saved.is_empty() else randi_range(1, 2000000000)
 	world.layout_version = int(saved.world.get("layout",0)) if not saved.is_empty() else System.CURRENT_LAYOUT
+	world.size_scheme = int(saved.world.get("sizes",0)) if not saved.is_empty() else System.CURRENT_SIZES
 	add_child(world)
 	economy.set_world_count(world.body_count())
 	economy.set_layout(world.layout_version)
@@ -384,16 +385,17 @@ func _update_orbit() -> void:
 		ui.section.sample(world.bodies[selected],basis.x,basis.y,section_zoom)
 		return
 	if ui.screen == "chart" and overview and world.layout_version >= 2:
-		if DisplayServer.get_name() != "headless" and track_seed != world.expedition_seed:
+		var track_key := hash([world.expedition_seed, world.size_scheme])
+		if DisplayServer.get_name() != "headless" and track_seed != track_key:
 			chart_tracks.mesh = world.orbits.chart_mesh()
-			track_seed = world.expedition_seed
+			track_seed = track_key
 		var crown: Vector3 = world.center_of(System.Orbits.CROWN)
 		chart_tracks.position = crown
 		chart_tracks.show()
 		var plane := Basis.looking_at(Vector3(0,-0.86,-0.51).normalized(),Vector3.UP)
 		var size := get_viewport().get_visible_rect().size
 		var sidebar: float = ui.chart_sidebar.get_global_rect().end.x + 15.0
-		var width := float(System.Orbits.LANE_RADII[-1])*2.20
+		var width: float = world.orbits.outer_radius()*2.20
 		var height := maxf(width, width*size.y/maxf(size.x-sidebar-20.0,1.0))
 		var focus := crown - plane.x * (sidebar*0.5/size.y)*height
 		orbit.fov = 12.0
@@ -985,7 +987,7 @@ func _plan(hit: Dictionary, assist_ground := true) -> Dictionary:
 		if plan.kind == "teleporter" or not station.can_build_at(plan.pose.origin):
 			return {}
 		plan.body = -1
-	if not plan.is_empty():
+	if not plan.is_empty() and plan.kind not in outposts.Kits.WALL_MOUNTS:
 		var local_player: Vector3 = plan.pose.affine_inverse() * pilot.global_position
 		var bounds := Fittings.dimensions(plan.kind)
 		if absf(local_player.x) < bounds.x*.5+.24 and absf(local_player.z) < bounds.z*.5+.24 and local_player.y < bounds.y+.54 and local_player.y > -.7:

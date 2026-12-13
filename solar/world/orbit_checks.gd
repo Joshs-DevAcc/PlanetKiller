@@ -12,7 +12,7 @@ static func run(game, check: Callable) -> void:
 		var speed := start.distance_to(world.orbits.position_at(id,1.0))
 		safe = safe and speed > 0.05 and speed < 1.0
 		safe = safe and absf(start.length()-world.orbits.position_at(id,789.0).length()) < 0.001
-		safe = safe and start.distance_to(world.orbits.position_at(id,Orbits.PERIODS[id])) < 0.001
+		safe = safe and start.distance_to(world.orbits.position_at(id,world.orbits.periods[id])) < 0.001
 		safe = safe and start.length()-lane_distance > 50.0 and world.radius_of(Orbits.CROWN) > world.radius_of(id)
 		lane_distance = start.length()
 	check.call(safe,"eight slow, disjoint orbits close around a larger ninth world")
