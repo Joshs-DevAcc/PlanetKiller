@@ -5,6 +5,13 @@ const Catalog = preload("res://solar/economy/catalog.gd")
 
 static func run(check: Callable) -> void:
 	preload("res://solar/economy/technology_checks.gd").run(check)
+	var pace := Progression.new()
+	pace.gain_xp(390)
+	check.call(pace.level == 6 and pace.xp == 0 and pace.xp_next() == 136, "the first five level costs still total 390 XP before progression slows")
+	pace.gain_xp(9610)
+	check.call(pace.level >= 19 and pace.level <= 22, "10,000 XP reaches advanced research without racing past it (level %d)" % pace.level)
+	pace.restore({"level":132, "xp":2300})
+	check.call(pace.level == 132 and pace.xp == 2300, "returning miners keep levels and banked XP above the research tree")
 	var state := Progression.new()
 	check.call(state.has_vehicle("shuttle") and not state.has_vehicle("hovercraft") and state.tool_id() == "pick", "solar expedition starts with a shuttle and survey pick")
 	check.call(state.rows("research").size() == Catalog.RESEARCH.size() and state.rows("contracts").size() == Catalog.CONTRACTS.size(), "research and survey terminals list every entry")

@@ -184,7 +184,10 @@ func consume(id: String) -> bool:
 	return true
 
 func xp_next() -> int:
-	return 24 + 18 * level
+	# Keep the starter tools on their original schedule through level six.
+	# Later, a full industrial load should not skip several research tiers.
+	var advanced := maxi(0, level - 5)
+	return 24 + 18 * level + 4 * advanced * advanced
 
 ## Experience earned outside mining, such as a creature bounty.
 func gain_xp(amount: int) -> void:
