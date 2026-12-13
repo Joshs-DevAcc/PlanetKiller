@@ -536,9 +536,7 @@ func _command(action: String, argument: String) -> void:
 		"setting","setting_preview":
 			var change := Settings.parse(argument)
 			if change.is_empty(): return
-			var merged := settings.duplicate()
-			merged.merge(change,true)
-			var clean := Settings.sanitize(merged)
+			var clean := Settings.change(settings,change)
 			for key: String in clean: settings[key] = clean[key]
 			if action == "setting": Settings.write(settings,settings_path)
 			_apply_settings()
@@ -1031,7 +1029,7 @@ func _primary(at_contact := false) -> void:
 		var tool_id: String = economy.tool_id()
 		if not blast and pilot.mode == "foot" and tool_id in ["pick","alloy_pick"]:
 			if not at_contact:
-				pilot.begin_swing()
+				pilot.begin_swing(pilot.camera.global_position.distance_to(Vector3(hit.position)))
 				strike_left = economy.stat("cooldown")
 				var delay := preload("res://solar/pilot/fieldworks/tool_motion.gd").contact_time(tool_id)
 				var timer := get_tree().create_timer(delay,false,true)
@@ -1413,7 +1411,7 @@ func _update_instruments() -> void:
 	ui.gauges(float(economy.cargo_used())/maxf(1.0,economy.hold_capacity()), pilot.fuel*.01, pilot.mode == "foot" and not pilot.at_station())
 	var depth: float = fauna.underground_depth()
 	ui.vitals(suit.integrity, suit.max_integrity(economy), depth)
-	pilot.set_cave_dust(depth > 0.0)
+	pilot.set_surroundings(depth,world.environment)
 	_update_aim(plan)
 	outposts.show_preview(plan)
 
@@ -1497,9 +1495,15 @@ func _impact(point: Vector3, normal: Vector3, blast: bool, removed := {}, body :
 	var terrain: Body = world.bodies[body]
 	var stone := _ore_color("stone",body)
 	var gravity: Vector3 = world.gravity_at(point)
+	var fx := preload("res://solar/pilot/fieldworks/impact_fx.gd")
+	var breaks: Dictionary = fx.profile(body,removed)
 	var fragments := preload("res://solar/pilot/fieldworks/cut_debris.gd").new()
-	fragments.scatter(terrain,point,normal,gravity,removed,stone,blast)
-	_dust(terrain,point,normal,stone,1.65 if blast else .82)
+	fragments.scatter(terrain,point,normal,gravity,removed,stone,blast,breaks)
+	_dust(terrain,point,normal,breaks.get("tint",stone),(1.65 if blast else .82)*float(breaks.dust))
+	var pick: bool = pilot.mode == "foot" and economy.tool_id() in ["pick","alloy_pick"]
+	if breaks.sparks and (pick or blast):
+		fx.sparks(terrain,point,normal,gravity,blast)
+	fx.scar(terrain,point,normal,float(economy.stat("radius")),stone)
 	if blast or "drill" in economy.tool_id():
 		var flash := OmniLight3D.new()
 		flash.light_color = Color("#ffac56") if blast else Color("#ffe2a2")

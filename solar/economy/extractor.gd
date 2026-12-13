@@ -115,6 +115,8 @@ func _add_site(pos: Vector3, body: int, depth: float, hopper: Dictionary, timer:
 	collider.position.y = 0.80
 	rig.add_child(collider)
 	var assembly := preload("res://solar/industry/bore_model.gd").install(self,rig)
+	Beacon.attach_strobe(rig,Vector3(.42,1.89,.04))
+	Beacon.attach(rig,Vector3(0,1.68,-.208))
 	var site := {"rig":rig, "rotor":assembly.rotor, "lamp":assembly.lamp, "feed":assembly.feed, "body":body, "pos":pos, "depth":depth,
 		"hopper":hopper, "timer":timer, "stop":stopped, "skips":skips,"power":power,"base_mass":-1,"front":front, "route":clampi(route,0,PIT),
 		"step":maxi(0,step), "width":clampf(width,3.0,18.0), "deferred":maxi(-1,deferred), "passes":0}
@@ -191,6 +193,8 @@ func _store_cut(site: Dictionary, obtained: Dictionary) -> void:
 	if not excess.is_empty():
 		spoil_ejected.emit(site.body,site.rig.to_global(Vector3(-1.25,1.2,.8)),excess)
 
+const Beacon = preload("res://solar/industry/status_beacon.gd")
+
 func _status(site: Dictionary) -> void:
 	var indicator: BoxMesh = site.lamp.mesh
 	var tint := _running
@@ -200,6 +204,17 @@ func _status(site: Dictionary) -> void:
 		tint = _full
 	if indicator.material != tint:
 		indicator.material = tint
+	# The beacon repeats the lamp by symbol. Finished work reads as idle.
+	var state := Beacon.OPERATING
+	if site.stop in ["Core boundary reached","Open pit complete","Open cavity reached"]:
+		state = Beacon.IDLE
+	elif not site.stop.is_empty():
+		state = Beacon.OBSTRUCTED
+	elif _hopper_blocked(site):
+		state = Beacon.FULL
+	elif float(site.power) < 1.0:
+		state = Beacon.UNPOWERED
+	Beacon.show_state(site.rig,state)
 
 func _check_footing(site: Dictionary) -> void:
 	var terrain = _world.bodies[site.body]

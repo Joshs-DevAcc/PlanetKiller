@@ -1,8 +1,36 @@
 extends RefCounted
 ## Player preferences: stored in a small config file, clamped on read, applied to the live view.
 const PATH := "user://solar-settings.cfg"
-const DEFAULTS := {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 76.0, "fullscreen": false, "vsync": true, "render_scale": 1.0, "shadows": 2, "ambient_occlusion": true, "glow": true, "music": 0.55}
-const RANGES := {"mouse_sensitivity": Vector2(0.2, 3.0), "fov": Vector2(60.0, 100.0), "render_scale": Vector2(0.5, 1.0), "music": Vector2(0.0, 1.0), "shadows": Vector2(0.0, 2.0)}
+const DEFAULTS := {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 76.0, "fullscreen": false, "vsync": true, "render_scale": 1.0, "shadows": 2, "ambient_occlusion": true, "glow": true, "music": 0.55,
+	"quality": 2, "bounce_light": true, "cave_fog": false, "antialiasing": 1, "headlamp_shadows": true}
+const RANGES := {"mouse_sensitivity": Vector2(0.2, 3.0), "fov": Vector2(60.0, 100.0), "render_scale": Vector2(0.5, 1.0), "music": Vector2(0.0, 1.0), "shadows": Vector2(0.0, 2.0),
+	"quality": Vector2(0.0, 4.0), "antialiasing": Vector2(0.0, 2.0)}
+## Graphics presets. Custom (4) keeps whatever the player chose per setting.
+const QUALITY_NAMES := ["Low", "Medium", "High", "Ultra", "Custom"]
+const CUSTOM := 4
+const PRESETS := [
+	{"render_scale": 0.75, "shadows": 0, "ambient_occlusion": false, "glow": false, "bounce_light": false, "cave_fog": false, "antialiasing": 1, "headlamp_shadows": false},
+	{"render_scale": 1.0, "shadows": 1, "ambient_occlusion": true, "glow": true, "bounce_light": false, "cave_fog": false, "antialiasing": 1, "headlamp_shadows": false},
+	{"render_scale": 1.0, "shadows": 2, "ambient_occlusion": true, "glow": true, "bounce_light": true, "cave_fog": false, "antialiasing": 1, "headlamp_shadows": true},
+	{"render_scale": 1.0, "shadows": 2, "ambient_occlusion": true, "glow": true, "bounce_light": true, "cave_fog": true, "antialiasing": 2, "headlamp_shadows": true},
+]
+## Keys a preset controls. Changing one of them switches the preset to Custom.
+static func preset_keys() -> Array:
+	return PRESETS[0].keys()
+
+## Merges a change into current values, switching to Custom when the player
+## overrides a single preset-controlled setting, then sanitizes.
+static func change(current: Dictionary, delta: Dictionary) -> Dictionary:
+	var merged := current.duplicate()
+	merged.merge(delta, true)
+	var quality := int(current.get("quality", DEFAULTS["quality"]))
+	if not delta.has("quality") and quality < CUSTOM:
+		for key: String in delta:
+			# Compare with what the preset dictates: the menu may already
+			# have written the new value into `current`.
+			if key in preset_keys() and str(delta[key]) != str(PRESETS[quality][key]):
+				merged["quality"] = CUSTOM
+	return sanitize(merged)
 
 ## Defaults merged over `values`, each converted to the default's type and clamped.
 static func sanitize(values: Dictionary) -> Dictionary:
@@ -20,6 +48,10 @@ static func sanitize(values: Dictionary) -> Dictionary:
 			var span: Vector2 = RANGES[key]
 			value = clampi(int(value), int(span.x), int(span.y)) if typeof(fallback) == TYPE_INT else clampf(float(value), span.x, span.y)
 		result[key] = value
+	var quality: int = result["quality"]
+	if quality < CUSTOM:
+		for key: String in PRESETS[quality]:
+			result[key] = PRESETS[quality][key]
 	return result
 
 ## Parses the "key=value" text of a setting command; empty when the key is unknown.
@@ -43,6 +75,9 @@ static func read(path := PATH) -> Dictionary:
 		for key: String in DEFAULTS:
 			if file.has_section_key("settings", key):
 				values[key] = file.get_value("settings", key)
+		# Files written before presets keep the player's own video choices.
+		if not values.has("quality"):
+			values["quality"] = CUSTOM
 	return sanitize(values)
 
 static func write(values: Dictionary, path := PATH) -> bool:
@@ -66,9 +101,17 @@ static func apply(values: Dictionary, viewport: Viewport, environment: Environme
 			DisplayServer.window_set_vsync_mode(wanted)
 	if viewport != null:
 		viewport.scaling_3d_scale = v["render_scale"]
+	if viewport != null:
+		var aa: int = v["antialiasing"]
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+		viewport.msaa_3d = Viewport.MSAA_2X if aa == 2 else Viewport.MSAA_DISABLED
 	if environment != null:
 		environment.ssao_enabled = v["ambient_occlusion"]
 		environment.glow_enabled = v["glow"]
+		if environment.has_meta(&"bounce_supported"):
+			environment.ssil_enabled = bool(v["bounce_light"]) and bool(environment.get_meta(&"bounce_supported"))
+		environment.set_meta(&"cave_fog", bool(v["cave_fog"]))
+		environment.set_meta(&"headlamp_shadows", bool(v["headlamp_shadows"]))
 	if sun != null:
 		var quality: int = v["shadows"]
 		sun.shadow_enabled = quality > 0

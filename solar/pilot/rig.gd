@@ -74,6 +74,8 @@ func build(camera: Camera3D) -> void:
 	held_charge.hide()
 	_make_suit_thrusters(camera)
 	_make_dust(camera)
+	_make_headlamp(camera)
+	_make_weather(camera)
 	hovercraft = Node3D.new()
 	hovercraft.name = "Skimrunner"
 	add_child(hovercraft)
@@ -315,6 +317,110 @@ func _make_dust(camera: Camera3D) -> void:
 	dust.draw_pass_1 = quad
 	camera.add_child(dust)
 
+var headlamp: SpotLight3D
+var _lamp_level := 0.0
+var _lamp_target := 0.0
+var weather: GPUParticles3D
+var _weather_motion: ParticleProcessMaterial
+var _weather_mat: StandardMaterial3D
+
+## A helmet lamp that wakes up under rock. It lights the cut, throws shadows
+## from the tool on High and Ultra, and draws beams through cave haze.
+func _make_headlamp(camera: Camera3D) -> void:
+	headlamp = SpotLight3D.new()
+	headlamp.name = "Headlamp"
+	headlamp.position = Vector3(.12,.10,.05)
+	headlamp.light_color = Color("#fff0d8")
+	headlamp.spot_range = 17.0
+	headlamp.spot_angle = 33.0
+	headlamp.spot_angle_attenuation = 1.6
+	headlamp.spot_attenuation = .9
+	headlamp.light_energy = 0.0
+	headlamp.light_volumetric_fog_energy = 1.4
+	headlamp.light_specular = .45
+	headlamp.shadow_enabled = true
+	headlamp.shadow_bias = .06
+	headlamp.visible = false
+	camera.add_child(headlamp)
+
+## level 0..1 fades the lamp; shadows follow the graphics setting.
+func set_headlamp(level: float, shadows: bool) -> void:
+	if headlamp == null: return
+	_lamp_target = clampf(level,0.0,1.0)
+	headlamp.shadow_enabled = shadows
+
+func _update_headlamp(delta: float) -> void:
+	if headlamp == null: return
+	_lamp_level = move_toward(_lamp_level,_lamp_target,delta*(1.6 if _lamp_target > _lamp_level else .9))
+	headlamp.visible = _lamp_level > .01
+	headlamp.light_energy = 2.4*_lamp_level*_lamp_level*(3.0-2.0*_lamp_level)
+
+## Wind-borne motes on the surface: golden dust on Vesper and Aurelia, snow
+## on Rime, ash on Cinder. `wind` is a world-space drift in m/s.
+func _make_weather(camera: Camera3D) -> void:
+	weather = GPUParticles3D.new()
+	weather.name = "SurfaceWeather"
+	weather.amount = 140
+	weather.lifetime = 4.0
+	weather.preprocess = 2.0
+	weather.local_coords = false
+	weather.emitting = false
+	weather.visible = false
+	weather.position = Vector3(0,.2,-3.0)
+	weather.visibility_aabb = AABB(Vector3(-12,-8,-12),Vector3(24,16,24))
+	weather.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_weather_motion = ParticleProcessMaterial.new()
+	_weather_motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	_weather_motion.emission_box_extents = Vector3(7.0,2.6,5.0)
+	_weather_motion.direction = Vector3(1,0,0)
+	_weather_motion.spread = 25.0
+	_weather_motion.initial_velocity_min = .2
+	_weather_motion.initial_velocity_max = .6
+	_weather_motion.scale_min = .5
+	_weather_motion.scale_max = 1.5
+	_weather_motion.turbulence_enabled = true
+	_weather_motion.turbulence_noise_strength = .6
+	_weather_motion.turbulence_noise_scale = 3.0
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(1,1,1,0))
+	ramp.add_point(.15,Color(1,1,1,.6))
+	ramp.add_point(.8,Color(1,1,1,.45))
+	ramp.set_color(ramp.get_point_count()-1,Color(1,1,1,0))
+	var fade := GradientTexture1D.new()
+	fade.gradient = ramp
+	_weather_motion.color_ramp = fade
+	weather.process_material = _weather_motion
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.05,.022)
+	_weather_mat = StandardMaterial3D.new()
+	_weather_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_weather_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_weather_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	_weather_mat.vertex_color_use_as_albedo = true
+	var dot := GradientTexture2D.new()
+	var falloff := Gradient.new()
+	falloff.set_color(0,Color.WHITE)
+	falloff.set_color(1,Color(1,1,1,0))
+	dot.gradient = falloff
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(.5,.5)
+	dot.fill_to = Vector2(.5,0)
+	_weather_mat.albedo_texture = dot
+	quad.material = _weather_mat
+	weather.draw_pass_1 = quad
+	camera.add_child(weather)
+
+func set_weather(tint: Color, density: float, wind: Vector3) -> void:
+	if weather == null: return
+	var on := density > .01
+	if weather.emitting != on:
+		weather.emitting = on
+		weather.visible = on
+	if not on: return
+	weather.amount_ratio = clampf(density,0.0,1.0)
+	_weather_mat.albedo_color = tint
+	_weather_motion.gravity = wind
+
 ## Shows the drifting cave motes while the pilot is under rock.
 func set_dust(underground: bool) -> void:
 	if dust == null or dust.emitting == underground:
@@ -419,9 +525,12 @@ func set_mining_view(downward: float) -> void:
 		part.visible = fade < .995
 		part.transparency = fade
 
-func swing(heavy := false) -> void:
+## distance is how far the struck face is along the sight; negative keeps
+## the default arm extension.
+func swing(heavy := false, distance := -1.0) -> void:
 	swing_time = 0.0
 	swing_heavy = heavy
+	tool_motion.contact_depth = -tool_motion.CONTACT_TIP.z if distance < 0.0 else tool_motion.depth_for(distance)
 
 var tool_motion := preload("res://solar/pilot/fieldworks/tool_motion.gd").new()
 
@@ -431,6 +540,7 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 		_throttle = lerpf(_throttle,engine,1.0-exp(-delta*(9.0 if engine>_throttle else 5.0)))
 	_flight_clock = fmod(_flight_clock+delta,3600.0)
 	swing_time += delta
+	_update_headlamp(delta)
 	walking_phase += delta * minf(speed, 8.0) * (1.65 if grounded else 0.16)
 	_charge = lerpf(_charge, charge, 1.0 - exp(-delta*9.0))
 	if held_charge.visible:
@@ -458,6 +568,10 @@ func animate(delta: float, speed: float, grounded: bool, engine: float, hovercra
 				walking_phase,speed,grounded,engine)
 		if _housing:
 			_housing.set_instance_shader_parameter(&"motor_load",tool_motion.feed)
+			var cutter := _active_head.get_node_or_null("WorkingHead") as MeshInstance3D
+			if cutter:
+				cutter.set_instance_shader_parameter(&"heat",tool_motion.heat)
+				cutter.set_instance_shader_parameter(&"motor_load",tool_motion.feed)
 		var wrist := tool.transform * ToolModel.wrist(equipment)
 		var arm := Vector3(.64,-.54,-.12) - wrist
 		var sleeve_basis := Basis.looking_at(-arm,Vector3.UP) * Basis.from_scale(Vector3(1.0,1.0,arm.length()))

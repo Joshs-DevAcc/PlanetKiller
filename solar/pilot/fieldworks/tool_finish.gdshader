@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 instance uniform float motor_load : hint_range(0.0,1.0) = 0.0;
+// Builds up on cutting heads under sustained load and bleeds away at rest.
+instance uniform float heat : hint_range(0.0,1.0) = 0.0;
 varying vec3 machining_position;
 
 void vertex() {
@@ -27,8 +29,15 @@ void fragment() {
 		paint *= 1.0 + 0.10*dot(sin(weave),filtered);
 	}
 	paint += vec3(0.034,0.041,0.046)*machined*max(0.0,fine);
+	// Bevelled edges: where the faceted normal turns, paint chips back to
+	// bright steel and bare metal catches a polished highlight. Recesses
+	// between parts keep a darker film of rock dust.
+	float edge = smoothstep(0.10,0.55,length(fwidth(NORMAL)));
+	float chipped = edge * step(0.5,abs(UV2.y)) * step(0.0,UV2.y);
+	paint = mix(paint,vec3(0.62,0.62,0.58),chipped*0.55);
+	paint *= 1.0 + edge*0.22*machined;
 	ALBEDO = paint * (1.0 + 0.045 * fine * metallic);
-	ROUGHNESS = clamp(UV.y + 0.042 * fine,0.18,0.9);
+	ROUGHNESS = clamp(UV.y + 0.042 * fine - edge*0.12*machined - chipped*0.2,0.14,0.9);
 	METALLIC = metallic;
 	// Each diagnostic bar lights as the drive builds pressure.
 	if (lamp > 0.5 && p.z > 0.0) {
@@ -36,5 +45,7 @@ void fragment() {
 		float level = smoothstep(threshold,threshold + .16,motor_load);
 		lamp *= .18 + 2.5*level;
 	}
-	EMISSION = paint * (0.10 + lamp * 1.2);
+	// Heat tint runs from the cutting edge back along the head.
+	float glow = heat*heat*smoothstep(-0.20,-0.42,p.z)*machined;
+	EMISSION = paint * (0.10 + lamp * 1.2) + vec3(1.0,0.36,0.08)*glow*2.2;
 }

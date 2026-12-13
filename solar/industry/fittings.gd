@@ -66,6 +66,8 @@ static func dimensions(kind: String) -> Vector3:
 
 # Bake static material surfaces and collision once per fitting geometry. Flowing
 # tread, lamp and stockpile level share meshes across the entire installation.
+const Beacon = preload("res://solar/industry/status_beacon.gd")
+
 static func install(builder, body: StaticBody3D, kind: String) -> void:
 	var bend := signi(int(body.get_meta("bend",0))) if kind == "belt" else 0
 	var key := kind if bend == 0 else "%s/%d" % [kind,bend]
@@ -120,6 +122,8 @@ static func install(builder, body: StaticBody3D, kind: String) -> void:
 			part.transform = model[special][1]
 			body.add_child(part)
 			body.set_meta(special,part)
+			if special == "signal_lamp":
+				Beacon.attach(body,part.transform.origin,kind != "belt")
 	if body.has_meta("fill_gauge"): set_bin_fill(body,0,1)
 
 static func _furnish(builder, body: StaticBody3D, kind: String, bend: int) -> void:
