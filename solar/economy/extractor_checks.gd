@@ -346,8 +346,15 @@ static func _fine_hopper(world, rigs, state, check: Callable) -> void:
 	rigs._add_site(-up * terrain.radius,0,.65,{},0.0,"",0,8.0,Bores.PIT)
 	site = rigs._sites[0]
 	var initial: int = terrain.remaining
+	rigs._physics_process(.05)
+	var pending: Array = rigs.serialize()
+	check.call(site.has("plan") and not site.has("cells") and terrain.remaining == initial and site.step == 0,
+		"a new fine pit budgets its first planning tick without digging or advancing the cursor")
+	rigs.restore(pending)
+	site = rigs._sites[0]
+	check.call(rigs.serialize() == pending and not site.has("plan"), "a mid-planning save keeps only the authoritative cursor and motor state")
 	for tick in 300:
-		rigs._advance_pit(site,.05)
+		rigs._physics_process(.05)
 		if terrain.remaining < initial: break
 	var saved: Array = rigs.serialize()
 	rigs.restore(saved)

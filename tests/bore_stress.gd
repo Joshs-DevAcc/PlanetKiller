@@ -228,6 +228,10 @@ func _fleet(layout: int) -> void:
 	var peak_rock := 0
 	var peak_shafts := 0
 	var burst_us := 0
+	var plans_ready := 0
+	var plan_peak_us := 0
+	var plan_ticks := 0
+	var bounded := true
 	var last_depth := PackedFloat32Array()
 	last_depth.resize(bores._sites.size())
 	last_depth.fill(.65)
@@ -272,14 +276,17 @@ func _fleet(layout: int) -> void:
 		if tick == 1200:
 			await _roundtrip()
 			restored = true
-		if tick > 1200 and tick <= 1203:
+		if tick > 1200 and plans_ready < initial_plans.size():
+			plan_ticks += 1
+			plan_peak_us = maxi(plan_peak_us,cost)
 			var ready := 0
 			for site in bores._sites:
 				if site.route != Bores.PIT or not site.has("cells"): continue
 				ready += 1
-				if tick == 1203:
+				if ready > plans_ready:
 					_expect(initial_plans[site.body] == site.cells, "orbit and reload preserve the planned sequence on "+world.body_name(site.body))
-			_expect(ready == tick-1200, "the restored fleet rebuilds one pit plan per step")
+			bounded = bounded and ready - plans_ready <= 1
+			plans_ready = ready
 		if bores._sites.all(func(s): return not s.stop.is_empty() and s.stop != Bores.PIT_BLOCKED): break
 	var expected := {}
 	for id in world.body_count():
@@ -298,6 +305,9 @@ func _fleet(layout: int) -> void:
 	for pile in piles.serialize():
 		_assay(accounted,pile.ore)
 		loose += piles.units(pile.ore)
+	_expect(bounded and plans_ready == 3 and (plan_ticks == 3 if layout < 3 else plan_ticks > 3 and plan_ticks < 240),
+		"restored pits budget planning across ticks and finish at most one plan per tick")
+	print("PLANNING layout ",layout," | ticks ",plan_ticks," | peak whole step ",plan_peak_us," us")
 	_expect(peak_shafts == 1, "synchronized shaft strokes are spread over separate physics frames")
 	_expect(restored and stops.get("Open pit complete",0) == 3 and not stops.has(""), "loaded fleet finishes all three pits and all shafts")
 	_expect(standing == 0, "%d planned cells left standing after moving and reloading the fleet" % standing)

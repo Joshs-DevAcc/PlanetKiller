@@ -22,6 +22,10 @@ const RAMP_HEADROOM := 2.6
 const PIT_SETBACK := 2.4
 const PIT_SAMPLES := 7
 const PIT_SCAN := 220
+# A new cutter or a cold reload can need tens of thousands of candidate checks.
+# Limit work per physics tick to complete X planes or complete radial bands.
+const PLAN_SCAN_BUDGET := 5200
+const PLAN_SORT_BUDGET := 540
 const PIT_BLOCKED := "Pit blocked by a structure"
 const SHAFT_BLOCKED := "Bore path obstructed"
 const STROKE := 1.08
@@ -269,6 +273,8 @@ func _physics_process(delta: float) -> void:
 			if not site.has("cells") and site.stop.is_empty() and not _hopper_blocked(site):
 				if planned_pit: continue
 				planned_pit = true
+				_pit_cells(site, _world.bodies[site.body].layout >= 3)
+				if not site.has("cells"): continue
 			# Coalesce adjacent contacts on a fast cutter into one remesh per tick.
 			var terrain = _world.bodies[site.body]
 			terrain.begin_batch()
@@ -366,7 +372,7 @@ func _pit_center(site: Dictionary) -> Vector3:
 # Every lattice sample of the finished pit in planet-local coordinates, in
 # digging order: top layer first, each layer swept along the ramp. Only the
 # saved step index is persistent; the plan is rebuilt on demand.
-func _pit_cells(site: Dictionary) -> PackedVector3Array:
+func _pit_cells(site: Dictionary, incremental := false) -> PackedVector3Array:
 	if site.has("cells"): return site.cells
 	var center: Vector3 = _world.center_of(site.body)
 	var spacing: float = _world.bodies[site.body].spacing
@@ -388,9 +394,17 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 	var middle := axis * (reference - deepest*0.5)
 	var extent := ceili(maxf(width + 2.0, deepest*0.5 + 5.0) / spacing)
 	var hub := (middle / spacing).round()
-	var rows := []
+	if not site.has("plan"):
+		site.plan = {"x":-extent, "bands":{}, "sorted":PackedVector3Array()}
+	var plan: Dictionary = site.plan
+	var bands: Dictionary = plan.bands
+	var stop := extent + 1
+	if incremental:
+		var side := 2*extent + 1
+		var planes := maxi(1,floori(float(PLAN_SCAN_BUDGET)/(side*side)))
+		stop = mini(stop,plan.x + planes)
 	var edge_cosine := cos(minf(PI*.5,width/reference))
-	for x in range(-extent, extent + 1):
+	for x in range(plan.x, stop):
 		for y in range(-extent, extent + 1):
 			for z in range(-extent, extent + 1):
 				var cell := (hub + Vector3(x, y, z)) * spacing
@@ -416,17 +430,33 @@ func _pit_cells(site: Dictionary) -> PackedVector3Array:
 				var layer := floori(depth / spacing)
 				var ring := floori(rho / (1.25 * spacing))
 				var band := ring if posmod(layer,2) == 0 else -ring
-				rows.append([layer,band,turn,cell])
-	rows.sort_custom(func(a,b):
-		if a[0] != b[0]: return a[0] < b[0]
-		if a[1] != b[1]: return a[1] < b[1]
-		if a[2] != b[2]: return a[2] < b[2]
-		return a[3] < b[3])
-	var cells := PackedVector3Array()
-	for row in rows:
-		cells.append(row[3])
-	site.cells = cells
-	return cells
+				var key := Vector2i(layer,band)
+				if not bands.has(key): bands[key] = []
+				bands[key].append([turn,cell])
+	plan.x = stop
+	if stop <= extent: return PackedVector3Array()
+	# Vector2i sorts by layer, then signed band. Sorting each band separately
+	# preserves the original (layer, band, angle, position) cursor exactly.
+	if not plan.has("order"):
+		plan.order = bands.keys()
+		plan.order.sort()
+		plan.order.reverse()
+	var emitted := 0
+	while not plan.order.is_empty():
+		var key: Vector2i = plan.order.pop_back()
+		var rows: Array = bands[key]
+		rows.sort_custom(func(a,b):
+			if a[0] != b[0]: return a[0] < b[0]
+			return a[1] < b[1])
+		for row in rows:
+			plan.sorted.append(row[1])
+		bands.erase(key)
+		emitted += rows.size()
+		if incremental and emitted >= PLAN_SORT_BUDGET and not plan.order.is_empty():
+			return PackedVector3Array()
+	site.cells = plan.sorted
+	site.erase("plan")
+	return site.cells
 
 func _cut_blocked(site: Dictionary, point: Vector3, mask := 1 | 2) -> bool:
 	var probe := PhysicsShapeQueryParameters3D.new()
@@ -436,6 +466,9 @@ func _cut_blocked(site: Dictionary, point: Vector3, mask := 1 | 2) -> bool:
 	probe.collision_mask = mask
 	probe.exclude = [site.rig.get_rid()]
 	for hit in get_world_3d().direct_space_state.intersect_shape(probe, 12):
+		# Generated ruins are supported by the terrain and collapse when the
+		# foundations go. Only constructed equipment and the pilot block a cut.
+		if hit.collider.has_meta("site_id"): continue
 		if hit.collider.get_meta("solar_body", -1) != site.body: return true
 	return false
 
@@ -503,8 +536,9 @@ func _advance_pit(site: Dictionary, delta: float) -> void:
 		site.dust.emitting = true
 
 func pit_progress(site: Dictionary) -> float:
-	var cells := _pit_cells(site)
-	return clampf(float(site.step) / maxf(1.0, cells.size()), 0.0, 1.0)
+	if site.stop == "Open pit complete": return 1.0
+	if not site.has("cells"): return 0.0
+	return clampf(float(site.step) / maxf(1.0, site.cells.size()), 0.0, 1.0)
 
 # A tethered cutter head works the pit face, so the rig visibly mines the
 # spot where samples disappear.
