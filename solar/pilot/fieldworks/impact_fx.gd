@@ -120,7 +120,10 @@ static func scar(parent: Node3D, point: Vector3, normal: Vector3, radius: float,
 		decal = _scars.pop_front()
 		if decal.get_parent():
 			decal.get_parent().remove_child(decal)
-		decal.set_meta(&"age",0.0)
+		# A recycled scar must not inherit the previous strike's fade.
+		var old_fade = decal.get_meta(&"fade",null)
+		if old_fade is Tween and old_fade.is_valid():
+			old_fade.kill()
 	else:
 		decal = Decal.new()
 		decal.name = "FractureScar"
@@ -141,6 +144,7 @@ static func scar(parent: Node3D, point: Vector3, normal: Vector3, radius: float,
 	decal.albedo_mix = .85
 	decal.set_meta(&"born",Time.get_ticks_msec())
 	var fade := decal.create_tween()
+	decal.set_meta(&"fade",fade)
 	fade.tween_interval(SCAR_LIFE*.6)
 	fade.tween_property(decal,"albedo_mix",0.0,SCAR_LIFE*.4)
 	return decal

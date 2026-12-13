@@ -232,6 +232,8 @@ func fracture(i: int) -> bool:
 	bodies[i].hide()
 	bodies[i].body.collision_layer = 0
 	bodies[i].body.collision_mask = 0
+	if dressings.has(i) and is_instance_valid(dressings[i]):
+		dressings[i].set_active(false)
 	decorations[i].hide()
 	if debris[i].get_child_count() == 0:
 		_fragments(i)
@@ -284,6 +286,8 @@ func restore(data: Dictionary) -> void:
 			bodies[i].show()
 			bodies[i].body.collision_layer = 1
 			bodies[i].body.collision_mask = 1
+			if dressings.has(i) and is_instance_valid(dressings[i]):
+				dressings[i].set_active(true)
 			decorations[i].show()
 			debris[i].hide()
 		var encoded = entry.get("density","")

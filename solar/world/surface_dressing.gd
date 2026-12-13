@@ -29,6 +29,15 @@ var rubble_roots := PackedVector3Array()
 var rubble_poses: Array[Transform3D] = []
 var rubble_down := PackedByteArray()
 var arches: Array[Node3D] = []
+## False while the world is a debris field: arches stop colliding.
+var active := true
+
+
+## Called when the world fractures (false) or an intact save is restored (true).
+func set_active(on: bool) -> void:
+	active = on
+	for arch: StaticBody3D in arches:
+		arch.collision_layer = 1 if on and arch.visible else 0
 
 
 static func populate(body: Body, index: int, seed_value: int) -> Node3D:
@@ -255,7 +264,7 @@ func refresh(restored := true) -> void:
 				_collapse(arch)
 		elif restored and supported and not arch.visible:
 			arch.visible = true
-			arch.collision_layer = 1
+			arch.collision_layer = 1 if active else 0
 
 
 ## Undermining a foot drops the arch: hide it, stop it colliding and shed blocks.

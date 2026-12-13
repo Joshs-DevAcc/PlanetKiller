@@ -106,6 +106,14 @@ static func _dressing(tree: SceneTree, check: Callable) -> bool:
 	dressing.refresh()
 	var restored: Dictionary = dressing.standing()
 	var back: bool = int(restored.arches) == 3 and int(restored.rubble) == int(start.rubble)
+	dressing.set_active(false)
+	var silent := true
+	for a: StaticBody3D in dressing.arches: silent = silent and a.collision_layer == 0
+	dressing.set_active(true)
+	dressing.refresh()
+	for a: StaticBody3D in dressing.arches: silent = silent and a.collision_layer == 1
+	check.call(silent,"arches stop colliding while their world is a debris field and collide again when it is restored")
+	back = back and silent
 	check.call(back,"reloading the untouched terrain stands the arch and rubble back up (%d/%d stones, %d arches)" % [restored.rubble,start.rubble,restored.arches])
 	terrain.queue_free()
 	return placed and fell and back
