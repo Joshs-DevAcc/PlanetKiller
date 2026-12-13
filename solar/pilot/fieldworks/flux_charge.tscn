@@ -1,0 +1,75 @@
+[gd_scene load_steps=10 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Paint"]
+albedo_color = Color(0.58, 0.105, 0.044, 1)
+metallic = 0.26
+roughness = 0.58
+
+[sub_resource type="StandardMaterial3D" id="Binding"]
+albedo_color = Color(0.10, 0.14, 0.15, 1)
+metallic = 0.62
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Indicator"]
+resource_local_to_scene = true
+albedo_color = Color(1, 0.55, 0.15, 1)
+emission_enabled = true
+emission = Color(1, 0.32, 0.04, 1)
+
+[sub_resource type="CylinderMesh" id="Shell"]
+material = SubResource("Paint")
+top_radius = 0.107
+bottom_radius = 0.107
+height = 0.29
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="Band"]
+material = SubResource("Binding")
+top_radius = 0.111
+bottom_radius = 0.111
+height = 0.035
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="Stud"]
+material = SubResource("Binding")
+top_radius = 0.059
+bottom_radius = 0.086
+height = 0.052
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="Lens"]
+top_radius = 0.043
+bottom_radius = 0.046
+height = 0.018
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="LightBand"]
+top_radius = 0.109
+bottom_radius = 0.109
+height = 0.012
+radial_segments = 16
+
+[node name="FluxCharge" type="MeshInstance3D"]
+mesh = SubResource("Shell")
+
+[node name="BaseClamp" type="MeshInstance3D" parent="."]
+position = Vector3(0,-0.124,0)
+mesh = SubResource("Band")
+
+[node name="Rim" type="MeshInstance3D" parent="."]
+position = Vector3(0,0.126,0)
+mesh = SubResource("Band")
+
+[node name="Cap" type="MeshInstance3D" parent="."]
+position = Vector3(0,0.163,0)
+mesh = SubResource("Stud")
+
+[node name="Indicator" type="MeshInstance3D" parent="."]
+position = Vector3(0,0.194,0)
+material_override = SubResource("Indicator")
+mesh = SubResource("Lens")
+
+[node name="PulseRing" type="MeshInstance3D" parent="."]
+position = Vector3(0,0.092,0)
+material_override = SubResource("Indicator")
+mesh = SubResource("LightBand")
