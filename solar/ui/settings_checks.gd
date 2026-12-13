@@ -23,6 +23,7 @@ static func run(tree: SceneTree, check: Callable) -> bool:
 	wide["render_scale"] = 0.1
 	wide["shadows"] = 7
 	wide["music"] = -1.0
+	wide["quality"] = Settings.CUSTOM
 	Settings.write(wide, path)
 	var back: Dictionary = Settings.read(path)
 	check.call(is_equal_approx(float(back["mouse_sensitivity"]), 3.0) and is_equal_approx(float(back["render_scale"]), 0.5) and int(back["shadows"]) == 2 and float(back["music"]) == 0.0, "sensitivity, render scale, shadows and music are clamped on read")

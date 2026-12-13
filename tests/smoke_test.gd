@@ -636,6 +636,8 @@ func _run() -> void:
 	_check(ui_ok == true, "station and skill interface checks completed")
 	var settings_ok = await load("res://solar/ui/settings_checks.gd").run(self, _check)
 	_check(settings_ok == true, "settings and pause checks completed")
+	var visuals_ok = await load("res://solar/world/visual_checks.gd").run(self, _check)
+	_check(visuals_ok == true, "visual overhaul checks completed")
 	var facts_ok = await load("res://solar/ui/facts_checks.gd").run(self, _check)
 	_check(facts_ok == true, "item inspector checks completed")
 	var fauna_ok = await load("res://solar/fauna/fauna_checks.gd").run(self, _check)

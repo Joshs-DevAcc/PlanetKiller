@@ -9,6 +9,12 @@ const LIFT_ANGLE := Vector3(.91,.52,-.025)
 const CONTACT_ANGLE := Vector3(-.21,.52,-.025)
 const MACHINE_REST := Vector3(.295,-.201,-.53)
 const MACHINE_ANGLE := Vector3(.11,.40,-.07)
+## The beak lands on the targeted rock when it is within arm's length and on
+## the sight line at full extension when the face is further away.
+const NEAREST_CONTACT := .62
+const FURTHEST_CONTACT := 1.36
+## How far the point sinks past the surface before the rock resists it.
+const BITE := .022
 
 static func contact_time(id: String) -> float:
 	return .145 if id == "alloy_pick" else .129
@@ -22,6 +28,18 @@ var spindle_speed := 0.0
 var spindle_angle := 0.0
 var from_tip := READY_TIP
 var from_angle := PICK_ANGLE
+## Distance along the sight to the struck face, set when a stroke begins.
+var contact_depth := -CONTACT_TIP.z
+## Rises from 0 to 1 when the pilot is sprinting, lowering the tool to the hip.
+var run_pose := 0.0
+## Cutter temperature, 0 cold to 1 glowing; rises under load and cools at rest.
+var heat := 0.0
+
+static func depth_for(distance: float) -> float:
+	return clampf(distance-.015,NEAREST_CONTACT,FURTHEST_CONTACT)
+
+func contact_tip() -> Vector3:
+	return Vector3(0,0,-contact_depth)
 
 func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: float, heavy: bool,
 		charge: float, walk: float, speed: float, grounded: bool, thrust: float) -> void:
@@ -29,6 +47,7 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 	var rest := MACHINE_REST if powered else READY_TIP - Basis.from_euler(PICK_ANGLE)*PICK_TIP
 	var angle := MACHINE_ANGLE if powered else PICK_ANGLE
 	if id != last_tool:
+		heat = 0.0
 		equip_age = 0.0
 		feed = 0.0
 		spindle_speed = 0.0
@@ -62,6 +81,8 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		pos += Vector3(0,.002,.028)*recoil*weight
 		rot.x += .022*recoil*weight
 		pos.y += sin(spindle_angle*4.0)*.002*feed
+		var rate := .55 if feed > heat else .30
+		heat = clampf(heat + (feed*.95-heat)*delta*rate,0.0,1.0)
 		if head:
 			_spindle(head,id,delta,strike_time,charge)
 		if heavy:
@@ -73,32 +94,43 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 		var impact := contact_time(id)
 		var lift_end := impact*.42
 		var alloy := id == "alloy_pick"
+		var contact := contact_tip()
+		# A nearer face shortens the stroke, so the lift and drive arcs are
+		# scaled with the reach rather than ending in front of the rock.
+		var reach := contact_depth/-CONTACT_TIP.z
 		# Pin the contact to the sight even when jetting, walking or
 		# starting a swing before an equipment change has settled.
 		sway = smoothstep(.038,.114,absf(strike_time-impact))
-		var lift := LIFT_TIP + Vector3.UP*(.019 if heavy else 0.0)
+		var lift := LIFT_TIP*Vector3(1,1,lerpf(1.0,reach,.55)) + Vector3.UP*(.019 if heavy else 0.0)
 		var tip := READY_TIP.lerp(lift,charge*.42)
 		rot = PICK_ANGLE.lerp(LIFT_ANGLE,charge*.42)
 		if strike_time < lift_end:
+			# Anticipation: the wrist cocks back and up before the drive.
 			var pull := smoothstep(0.0,lift_end,strike_time)
-			tip = from_tip.lerp(lift,pull)
+			tip = from_tip.lerp(lift,pull) + Vector3(0,.012,.018)*sin(pull*PI)
 			rot = from_angle.lerp(LIFT_ANGLE,pull)
 		elif strike_time < impact:
+			# Acceleration: slow off the top, fastest just before contact.
 			var t := (strike_time-lift_end)/(impact-lift_end)
 			var drive := t*t*(1.15-.15*t)
-			tip = lift.lerp(CONTACT_TIP,drive) + Vector3.UP*(.025*sin(t*PI))
+			tip = lift.lerp(contact,drive) + Vector3.UP*(.025*sin(t*PI))
 			rot = LIFT_ANGLE.lerp(CONTACT_ANGLE,drive)
 		else:
-			# The point seats briefly, then breaks free before the wrist
-			# falls back. The heavier alloy head settles a little later.
-			var age := maxf(0.0,strike_time-impact-.036)
+			# Contact: the point bites a little past the surface and the rock
+			# holds it with a short tremor. Then it breaks free before the
+			# wrist falls back. The heavier alloy head settles a little later.
+			var since := strike_time-impact
+			var seat := .046 if alloy else .036
+			var bite := BITE*(1.0+(.35 if heavy else 0.0))*smoothstep(.006,.018,since)*(1.0-smoothstep(seat,seat+.05,since))
+			var tremor := exp(-since*34.0)*sin(since*96.0)
+			var age := maxf(0.0,since-seat)
 			var speed_factor := 11.8 if alloy else 13.6
 			var release := 1.0-exp(-age*speed_factor)*(1.0+age*speed_factor)
 			var tug := sin(PI*release)
-			tip = CONTACT_TIP.lerp(tip,release) + Vector3(0,.062,.103)*tug
+			tip = (contact+Vector3.FORWARD*bite).lerp(tip,release) + Vector3(0,.062,.103)*tug
 			rot = CONTACT_ANGLE.lerp(rot,release)
 			rot.x += .128*tug + .056*exp(-age*25.0)*sin(age*76.0)
-			rot.z += (.073 if alloy else .05)*tug
+			rot.z += (.073 if alloy else .05)*tug + .012*tremor*(1.0-release)
 		pos = tip - Basis.from_euler(rot)*PICK_TIP
 	# The incoming tool rises from below the grip and settles into its latch.
 	var draw_t := clampf(equip_age/.32,0.0,1.0)
@@ -106,6 +138,11 @@ func apply(tool: Node3D, head: Node3D, id: String, delta: float, strike_time: fl
 	var click := sin(draw_t*PI*2.0)*sin(draw_t*PI)*.014
 	pos += Vector3(.072,-.19,.075)*draw + Vector3.UP*click*sway
 	rot += Vector3(-.28,.19,.32)*draw
+	# Sprinting carries the tool low and across the body, clear of the view.
+	var running := 1.0 if grounded and speed > 6.4 and strike_time > .5 else 0.0
+	run_pose = lerpf(run_pose,running,1.0-exp(-delta*(7.0 if running > run_pose else 11.0)))
+	pos += Vector3(.035,-.075,.07)*run_pose*sway
+	rot += Vector3(-.30,.16,.22)*run_pose*sway
 	var step_size := minf(speed*.0021,.014)*sway if grounded else 0.0
 	var breath := sin(phase*1.65)*.0025*sway
 	pos += Vector3(cos(walk)*step_size,sin(walk*2.0)*step_size*.66+breath,0.0)
