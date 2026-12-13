@@ -291,11 +291,15 @@ func restore(data: Dictionary) -> void:
 			bodies[i].restore(encoded)
 		elif bodies[i].changed:
 			bodies[i].reset_volume()
+		if dressings.has(i) and is_instance_valid(dressings[i]):
+			dressings[i].refresh()
 		_refresh_air(i)
 
 
 var environment: Environment
 var sun: DirectionalLight3D
+## Rubble and arches per world index (not created on headless builds).
+var dressings := {}
 
 func _environment() -> void:
 	var env_node := WorldEnvironment.new()
@@ -331,11 +335,22 @@ func _environment() -> void:
 	var renderer := str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method"))
 	if RenderingServer.has_method("get_current_rendering_method"):
 		renderer = str(RenderingServer.call("get_current_rendering_method"))
+	env.set_meta(&"bounce_supported",renderer == "forward_plus")
 	if renderer == "forward_plus":
 		env.ssil_enabled = true
 		env.ssil_radius = 2.25
 		env.ssil_intensity = 0.60
 		env.ssil_normal_rejection = 0.88
+	# Cave haze: off until the pilot is under rock with the setting enabled.
+	# Lit only by real lights, so the headlamp and cave mouths draw beams.
+	env.volumetric_fog_enabled = false
+	env.volumetric_fog_density = .012
+	env.volumetric_fog_albedo = Color("#e6cfb4")
+	env.volumetric_fog_emission = Color.BLACK
+	env.volumetric_fog_ambient_inject = .15
+	env.volumetric_fog_anisotropy = .55
+	env.volumetric_fog_length = 40.0
+	env.volumetric_fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.08
 	env.adjustment_saturation = 1.2
@@ -423,6 +438,8 @@ func _decorate(i: int) -> void:
 	if layout_version >= 2:
 		preload("res://solar/world/landmarks.gd").populate(bodies[i],expedition_seed+793+i)
 		_cave_crystals(i)
+	if layout_version >= 2:
+		dressings[i] = preload("res://solar/world/surface_dressing.gd").populate(bodies[i],i,expedition_seed+3301+i*17)
 	if i in [3,6]:
 		preload("res://solar/world/flora.gd").populate(bodies[i],expedition_seed+2107+i,i==6)
 	elif layout_version >= 2 and i == 8:
