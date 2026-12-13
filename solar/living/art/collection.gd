@@ -25,6 +25,8 @@ const Atmosphere := preload("res://solar/living/art/atmosphere.gd")
 
 const WORLD_NAMES := ["Vesper", "Rime", "Cinder", "Verdance", "Aurelia", "Ferrum", "Canopy", "Obsidia", "Ilyra"]
 const SPECIES_PER_WORLD := 2
+## Metres shown by the scale bar on each journal plate.
+const PLATE_SCALE := [[1.0, 1.0], [1.0, 0.1], [0.1, 0.1], [1.0, 0.1], [1.0, 1.0], [1.0, 0.1], [0.1, 0.1], [1.0, 0.1], [5.0, 5.0]]
 const POSE_STATES := ["walk", "rest", "graze", "fly", "flee"]
 
 ## Journal and spawning facts per species. Gameplay owns real names and numbers;
@@ -67,6 +69,8 @@ static func relic(world_id: int, seed_value: int, quality := "Medium") -> Node3D
 static func info(world_id: int, species: int) -> Dictionary:
 	var d: Dictionary = SPECIES[clampi(world_id, 0, 8)][clampi(species, 0, 1)].duplicate()
 	d["world"] = WORLD_NAMES[clampi(world_id, 0, 8)]
+	d["plate"] = journal_plate_path(world_id, species)
+	d["plate_scale_m"] = PLATE_SCALE[clampi(world_id, 0, 8)][clampi(species, 0, 1)]
 	return d
 
 static func biome_count(world_id: int) -> int:
@@ -155,6 +159,16 @@ static func weather(world_id: int, biome: int, quality := "Medium") -> Node3D:
 ## Lighting and fog suggestions per world, biome and degradation progress.
 static func mood(world_id: int, biome: int, progress := 0.0) -> Dictionary:
 	return Atmosphere.mood(world_id, biome, progress)
+
+const JOURNAL_KEYS := ["vesper", "rime", "cinder", "verdance", "aurelia", "ferrum", "canopy", "obsidia", "ilyra"]
+
+## Ink-and-wash field plate for the journal (1024x576, no text). The scale bar
+## length in metres is in journal/scale_bars.json and info()["plate_scale_m"].
+static func journal_plate(world_id: int, species: int) -> Texture2D:
+	return load(journal_plate_path(world_id, species)) as Texture2D
+
+static func journal_plate_path(world_id: int, species: int) -> String:
+	return "res://solar/living/art/journal/%s_%d.png" % [JOURNAL_KEYS[clampi(world_id, 0, 8)], clampi(species, 0, 1)]
 
 ## Builds every mesh for a world up front so the first herd does not hitch.
 static func prewarm(world_id: int, quality := "Medium") -> void:

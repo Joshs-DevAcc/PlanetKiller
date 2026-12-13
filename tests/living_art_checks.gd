@@ -94,6 +94,8 @@ func _animals() -> void:
 			ok(dm.get_surface_count() == 1 and dm.surface_get_array_len(0) > 30, tag + ": distant mesh (%d verts)" % (dm.surface_get_array_len(0) if dm.get_surface_count() else 0))
 			var info: Dictionary = LivingArt.info(w, s)
 			ok(info.has("name") and info.has("note"), tag + ": journal info")
+			var plate: Texture2D = LivingArt.journal_plate(w, s)
+			ok(plate != null and plate.get_width() == 1024, tag + ": journal plate loads")
 			LivingArt.degrade(rig, 0.7)
 			ok(float(rig.meshes()[0].get_instance_shader_parameter("decay")) > 0.69, tag + ": degrade sets decay")
 			for n in [rig, twin, lo, ultra]:

@@ -34,6 +34,7 @@ var ruin := LivingArt.relic(0, 99)                # Vesper frontier settlement
 | `frost(node, amount)`, `tint(node, color)`, `pulse(node, amount)` | Per-instance frost on upper faces, colour variation within a herd, breathing glow |
 | `weather(world_id, biome, quality := "Medium")` | One or two world-space `GPUParticles3D` layers. Parent them to the camera |
 | `mood(world_id, biome, progress := 0.0)` | Sun, ambient and fog colours, fog density and saturation, as suggestions for the WorldEnvironment |
+| `journal_plate(world_id, species)` | A 1024×576 ink-and-wash field plate (`Texture2D`) with a scale bar and no text, so the journal can caption it in any language. `info()` gives its path in `plate` and the scale bar's length in `plate_scale_m` |
 | `prewarm(world_id, quality)` | Builds a world's meshes up front so the first herd does not cause a hitch |
 
 ### Animating an animal
@@ -76,6 +77,31 @@ Beyond the far distance, draw `distant_mesh()` in a MultiMesh or nothing. Plants
 | Obsidia | Glass crawler | Ash glider | ash ferns, glass spines, vent tubeworms | Underground city |
 | Ilyra | Crown titan | Reef leviathan | ice highlands, reef groves, volcanic barrens, crown meadows, aether shallows | Lost civilization |
 
+## Ruins
+
+Each ruin is a set piece of about 8 to 16 m, assembled from pooled modules. The seed varies the placement, the lean and the scattered debris, not the modules themselves.
+
+- **Vesper, frontier settlement:** a prefab cabin with its ribbed copper roof sliding off, a water tower on a buckled leg, a fence line, a faded survey sign and crates.
+- **Rime, frozen lab:** two capsule pods, one tipped into a drift, a rimed mast with a dish and a red light, and a pipe run under ice.
+- **Cinder, geothermal plant:** a split cooling tower, a steam manifold over a glowing vent and a roofless turbine hall.
+- **Verdance, botanical lab:** glasshouse ribs with a few panes left, overgrown planters, a sealed seed vault with a green status lamp and potted plants.
+- **Aurelia, buried temple:** stepped sandstone sunk in dunes, gold-banded columns (one may have fallen), a glyph lintel and an obelisk.
+- **Ferrum, refinery:** a smelter stack, an ore hopper on legs, a gantry with a snapped conveyor, a crane frozen mid-swing and spilled ingots.
+- **Canopy, collapsed dome:** a broken geodesic shell with a giant tree grown through it, scattered ring beams and a vine-hung airlock.
+- **Obsidia, underground city:** carved basalt terraces with lit doorways, lantern pillars and a stair that drops into the dark.
+- **Ilyra, lost civilization:** fluted lilac spires capped with aether crystal, a charged ring gate, fallen glyph slabs and a glowing plinth.
+
+## Journal plates
+
+`solar/living/art/journal/` holds one plate per species. To redraw them after a model change, run these two commands:
+
+```
+godot --path . --fixed-fps 60 --resolution 1280x720 -s res://tests/living_art_gallery.gd -- /tmp/journal journal:0:0 journal:0:1 ...
+python3 solar/living/art/preview/journal_plates.py /tmp/journal solar/living/art/journal
+```
+
+The second command also rewrites `scale_bars.json`. Copy any changed values into `PLATE_SCALE` in `collection.gd`.
+
 ## Testing
 
 ```
@@ -83,7 +109,7 @@ godot --headless --path . -s res://tests/living_art_checks.gd
 godot --path . --fixed-fps 60 --resolution 1280x720 -s res://tests/living_art_gallery.gd -- <dir> all:0
 ```
 
-`living_art_checks.gd` builds every animal at every preset and in every state, plus every biome, ruin, weather layer and mood. It checks the foot origin, that nothing collides, mesh pooling, distance scaling, seed determinism and degradation. The gallery renders model sheets (`species:W:S`), close-ups (`hero:W:S`), plant beds (`flora:W`), ruins (`relic:W`), composed views (`vista:W`), degradation strips (`decay:W`) and detail levels (`lod:W:S`).
+`living_art_checks.gd` builds every animal at every preset and in every state, plus every biome, ruin, weather layer and mood. It checks the foot origin, that nothing collides, mesh pooling, distance scaling, seed determinism and degradation. The gallery renders model sheets (`species:W:S`), close-ups (`hero:W:S`), plant beds (`flora:W`), ruins (`relic:W`), composed views (`vista:W`), degradation strips (`decay:W`) and detail levels (`lod:W:S`), terrain detail layers (`terrain:W`) and raw journal plates (`journal:W:S`).
 
 ## Integration notes for Codex
 

@@ -271,8 +271,8 @@ static func _tree(st: SurfaceTool, rng: RandomNumberGenerator, h: float, r: floa
 		"palm":
 			for k in 8:
 				var a := TAU * k / 8 + rng.randf_range(-.2, .2)
-				var frond := PackedVector2Array([Vector2(0, 0), Vector2(.5, .16), Vector2(1.2, .08), Vector2(1.5, -.1), Vector2(1.1, -.04), Vector2(.5, -.1)])
-				var b := Basis(Vector3.UP, a) * Basis(Vector3.BACK, -.35) * Basis(Vector3.RIGHT, PI * .5)
+				var frond := PackedVector2Array([Vector2(0, 0), Vector2(.7, .3), Vector2(1.6, .26), Vector2(2.4, .02), Vector2(2.7, -.3), Vector2(2.0, -.12), Vector2(1.2, -.16), Vector2(.5, -.16)])
+				var b := Basis(Vector3.UP, a) * Basis(Vector3.BACK, -rng.randf_range(.15, .5)) * Basis(Vector3.RIGHT, PI * .5)
 				Kit.panel(st, Transform3D(b, top), frond, leaf.darkened(.15), leaf.lightened(.2), 3)
 		"reef":
 			for k in 5:

@@ -103,6 +103,7 @@ func _shot(shot: String) -> void:
 		"lod": await _lod(w, s)
 		"hero": await _hero(w, s)
 		"terrain": await _terrain(w)
+		"journal": await _journal(w, s)
 	await _snap(shot.replace(":", "-"))
 
 ## One species in five states, side by side, frozen at a readable phase.
@@ -228,6 +229,49 @@ func _terrain(w: int) -> void:
 			m.position = Vector3((i - 1) * 5.0, 0.2, -b * 5.0)
 			stage.add_child(m)
 	_look(Vector3(0, 6 + biomes * 1.5, 9), Vector3(0, 0, -biomes * 2.0 + 1.5))
+
+## Raw plate for a journal illustration: side profile, flat white ground, soft
+## light, orthographic. tools/journal_plates.py turns it into the ink plate.
+func _journal(w: int, s: int) -> void:
+	for n in stage.get_children():
+		if n is MeshInstance3D:
+			n.visible = false
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.WHITE
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(1, 1, 1)
+	env.ambient_light_energy = 0.55
+	env.fog_enabled = false
+	env.glow_enabled = false
+	env.ssao_enabled = false
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	sun.light_color = Color.WHITE
+	sun.light_energy = 1.1
+	sun.shadow_enabled = false
+	sun.rotation = Vector3(deg_to_rad(-50), deg_to_rad(-20), 0)
+	var a = LivingArt.specimen(w, s, "Ultra")
+	stage.add_child(a)
+	a.rotation.y = -PI * 0.5 + 0.12
+	a.instant = true
+	var st := "fly" if a.flier else "walk"
+	a.pose(0.3 if not a.flier else 0.05, st, a.walk_speed)
+	await process_frame
+	var box := AABB()
+	var first := true
+	for m in a.meshes():
+		if not m.visible or m.get_meta("coarse", false):
+			continue
+		var aabb: AABB = m.global_transform * m.get_aabb()
+		box = aabb if first else box.merge(aabb)
+		first = false
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(box.size.x * 0.62, box.size.y * 1.15) + 0.05
+	var centre := box.get_center()
+	cam.position = centre + Vector3(0, box.size.y * 0.15, 40)
+	cam.look_at(centre, Vector3.UP)
+	var meta := {"world": w, "species": s, "metres_per_pixel": cam.size / 720.0}
+	var f := FileAccess.open(output.path_join("journal-%d-%d.json" % [w, s]), FileAccess.WRITE)
+	f.store_string(JSON.stringify(meta))
 
 ## One animal close up at three-quarter view, mid-stride.
 func _hero(w: int, s: int) -> void:
