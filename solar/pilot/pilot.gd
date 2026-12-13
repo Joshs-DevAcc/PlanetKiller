@@ -878,6 +878,32 @@ func play_strike(heavy := false) -> void:
 func set_cave_dust(underground: bool) -> void:
 	_rig.set_dust(underground and mode == "foot" and not _on_station)
 
+## Surface weather per world: tint, density, wind speed in m/s.
+const WEATHER := {0: [Color(1.0,.80,.50,.75),.75,1.6], 1: [Color(.95,.98,1.0,.9),1.0,2.6],
+	2: [Color(.55,.50,.52,.7),.55,.9], 4: [Color(1.0,.86,.58,.8),.9,2.1], 7: [Color(.78,.6,1.0,.55),.3,.7]}
+
+## Depth-driven atmosphere: cave motes, the headlamp, optional cave haze
+## (volumetric fog, Forward+ only) and wind-borne surface weather.
+func set_surroundings(depth: float, environment: Environment) -> void:
+	var on_foot := mode == "foot" and not _on_station
+	set_cave_dust(depth > 0.0)
+	var shadows := environment == null or bool(environment.get_meta(&"headlamp_shadows",true))
+	_rig.set_headlamp(clampf((depth-.25)/1.8,0.0,1.0) if on_foot else 0.0,shadows)
+	if environment != null:
+		var haze := on_foot and depth > .8 and bool(environment.get_meta(&"cave_fog",false)) and bool(environment.get_meta(&"bounce_supported",false))
+		if environment.volumetric_fog_enabled != haze:
+			environment.volumetric_fog_enabled = haze
+		if haze:
+			environment.volumetric_fog_density = lerpf(.006,.028,clampf((depth-.8)/5.0,0.0,1.0))
+	var outside := depth <= 0.0 and mode in ["foot","hovercraft"] and not _on_station
+	if outside and WEATHER.has(body_id) and _system != null:
+		var w: Array = WEATHER[body_id]
+		var up := _outward()
+		var wind := up.cross(Vector3(.3,1,.2).normalized()).normalized()*float(w[2])
+		_rig.set_weather(w[0],float(w[1]),wind)
+	else:
+		_rig.set_weather(Color.WHITE,0.0,Vector3.ZERO)
+
 ## Call after show_charge: the pistol replaces the mining tool while drawn.
 func show_pistol(drawn: bool) -> void:
 	if drawn and mode == "foot" and not _on_station:
@@ -895,8 +921,8 @@ func show_charge(selected: bool, available: bool) -> void:
 func charge_pose() -> Transform3D:
 	return _rig.held_charge.global_transform
 
-func begin_swing() -> void:
-	_rig.swing()
+func begin_swing(distance := -1.0) -> void:
+	_rig.swing(false,distance)
 
 func strike_feedback(heavy := false) -> void:
 	_sound.strike()

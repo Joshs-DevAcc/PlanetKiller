@@ -48,6 +48,8 @@ func _bake(parent: Node3D, label: String) -> void:
 	part.name = label
 	part.mesh = brush.commit()
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Render layer 2 keeps fracture scar decals (layer 1 only) off the tool.
+	part.layers = 2
 	parent.add_child(part)
 
 func _vertex(p: Vector3, n: Vector3, metal: int) -> void:
