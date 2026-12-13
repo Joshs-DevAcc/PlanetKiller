@@ -1,6 +1,7 @@
 extends Node3D
 ## All coordinates are planet-local. Placement uses pristine geology only. Loading
 ## a mine invalidates its old foundations instead of rolling a fresh location.
+const Art := preload("res://solar/living/art/collection.gd")
 const REGIONS := [
 	["Sandstone canyons","Copper mesas","Dry valleys"],
 	["Glaciers","Ice caves","Frozen plains"],
@@ -100,6 +101,9 @@ func _build(site: Dictionary, rng: RandomNumberGenerator) -> void:
 	var tint := Color(INK[terrain.index])
 	var ruin: bool = site.kind == "ruin"
 	var layout: int = terrain.index
+	if ruin and layout == 0 and site.id == "ruin-0":
+		_settlement(site, basis, rng.seed)
+		return
 	var base := Color("384654") if layout in [0,1,2,5] else Color("968477")
 	var stone := base.lightened(.23)
 	for j in (5 if ruin else 1):
@@ -202,6 +206,45 @@ func _build(site: Dictionary, rng: RandomNumberGenerator) -> void:
 			model.visibility_range_end = 85
 			structure.add_child(model)
 		parts.append({"site":site.id,"piece":structure,"root":anchor,"pose":structure.transform,"fall":null})
+
+# Keep the roof, slab and walls together, but seat and undermine each
+# outbuilding separately. Clamp the spread to the reserved landing footprint.
+func _settlement(site: Dictionary, frame: Basis, seed_value: int) -> void:
+	var scene := Art.relic(0,seed_value,"High")
+	var home: StaticBody3D
+	var cabin: Transform3D = terrain.surface_frame(site.point.normalized(),.05,0.0)
+	cabin.basis = Basis.looking_at(-frame.z,cabin.basis.y)
+	for module: MeshInstance3D in scene.get_children():
+		if module.name in ["Fence","Rubble"]: continue
+		var shared := module.name in ["Slab","CabinWalls","RoofSheet"]
+		if not shared or home == null:
+			var pose := cabin
+			if not shared:
+				var offset := (frame*module.position).limit_length(3.6)
+				var dir: Vector3 = (site.point+offset).normalized()
+				pose = terrain.surface_frame(dir,.085,0.0)
+				if pose.basis.y.dot(dir)<.70 or pose.origin.distance_to(site.point)>4.4: continue
+			var anchor := pose.origin-pose.basis.y*.50
+			if not terrain.solid_at(anchor): continue
+			var piece := StaticBody3D.new()
+			piece.set_meta("site_id",site.id)
+			piece.collision_mask = 0
+			add_child(piece)
+			piece.transform = pose
+			parts.append({"site":site.id,"piece":piece,"root":anchor,"pose":pose,"fall":null})
+			if shared: home = piece
+		var parent: StaticBody3D = home if shared else parts.back().piece
+		var pose := module.transform
+		if not shared: pose.origin = Vector3.ZERO
+		var shape := CollisionShape3D.new()
+		shape.shape = module.mesh.create_trimesh_shape()
+		shape.transform = pose
+		parent.add_child(shape)
+		scene.remove_child(module)
+		parent.add_child(module)
+		module.transform = pose
+		module.visibility_range_end = 85
+	scene.free()
 
 static func rand_offset(j: int,k: int) -> float:
 	return sin(float(j*8+k))*.08

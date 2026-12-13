@@ -2,6 +2,7 @@ extends Node3D
 ## Low undergrowth follows the same climate as the terrain. The scatter is
 ## deterministic and independent of graphics settings and extraction stage.
 const Body := preload("res://solar/world/body.gd")
+const LivingArt := preload("res://solar/living/art/collection.gd")
 const FOLIAGE := preload("res://solar/living/understory.gdshader")
 enum { AGAVE, FROST, FERN, CAP }
 const SOIL := [
@@ -35,7 +36,17 @@ class Plant:
 
 var terrain: Body
 var plants: Array[Plant] = []
+# Each detailed clump borrows a real ground-cover root and its survival
+# rank. All clumps of one kind share one mesh and one draw per planet.
+class AccentBatch:
+	var node: MultiMeshInstance3D
+	var anchors: Array[Plant] = []
+	var poses: Array[Transform3D] = []
+	var distance: float
+	var canopy: bool
+
 var batches := {}
+var accents: Dictionary[String, AccentBatch] = {}
 var stage := 0
 var quality := 2
 var visible_count := 0
@@ -54,12 +65,14 @@ func setup(body: Body, seed_value: int) -> void:
 	# bodies in patches, with clearings between them for player structures.
 	var lush := body.index in [3,6,8]
 	var patches := clampi(roundi(body.radius*body.radius*(.49 if lush else .32)),60,290)
+	var anchors: Array[Plant] = []
 	for i in patches:
 		var axis := Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
 		if axis.y > .952: continue
 		var tangent := axis.cross(Vector3.FORWARD if absf(axis.z)<.8 else Vector3.RIGHT).normalized()
 		var rank := rng.randf()
 		var spread := rng.randf_range(.28,.94)
+		var first := plants.size()
 		for j in rng.randi_range(4,9):
 			var d := tangent*rng.randfn() + axis.cross(tangent)*rng.randfn()
 			var normal := (axis*body.radius+d*spread).normalized()
@@ -79,7 +92,10 @@ func setup(body: Body, seed_value: int) -> void:
 			var scale_factor := rng.randf_range(.48,1.36)*(.78 if not lush else 1.0)
 			item.pose.basis = item.pose.basis.scaled_local(Vector3(1,rng.randf_range(.8,1.18),1)*scale_factor)
 			plants.append(item)
+		if plants.size() > first:
+			anchors.append(plants[first])
 	if DisplayServer.get_name() != "headless":
+		_build_accents(anchors,seed_value)
 		var counts := [0,0,0,0]
 		for item in plants:
 			counts[item.form] += 1
@@ -146,6 +162,68 @@ func _repack() -> void:
 		var node: MultiMeshInstance3D = batches[form]
 		node.multimesh.visible_instance_count = sizes[form]
 		node.visibility_range_end = RANGE[quality]
+	for batch: AccentBatch in accents.values():
+		var amount := 0
+		for i in batch.anchors.size():
+			var anchor: Plant = batch.anchors[i]
+			if anchor.standing and anchor.rank < threshold:
+				batch.node.multimesh.set_instance_transform(amount,batch.poses[i])
+				amount += 1
+		batch.node.multimesh.visible_instance_count = amount
+		batch.node.visibility_range_end = batch.distance * float([.55,.8,1.0,1.35,.8][quality])
+		var shadows := batch.canopy and quality in [2,3]
+		batch.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		LivingArt.degrade(batch.node,stage*.25)
+
+
+func _build_accents(anchors: Array[Plant], seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ (0x33c2f0 + terrain.index*941)
+	var tables := {}
+	for anchor in anchors:
+		var zone := terrain.biome_at(anchor.pose.origin)
+		# Match the art library's order to the campaign's region order.
+		if terrain.index == 8:
+			zone = [0,2,1,4,3][zone]
+		elif terrain.index == 0:
+			zone = [1,0,2][zone]
+		if not tables.has(zone):
+			tables[zone] = LivingArt.vegetation_kinds(terrain.index,zone)
+		var choices: Array = tables[zone]
+		var total := 0
+		for option in choices:
+			total += int(option.weight)
+		var ticket := rng.randi_range(0,total-1)
+		var kind: Dictionary = choices[0]
+		for option in choices:
+			ticket -= int(option.weight)
+			if ticket < 0:
+				kind = option
+				break
+		var canopy := float(kind.footprint) > .9
+		if canopy and (anchor.pose.origin.normalized().y > .84 or anchor.pose.basis.y.normalized().dot(anchor.pose.origin.normalized()) < .8):
+			continue
+		if not accents.has(kind.kind):
+			var batch := AccentBatch.new()
+			batch.node = MultiMeshInstance3D.new()
+			batch.node.name = str(kind.kind).to_pascal_case()
+			batch.node.set_meta("kind",kind.kind)
+			batch.node.multimesh = MultiMesh.new()
+			batch.node.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			batch.node.multimesh.mesh = kind.meshes[rng.randi_range(0,kind.meshes.size()-1)]
+			batch.node.set_instance_shader_parameter("sway",kind.sway)
+			batch.distance = kind.visible_to
+			batch.canopy = canopy
+			add_child(batch.node)
+			accents[kind.kind] = batch
+		var group: AccentBatch = accents[kind.kind]
+		group.anchors.append(anchor)
+		var pose := anchor.pose.orthonormalized()
+		var size := rng.randf_range(kind.scale_min,kind.scale_max)
+		pose.basis = pose.basis.scaled_local(Vector3.ONE*size)
+		group.poses.append(pose)
+	for batch: AccentBatch in accents.values():
+		batch.node.multimesh.instance_count = batch.anchors.size()
 
 
 func _build_batch(form: int, count: int) -> void:

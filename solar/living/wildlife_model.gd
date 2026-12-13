@@ -1,4 +1,5 @@
 extends Node3D
+const LivingArt := preload("res://solar/living/art/collection.gd")
 ## Four meshes shared by all members of one species, with joints at the neck
 ## and paired limbs. Local -Z points forward. No physics layers or pickups.
 enum Family { GRAZER, RUNNER, CRAB, RAY, BEETLE, LIZARD, MOTH, BURROWER }
@@ -20,6 +21,7 @@ const NECK := [
 	Vector3(0,0,-0.25), Vector3(0,0,-0.35), Vector3(0,0,-0.15), Vector3(0,0,-0.24)
 ]
 var _parts: Array[MeshInstance3D] = []
+var _rig: Node3D
 var _family := 0
 var _stride := 0.0
 var _speed := 0.0
@@ -32,23 +34,56 @@ static func altitude(style: int) -> float:
 		Family.MOTH: return 1.25
 	return 0.0
 
-func configure(style: int, meshes: Array, size_factor: float) -> void:
+func configure(style: int, meshes: Array, size_factor: float, quality := "Medium") -> void:
 	_family = STYLES[style][0]
 	_size = size_factor * STYLES[style][3]
 	_speed = 0
 	_dip = 0
 	position = Vector3.ZERO
+	if style < 2:
+		for part in _parts:
+			part.hide()
+		_size = size_factor
+		_stride = fposmod(size_factor * 19.0,1.0)
+		set_rig_quality(style,quality)
+		_rig.instant = true
+		_rig.pose(_stride,"rest",0.0)
+		_rig.instant = false
+		return
+	if _rig != null:
+		_rig.free()
+		_rig = null
 	while _parts.size() < 4:
 		var part := MeshInstance3D.new()
 		part.visibility_range_end = 37.0
 		add_child(part)
 		_parts.append(part)
 	for i in 4:
+		_parts[i].show()
 		_parts[i].mesh = meshes[i]
 		_parts[i].scale = Vector3.ONE * _size
 		_parts[i].rotation = Vector3.ZERO
 
-func animate(delta: float, time: float, behavior: String) -> void:
+func set_rig_quality(species: int, quality: String) -> void:
+	var preset := LivingArt.Bestiary.quality_name(quality)
+	if _rig == null or _rig.species != species or _rig.quality != preset:
+		if _rig != null:
+			_rig.free()
+		_rig = LivingArt.specimen(0,species,preset)
+		add_child(_rig)
+	_rig.scale = Vector3.ONE * _size
+
+func animate(delta: float, time: float, behavior: String, speed := 0.0) -> void:
+	if _rig != null:
+		# Phase is measured in strides, independent of the presentation FPS.
+		var pace := speed / _size
+		var state := "walk" if behavior == "wander" else behavior
+		if state == "walk" and is_zero_approx(pace):
+			state = "rest"
+		_stride = _rig.advance(_stride,delta,pace)
+		_rig.blend_rate = minf(1.0,delta*5.4)
+		_rig.pose(_stride,state,pace)
+		return
 	var target := 1.0 if behavior == "flee" else (0.48 if behavior == "wander" else 0.0)
 	_speed = move_toward(_speed,target,delta*4.0)
 	_stride += delta * (3.1 + 10.0 * _speed) / sqrt(_size)

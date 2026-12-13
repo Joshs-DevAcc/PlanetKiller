@@ -20,6 +20,7 @@ var _body := -1
 var _time := 0.0
 var _survey := 0.0
 var _limit := 0
+var _quality := ""
 var _seen := {}
 var _rng := RandomNumberGenerator.new()
 var _herds: Array[Dictionary] = []
@@ -76,12 +77,19 @@ func tick(delta: float, quality: String) -> void:
 	global_position = _world.center_of(id)
 	var player: Vector3 = _pilot.global_position - global_position
 	var limit: int = LIMITS.get(quality.to_lower(), 18)
+	var quality_changed := quality != _quality
+	_quality = quality
 	_time += delta
 	_survey -= delta
 	if _survey <= 0.0 or _limit != limit:
 		_limit = limit
 		_repopulate(player)
 		_survey = 0.7
+	# High and Ultra share a population cap but use different artwork.
+	if _body == 0 and quality_changed:
+		for member in _members:
+			if member.model != null and not member.gone:
+				member.model.set_rig_quality(member.style,quality)
 	for m in _members:
 		m.next -= delta
 		if m.next <= 0.0:
@@ -219,9 +227,9 @@ func _spawn(herd: Dictionary, slot: int) -> void:
 			model = Animal.new()
 			add_child(model)
 			_pool.append(model)
-		if not _models.has(style):
+		if _body != 0 and not _models.has(style):
 			_models[style] = Animal.build(style)
-		model.configure(style, _models[style], _rng.randf_range(0.85,1.12))
+		model.configure(style, _models.get(style, []), _rng.randf_range(0.85,1.12),_quality)
 		model.show()
 	var heading := _tangents(at.normalized()).z
 	_members.append({"herd":herd, "slot":slot, "offset":offset, "at":at, "prev":at,
@@ -286,6 +294,9 @@ func _move(m: Dictionary, player: Vector3) -> void:
 		if m.model != null:
 			m.model.hide()
 		return
+	if _body == 0 and m.model != null and (m.prev != m.at or not m.has("footing")):
+		var frame: Transform3D = _terrain.surface_frame(m.at.normalized(),0.0,0.0)
+		m.footing = up.slerp(frame.basis.y,0.85).normalized()
 	var species: int = m.herd.species
 	if distance < OBSERVE_RANGE and not _seen.has(species):
 		var eye: Vector3 = at + up*(m.air+0.4)
@@ -298,7 +309,7 @@ func _pose(m: Dictionary, delta: float) -> void:
 	if m.gone:
 		return
 	var at: Vector3 = m.prev.lerp(m.at, 1.0 - clampf(m.next/m.period,0.0,1.0))
-	var up := at.normalized()
+	var up: Vector3 = m.get("footing", at.normalized())
 	var forward: Vector3 = m.heading.slide(up).normalized()
 	if forward.is_zero_approx():
 		return
@@ -306,4 +317,5 @@ func _pose(m: Dictionary, delta: float) -> void:
 	var facing := Basis.looking_at(forward,up)
 	model.basis = model.basis.slerp(facing, minf(delta*11.0,1.0)) if model.position != Vector3.ZERO else facing
 	model.position = at + up * float(m.air)
-	model.animate(delta, _time + m.phase, m.action)
+	var speed: float = m.prev.distance_to(m.at) / m.period if _body == 0 else 0.0
+	model.animate(delta, _time + m.phase, m.action, speed)

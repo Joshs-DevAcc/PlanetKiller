@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
+#include "res://solar/living/art/terrain_detail.gdshaderinc"
+
 uniform sampler2D stone_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float biome;
 uniform float reference_radius;
@@ -117,6 +119,7 @@ void fragment() {
 	// Share the actual habitat boundaries, including the grade and rain
 	// shadow, with plants, wildlife and the survey. No polar seam.
 	float erosion = extraction_stage * .25;
+	int region_id = 0;
 	if (regional_biomes) {
 		float latitude = dot(radial,climate_axis)+.14*sin(radial.x*5.0+radial.z*3.0)
 			+.21*cos(radial.y*4.2+radial.z*3.8)*sin(radial.x*3.7-radial.z*1.2);
@@ -124,6 +127,7 @@ void fragment() {
 		float climate = latitude + .17*moisture + .055*clamp(-depth,-3.0,3.0);
 		float zones = biome > 7.5 ? 5.0 : 3.0;
 		float zone = clamp((1.0-climate)*.5*zones-.5,0.0,zones-1.0);
+		region_id = int(round(zone));
 		int low = int(floor(zone));
 		vec3 soil = mix(surface_palette[low].rgb, surface_palette[min(4,low+1)].rgb,
 			smoothstep(.26,.74,fract(zone)));
@@ -174,6 +178,16 @@ void fragment() {
 	if ((biome > 1.5 && biome < 2.5) || (biome > 6.5 && biome < 7.5)) {
 		float fissure = (1.0-smoothstep(.018,.08+fwidth(province),abs(province+.27)))*(1.0-surface_cap)*detail;
 		EMISSION += vec3(.47,.075,.019)*fissure;
+	}
+	if (regional_biomes && orbital_view < .95 && depth < 4.0) {
+		vec3 glow;
+		vec3 stratum = rock;
+		float texture_rough = ROUGHNESS;
+		living_detail(stratum,texture_rough,glow,p,local_normal,radial,int(biome),region_id,erosion,TIME);
+		float amount = (1.0-orbital_view)*(1.0-smoothstep(2.0,4.0,depth))*(1.0-inclusion);
+		ALBEDO = mix(rock,stratum,amount);
+		ROUGHNESS = mix(ROUGHNESS,texture_rough,amount);
+		EMISSION += glow*amount;
 	}
 	// Tilt the relief normal across broad sediment beds. Sampling gradients of
 	// fine grain at grazing angles produces a crawling checkerboard on ice.
