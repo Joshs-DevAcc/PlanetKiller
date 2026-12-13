@@ -95,8 +95,8 @@ func _room(outposts, origin: Vector3, basis: Basis, up: Vector3) -> void:
 		aim.call(right, Vector3(0.0, 1.5, -0.1), "wall_lamp")
 		aim.call(right, Vector3(0.0, 1.5, 0.1), "wall_lamp")
 	aim.call(decks[0], Vector3(-1.3, 0.18, -1.3), "potted_fern")
-	aim.call(decks[2], Vector3(1.3, 0.18, -1.3), "crates")
-	aim.call(decks[2], Vector3(1.3, 0.18, 1.3), "locker", 3)
+	aim.call(decks[1], Vector3(-1.3, 0.18, -1.3), "crates")
+	aim.call(decks[3], Vector3(1.3, 0.18, 1.3), "locker", 3)
 	var table = aim.call(decks[3], Vector3(-1.1, 0.18, 0.2), "mess_table", 1)
 	if table:
 		aim.call(table, Vector3(0.5, 0.82, 0.2), "toolbox")

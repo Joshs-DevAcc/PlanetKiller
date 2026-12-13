@@ -15,8 +15,6 @@ const GRID := 0.35
 const EDGE_INSET := 0.13
 ## Steeper than this (dot of the hit normal with local up) counts as a wall.
 const ROCK_WALL := 0.55
-## Two fixtures closer than this would overlap.
-const CLEARANCE := 0.3
 
 
 static func handles(kind: String) -> bool:
@@ -59,7 +57,7 @@ static func layout(builder, kind: String, hit: Dictionary, center: Vector3, turn
 	else:
 		return null
 	plan.kind = kind
-	if not _clear(builder, plan.pose, plan.body, footing, wall_mount):
+	if not _clear(builder, plan.pose, kind, plan.body, footing):
 		return {}
 	plan.snap_hint = _hint(kind, footing)
 	return plan
@@ -110,16 +108,33 @@ static func _on_top(host_body: StaticBody3D, kind: String, point: Vector3, turns
 	return {"pose": Transform3D(base.basis.rotated(base.basis.y.normalized(), turns * PI / 2).orthonormalized(), base * at)}
 
 
-## Fixtures may stand beside walls and decks but not inside each other.
+## Fixtures may stand beside walls and decks but not inside each other:
+## their boxes, measured in the new piece's frame, must not overlap.
 ## Mounts on the two faces of one wall hang back to back.
-static func _clear(builder, pose: Transform3D, body: int, footing: Object, wall_mount: bool) -> bool:
+static func _clear(builder, pose: Transform3D, kind: String, body: int, footing: Object) -> bool:
+	var mine := _box(kind)
+	var into := pose.affine_inverse()
 	for piece in builder.pieces:
 		if piece == footing or piece.get_meta("home_body") != body: continue
 		var other: String = piece.get_meta("kit")
-		if other in Plans.FIXTURES or other in Plans.MACHINES:
-			if wall_mount and other in Kits.WALL_MOUNTS and piece.global_basis.z.dot(pose.basis.z) < -0.5: continue
-			if piece.global_position.distance_to(pose.origin) < CLEARANCE: return false
+		if not (other in Plans.FIXTURES or other in Plans.MACHINES): continue
+		if piece.global_position.distance_to(pose.origin) > 6.0: continue
+		var theirs := _box(other)
+		var corners := AABB()
+		for i in 8:
+			var corner: Vector3 = into * (piece.global_transform * theirs.get_endpoint(i))
+			corners = AABB(corner, Vector3.ZERO) if i == 0 else corners.expand(corner)
+		if mine.grow(-0.02).intersects(corners.grow(-0.02)): return false
 	return true
+
+
+## A kit's box in its own frame: floor pieces stand on y = 0, wall mounts hang
+## from their back plate at z = 0 with y centred.
+static func _box(kind: String) -> AABB:
+	var size: Vector3 = Fittings.dimensions(kind)
+	if kind in Kits.WALL_MOUNTS:
+		return AABB(Vector3(-size.x * 0.5, -size.y * 0.5, 0.0), size)
+	return AABB(Vector3(-size.x * 0.5, 0.0, -size.z * 0.5), size)
 
 
 static func _hint(kind: String, footing: Object) -> String:
