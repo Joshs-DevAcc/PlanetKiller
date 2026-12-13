@@ -2,6 +2,7 @@ extends SceneTree
 ## Full progression regression. Run with --headless --fixed-fps 60 --path .
 ## -s res://tests/campaign_run.gd -- 15731. The optional argument selects the system.
 ## Append --drills after the seed to use powered hand tools in place of charges.
+## Add --invest to buy each freight rank after research with a 2,000 cr reserve.
 ## Fixed FPS skips real-time waiting. The bot jumps directly between exposed rock
 ## faces and calls workshop/market transactions without browsing menus. It uses a
 ## charge-heavy route once it can afford restocking. Headless breakup skips visuals.
@@ -14,6 +15,7 @@ const UPGRADES := ["edge","pannier","powered_spindles","rack","handle","bearings
 const DRILL_UPGRADES := ["edge","pannier","powered_spindles","rack","handle","bearings",
 	"field_notes","impact_piston","harmonics","indexer","auger","shank","cutting_flutes"]
 var drills_only := false
+var invest := false
 var game
 var elapsed_ms := 0
 var route := RandomNumberGenerator.new()
@@ -31,6 +33,7 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty(): selected_seed = args[0].to_int()
 	drills_only = args.has("--drills")
+	invest = args.has("--invest")
 	if selected_seed <= 0 or DisplayServer.get_name() != "headless":
 		fail("Run in headless mode with a positive expedition seed.")
 		return
@@ -64,6 +67,9 @@ func run() -> void:
 			return
 	if not await finish_campaign():
 		fail("Campaign completion or record recovery failed.")
+		return
+	if invest and game.economy.freight_rank != game.world.body_count():
+		fail("Missing freight expansion after the final reload.")
 		return
 	print("CAMPAIGN PASS seed=%d cuts=%s sales=%d stats=%s elapsed_ms=%d" % [
 		selected_seed,cuts,sold,game._expedition_stats(),Time.get_ticks_msec()-elapsed_ms])
@@ -149,6 +155,12 @@ func sell() -> void:
 	for skill in (DRILL_UPGRADES if drills_only else UPGRADES):
 		if not game.economy.installed(skill):
 			if game.economy.perform("research",skill) == "Unavailable": break
+	if invest:
+		var eco = game.economy
+		while eco.freight_rank < eco.freight_limit():
+			var offer: Dictionary = eco.freight_offer()
+			if not offer.enabled or eco.credits < offer.price + 2000: break
+			if eco.perform("market", offer.id) == "Unavailable": break
 	game.pilot.set_stats(game.economy)
 
 
@@ -211,6 +223,8 @@ func excavate(id: int) -> bool:
 			print("CAMPAIGN progress ",world.body_name(id)," ",world.progress(id)," ",cuts," ",eco.cargo)
 		if game.core_seen[id] and world.progress(id) >= .5: break
 	sell()
+	print("ECONOMY %s credits=%d earned=%d freight=%d pack=%d sales=%d" % [
+		world.body_name(id),eco.credits,eco.lifetime_credits,eco.freight_rank,eco.hold_capacity(),sold])
 	print("CAMPAIGN %s removed=%d cleared=%.2f%% core=%s cuts=%d level=%d atlas=%d prism=%d" % [
 		world.body_name(id),mass-world.bodies[id].remaining,100.0*world.progress(id),game.core_seen[id],
 		strokes,eco.level,eco.metric("atlas"),eco.metric("prism")])
