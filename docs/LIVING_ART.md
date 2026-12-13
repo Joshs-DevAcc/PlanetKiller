@@ -1,6 +1,6 @@
 # Living Worlds art
 
-Stage 2 of the visual overhaul gives every world animals, plants, a ruin, weather and a lighting mood. Claude drew them as standalone procedural assets. Codex places them, simulates the wildlife, writes the journal and saves.
+The tables below describe the planned collection. This first delivery supplies the two Vesper animals and settlement, regional plant meshes, terrain detail and mood data. The standalone gallery repeats Vesper animals and structures on the other eight worlds until their detailed models arrive. The playable preview uses separate species and modular buildings for those worlds. See [art direction](ART_DIRECTION.md) for integration details.
 
 All the art lives in `solar/living/art/`. Gameplay preloads one file:
 

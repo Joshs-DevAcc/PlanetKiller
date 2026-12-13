@@ -6,6 +6,8 @@ A world should be recognizable from the silhouette on the horizon, the stone und
 
 Use planetary coordinates for terrain shading, vegetation roots and wildlife motion. Match the regional masks in the shader and the density generator. Retain clear ore colours across climate transitions. Leave the central reticle clear of particles. When land disappears, remove the plants and collapse the unsupported modules. The five stages of habitat loss should read from both orbit and ground level.
 
+The preview integrates the [art collection](LIVING_ART.md) at cb16511. Vesper uses its articulated grazer, dust runner and first frontier settlement. All nine worlds use its regional vegetation and terrain detail. The remaining worlds use the species in `solar/living/wildlife_model.gd` and modular sites in `solar/living/sites.gd` until the collection has distinct models for them. Keep each new module attached to a supported anchor and match its collision to the visible mesh.
+
 Use the [rendered test](LIVING_WORLDS.md) to compare the Vesper landing, wildlife, ruins, journal and Ilyra. Low reduces draw distance, vegetation density, animals and weather. Keep the same terrain and discovery opportunities across presets.
 
 ## Windows playtest and store artwork
